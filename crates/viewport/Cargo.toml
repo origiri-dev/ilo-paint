@@ -15,3 +15,4 @@ ash = { workspace = true }
 glam = { workspace = true }
 naga = { workspace = true }
 wgpu = { workspace = true }
+wgpu-hal = { workspace = true }

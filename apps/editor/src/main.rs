@@ -59,10 +59,13 @@ fn build_demo_scene() -> Result<(Scene, NodeId, NodeId, NodeId)> {
         },
     );
 
+    // Deliberately overlaps spin_cube's volume (same X, overlapping Y/Z) so
+    // correct near/far occlusion between the two is something to actually
+    // see, not just trust -- see the depth-buffer task's plan notes.
     let pyramid_mesh = Mesh::load_gltf(concat!(env!("CARGO_MANIFEST_DIR"), "/assets/pyramid.gltf"))?;
     let pyramid = scene.spawn("pyramid");
     scene.set_mesh(pyramid, Rc::new(pyramid_mesh));
-    scene.set_transform(pyramid, Transform::from_translation(Vec3::new(0.0, -0.5, -3.0)));
+    scene.set_transform(pyramid, Transform::from_translation(Vec3::new(-2.5, -0.5, 0.5)));
 
     Ok((scene, spin_cube, rig, pyramid))
 }
