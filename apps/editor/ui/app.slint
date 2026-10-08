@@ -1,89 +1,136 @@
+import { PaneHost, PaneCell } from "@origami/widgets.slint";
+
 export component AppWindow inherits Window {
     title: "Rafgra";
-    width: 960px;
-    height: 640px;
+    preferred-width: 960px;
+    preferred-height: 640px;
+    min-width: 480px;
+    min-height: 320px;
 
     in-out property <image> viewport-image;
+    in-out property <[PaneCell]> pane-cells: [];
+
+    callback relayout(length, length);
+    callback resize-divider-start(int, int);
+    callback resize-divider(int, int, float, float);
+    callback resize-divider-end();
+
     callback viewport-resized(length, length);
     callback viewport-orbited(length, length);
     callback viewport-panned(length, length);
     callback viewport-zoomed(length);
     callback viewport-clicked();
 
-    Rectangle {
+    pane-area := Rectangle {
         width: 100%;
         height: 100%;
         background: black;
 
-        init => { root.viewport-resized(self.width, self.height); }
-        changed width => { root.viewport-resized(self.width, self.height); }
-        changed height => { root.viewport-resized(self.width, self.height); }
+        for cell in root.pane-cells: Rectangle {
+            x: cell.x;
+            y: cell.y;
+            width: cell.width;
+            height: cell.height;
+            clip: true;
 
-        Image {
-            source: root.viewport-image;
-            width: 100%;
-            height: 100%;
+            // Left-drag orbits, right-drag pans, scroll zooms. Button
+            // scheme and scroll direction are a first guess -- adjust in
+            // Rust (apps/editor/src/main.rs) if they feel backwards.
+            if cell.kind == "content" && cell.view-type == "viewport": Rectangle {
+                width: 100%;
+                height: 100%;
+
+                init => { root.viewport-resized(self.width, self.height); }
+                changed width => { root.viewport-resized(self.width, self.height); }
+                changed height => { root.viewport-resized(self.width, self.height); }
+
+                Image {
+                    source: root.viewport-image;
+                    width: 100%;
+                    height: 100%;
+                }
+
+                TouchArea {
+                    width: 100%;
+                    height: 100%;
+
+                    property <bool> orbiting: false;
+                    property <bool> panning: false;
+                    property <length> last-x;
+                    property <length> last-y;
+
+                    pointer-event(event) => {
+                        // Only touch last-x/last-y on press -- `moved` is
+                        // the sole updater during a drag. `pointer-event`
+                        // also fires with kind `move` on every mouse
+                        // motion (not just press/release), so resetting
+                        // last-x/last-y here unconditionally would make
+                        // every `moved` delta computed against a value
+                        // already equal to the current position.
+                        if (event.kind == PointerEventKind.down) {
+                            last-x = self.mouse-x;
+                            last-y = self.mouse-y;
+                            if (event.button == PointerEventButton.left) {
+                                orbiting = true;
+                            } else if (event.button == PointerEventButton.right) {
+                                panning = true;
+                            }
+                        } else if (event.kind == PointerEventKind.up || event.kind == PointerEventKind.cancel) {
+                            // A short click (press+release within ~4px)
+                            // selects; a real drag doesn't.
+                            if (event.kind == PointerEventKind.up && orbiting
+                                && self.mouse-x - self.pressed-x > -4px && self.mouse-x - self.pressed-x < 4px
+                                && self.mouse-y - self.pressed-y > -4px && self.mouse-y - self.pressed-y < 4px) {
+                                root.viewport-clicked();
+                            }
+                            orbiting = false;
+                            panning = false;
+                        }
+                    }
+
+                    moved => {
+                        if (orbiting) {
+                            root.viewport-orbited(self.mouse-x - last-x, self.mouse-y - last-y);
+                        }
+                        if (panning) {
+                            root.viewport-panned(self.mouse-x - last-x, self.mouse-y - last-y);
+                        }
+                        last-x = self.mouse-x;
+                        last-y = self.mouse-y;
+                    }
+
+                    scroll-event(event) => {
+                        root.viewport-zoomed(event.delta-y);
+                        accept
+                    }
+                }
+            }
+
+            if cell.kind == "content" && cell.view-type == "sidebar": Rectangle {
+                width: 100%;
+                height: 100%;
+                background: #1a1a1f;
+
+                Text {
+                    text: "Outliner (coming soon)";
+                    color: #888888;
+                    horizontal-alignment: center;
+                    vertical-alignment: center;
+                    wrap: word-wrap;
+                    width: 100%;
+                }
+            }
         }
 
-        // Left-drag orbits, right-drag pans, scroll zooms. Button scheme
-        // and scroll direction are a first guess -- adjust in Rust
-        // (apps/editor/src/main.rs) if they feel backwards.
-        TouchArea {
+        pane-host := PaneHost {
             width: 100%;
             height: 100%;
+            cells: root.pane-cells;
 
-            property <bool> orbiting: false;
-            property <bool> panning: false;
-            property <length> last-x;
-            property <length> last-y;
-
-            pointer-event(event) => {
-                // Only touch last-x/last-y on press -- `moved` is the sole
-                // updater during a drag. `pointer-event` also fires with
-                // kind `move` on every mouse motion (not just press/
-                // release), so resetting last-x/last-y here unconditionally
-                // would make every `moved` delta computed against a value
-                // already equal to the current position, i.e. always ~0.
-                if (event.kind == PointerEventKind.down) {
-                    last-x = self.mouse-x;
-                    last-y = self.mouse-y;
-                    if (event.button == PointerEventButton.left) {
-                        orbiting = true;
-                    } else if (event.button == PointerEventButton.right) {
-                        panning = true;
-                    }
-                } else if (event.kind == PointerEventKind.up || event.kind == PointerEventKind.cancel) {
-                    // A short click (press+release within ~4px) selects;
-                    // a real drag doesn't. No abs()/Math here -- plain
-                    // range comparisons only (see the PointerEventKind
-                    // casing lesson from the camera-controls task: don't
-                    // guess at Slint stdlib surface, stick to what's
-                    // already proven to work).
-                    if (event.kind == PointerEventKind.up && orbiting
-                        && self.mouse-x - self.pressed-x > -4px && self.mouse-x - self.pressed-x < 4px
-                        && self.mouse-y - self.pressed-y > -4px && self.mouse-y - self.pressed-y < 4px) {
-                        root.viewport-clicked();
-                    }
-                    orbiting = false;
-                    panning = false;
-                }
-            }
-
-            moved => {
-                if (orbiting) {
-                    root.viewport-orbited(self.mouse-x - last-x, self.mouse-y - last-y);
-                }
-                if (panning) {
-                    root.viewport-panned(self.mouse-x - last-x, self.mouse-y - last-y);
-                }
-                last-x = self.mouse-x;
-                last-y = self.mouse-y;
-            }
-
-            scroll-event(event) => {
-                root.viewport-zoomed(event.delta-y);
-                accept
-            }
+            relayout(w, h) => { root.relayout(w, h); }
+            resize-divider-start(id, index) => { root.resize-divider-start(id, index); }
+            resize-divider(id, index, extra, delta) => { root.resize-divider(id, index, extra, delta); }
+            resize-divider-end => { root.resize-divider-end(); }
         }
     }
 }

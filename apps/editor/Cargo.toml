@@ -12,13 +12,17 @@ rafgra-core = { workspace = true }
 rafgra-viewport = { workspace = true }
 
 #= Origami Frameworks
+origami = { workspace = true }
+origami-panes = { workspace = true }
 origami-viewport = { workspace = true }
 
 #= Crates.io
 anyhow = { workspace = true }
 glam = { workspace = true }
+serde_json = { workspace = true }
 slint = { workspace = true }
 wgpu = { workspace = true }
 
 [build-dependencies]
+origami-build = { workspace = true }
 slint-build = { workspace = true }

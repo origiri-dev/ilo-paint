@@ -5,10 +5,13 @@ use std::time::Instant;
 
 use anyhow::Result;
 use glam::{Quat, Vec3};
+use origami_panes::edit::DividerDragBaseline;
+use origami_panes::layout::{CellKind, LayoutMetrics, PaneRect, Rect, layout_tree};
+use origami_panes::pane_tree::{PaneNode, PaneTree, SplitChild};
 use origami_viewport::{ViewportBridge, VulkanContext};
 use rafgra_core::{Camera, Entity, Mesh, Scene, Transform};
 use rafgra_viewport::Viewport;
-use slint::ComponentHandle;
+use slint::{ComponentHandle, ModelRc, VecModel};
 
 slint::include_modules!();
 
@@ -28,6 +31,97 @@ struct ViewportGpu {
     camera: Camera,
     nodes: DemoNodes,
     start: Instant,
+}
+
+/// Docking-pane layout state (`origami-panes`), independent of the 3D/GPU
+/// state above -- panes don't need device access, just the window size and
+/// divider-drag input.
+struct PaneState {
+    tree: PaneTree,
+    viewport: Rect,
+    metrics: LayoutMetrics,
+    maximized_leaf_id: Option<i32>,
+    cells_model: Rc<VecModel<PaneCell>>,
+    divider_drag: Option<DividerDragBaseline>,
+}
+
+/// A two-pane split: the 3D viewport (75%) and a sidebar placeholder
+/// (25%) -- no tabs/drawers yet, so most of `PaneHost`'s callbacks never
+/// fire and are left unconnected (a no-op, not an error).
+fn build_pane_tree() -> PaneNode {
+    PaneNode::Split {
+        id: Some(1),
+        orientation: "horizontal".into(),
+        children: vec![
+            SplitChild {
+                size: 0.75,
+                node: PaneNode::Pane {
+                    id: 2,
+                    title: "Viewport".into(),
+                    view_type: "viewport".into(),
+                    props: serde_json::json!({}),
+                },
+            },
+            SplitChild {
+                size: 0.25,
+                node: PaneNode::Pane {
+                    id: 3,
+                    title: "Outliner".into(),
+                    view_type: "sidebar".into(),
+                    props: serde_json::json!({}),
+                },
+            },
+        ],
+    }
+}
+
+fn kind_str(kind: CellKind) -> &'static str {
+    match kind {
+        CellKind::Content => "content",
+        CellKind::TabLabel => "tab-label",
+        CellKind::TabAdd => "tab-add",
+        CellKind::DrawerRail => "drawer-rail",
+        CellKind::Divider => "divider",
+        CellKind::GroupFrame => "group-frame",
+        CellKind::Leaf => "leaf", // filtered out in relayout_panes -- never rendered
+        CellKind::Header => "header",
+    }
+}
+
+fn to_cell(r: &PaneRect) -> PaneCell {
+    PaneCell {
+        x: r.rect.x,
+        y: r.rect.y,
+        width: r.rect.w,
+        height: r.rect.h,
+        z: r.z,
+        kind: kind_str(r.kind).into(),
+        id: r.id,
+        child_id: r.child_id,
+        index: r.index,
+        extra: r.extra,
+        view_type: r.view_type.clone().into(),
+        title: r.title.clone().into(),
+        active: r.active,
+        menus: ModelRc::default(),
+    }
+}
+
+/// Recomputes pane rects from the current tree/viewport size and pushes
+/// them into `cells_model` -- wholesale repopulation, not a diff (`orie`
+/// diffs to avoid flicker; dragging a divider is rare next to the
+/// continuous 3D animation loop already running, so this is simpler and
+/// the flicker cost is likely not even visible. Revisit if it is.)
+fn relayout_panes(state: &Rc<RefCell<PaneState>>) {
+    let st = state.borrow();
+    let Some(root) = st.tree.root.as_ref() else { return };
+    let rects = layout_tree(root, st.viewport, &st.metrics, None, st.maximized_leaf_id);
+    let cells: Vec<PaneCell> = rects
+        .iter()
+        .filter(|r| r.kind != CellKind::Leaf)
+        .map(to_cell)
+        .collect();
+    st.cells_model.set_vec(cells);
 }
 
 /// One independent spinning cube (a root with no parent) plus an empty
@@ -98,6 +192,17 @@ fn main() -> Result<()> {
 
     let app = AppWindow::new()?;
     let gpu: Rc<RefCell<Option<ViewportGpu>>> = Rc::new(RefCell::new(None));
+
+    let pane_state = Rc::new(RefCell::new(PaneState {
+        tree: PaneTree::new(Some(build_pane_tree())),
+        viewport: Rect { x: 0.0, y: 0.0, w: 960.0, h: 640.0 },
+        metrics: LayoutMetrics { grid_unit: 20.0 },
+        maximized_leaf_id: None,
+        cells_model: Rc::new(VecModel::default()),
+        divider_drag: None,
+    }));
+    app.set_pane_cells(ModelRc::from(pane_state.borrow().cells_model.clone()));
+    relayout_panes(&pane_state);
 
     let notifier_gpu = gpu.clone();
     let notifier_app = app.as_weak();
@@ -214,6 +319,33 @@ fn main() -> Result<()> {
         if let Some(g) = zoom_gpu.borrow_mut().as_mut() {
             g.camera.zoom(-(dy as f32) * ZOOM_SENSITIVITY);
         }
+    });
+
+    let relayout_state = pane_state.clone();
+    app.on_relayout(move |w, h| {
+        relayout_state.borrow_mut().viewport = Rect { x: 0.0, y: 0.0, w, h };
+        relayout_panes(&relayout_state);
+    });
+
+    let resize_start_state = pane_state.clone();
+    app.on_resize_divider_start(move |split_id, index| {
+        let mut st = resize_start_state.borrow_mut();
+        st.divider_drag = st.tree.divider_baseline(split_id, index as usize);
+    });
+
+    let resize_state = pane_state.clone();
+    app.on_resize_divider(move |_split_id, _index, extra, total_delta_px| {
+        let mut st = resize_state.borrow_mut();
+        if let Some(baseline) = st.divider_drag {
+            st.tree.resize_pair(baseline, extra, total_delta_px);
+        }
+        drop(st);
+        relayout_panes(&resize_state);
+    });
+
+    let resize_end_state = pane_state.clone();
+    app.on_resize_divider_end(move || {
+        resize_end_state.borrow_mut().divider_drag = None;
     });
 
     let click_gpu = gpu.clone();

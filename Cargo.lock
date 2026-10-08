@@ -3607,6 +3607,28 @@ dependencies = [
 ]
 
 [[package]]
+name = "origami"
+version = "0.1.0"
+source = "git+https://github.com/kakusika/origami-frameworks.git#348abce64dc3197883f6779a7af2392ac0f90b9b"
+
+[[package]]
+name = "origami-build"
+version = "0.1.0"
+source = "git+https://github.com/kakusika/origami-frameworks.git#348abce64dc3197883f6779a7af2392ac0f90b9b"
+dependencies = [
+ "slint-build",
+]
+
+[[package]]
+name = "origami-panes"
+version = "0.1.0"
+source = "git+https://github.com/kakusika/origami-frameworks.git#348abce64dc3197883f6779a7af2392ac0f90b9b"
+dependencies = [
+ "serde",
+ "serde_json",
+]
+
+[[package]]
 name = "origami-viewport"
 version = "0.1.0"
 source = "git+https://github.com/kakusika/origami-frameworks.git#348abce64dc3197883f6779a7af2392ac0f90b9b"
@@ -4024,9 +4046,13 @@ version = "0.1.0"
 dependencies = [
  "anyhow",
  "glam 0.33.12",
+ "origami",
+ "origami-build",
+ "origami-panes",
  "origami-viewport",
  "rafgra-core",
  "rafgra-viewport",
+ "serde_json",
  "slint",
  "slint-build",
  "wgpu",

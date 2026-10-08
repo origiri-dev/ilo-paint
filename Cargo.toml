@@ -31,6 +31,7 @@ glam = "0.33"
 gltf = "1.4"
 image = { version = "0.25", default-features = false, features = ["jpeg", "png"] }
 naga = { version = "30", features = ["wgsl-in", "spv-out"] }
+serde_json = "1.0"
 slint = { version = "1.18", default-features = false, features = [
   "backend-winit-wayland",
   "compat-1-2",
