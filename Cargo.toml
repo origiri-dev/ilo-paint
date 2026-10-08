@@ -1,0 +1,44 @@
+[workspace]
+resolver = "3"
+members = [
+  "apps/*",
+  "crates/*",
+]
+default-members = ["apps/editor"]
+
+[workspace.package]
+version = "0.1.0"
+edition = "2024"
+rust-version = "1.85"
+
+[workspace.dependencies]
+rafgra-core = { path = "crates/core" }
+rafgra-viewport = { path = "crates/viewport" }
+
+#= Origami Frameworks
+origami = { git = "https://github.com/kakusika/origami-frameworks.git" }
+origami-build = { git = "https://github.com/kakusika/origami-frameworks.git" }
+origami-icons = { git = "https://github.com/kakusika/origami-frameworks.git" }
+origami-panes = { git = "https://github.com/kakusika/origami-frameworks.git" }
+origami-viewport = { git = "https://github.com/kakusika/origami-frameworks.git" }
+
+#= Crates.io
+anyhow = "1"
+ash = "0.38"
+glam = "0.33"
+image = { version = "0.25", default-features = false, features = ["jpeg", "png"] }
+naga = { version = "30", features = ["wgsl-in", "spv-out"] }
+slint = { version = "1.18", default-features = false, features = [
+  "backend-winit-wayland",
+  "compat-1-2",
+  "image-default-formats",
+  "renderer-skia",
+  "unstable-wgpu-30",
+] }
+slint-build = "1.18"
+wgpu = { version = "30", default-features = false, features = ["wgsl"] }
+wgpu-hal = { version = "30", features = ["vulkan"] }
+wgpu-types = "30"
+
+[profile.dev.package."*"]
+opt-level = 3

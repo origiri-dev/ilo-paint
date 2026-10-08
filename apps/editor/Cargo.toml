@@ -1,0 +1,14 @@
+[package]
+name = "rafgra-editor"
+version.workspace = true
+edition.workspace = true
+
+[[bin]]
+name = "rafgra"
+path = "src/main.rs"
+
+[dependencies]
+slint = { workspace = true }
+
+[build-dependencies]
+slint-build = { workspace = true }

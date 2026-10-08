@@ -1,0 +1,4 @@
+[package]
+name = "rafgra-core"
+version.workspace = true
+edition.workspace = true

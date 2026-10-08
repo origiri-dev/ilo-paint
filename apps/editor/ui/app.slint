@@ -1,0 +1,22 @@
+import { VerticalBox } from "std-widgets.slint";
+
+export component AppWindow inherits Window {
+    title: "Rafgra";
+    width: 960px;
+    height: 640px;
+
+    VerticalBox {
+        alignment: center;
+
+        Text {
+            text: "Rafgra";
+            font-size: 24px;
+            horizontal-alignment: center;
+        }
+
+        Text {
+            text: "3D viewport bootstrap pending.";
+            horizontal-alignment: center;
+        }
+    }
+}
