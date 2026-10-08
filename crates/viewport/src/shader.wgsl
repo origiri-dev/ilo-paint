@@ -1,5 +1,14 @@
+// `immediate` is naga's WGSL spelling (since naga 30) for what Vulkan calls
+// a push constant -- `origami-viewport`'s `compile_spirv` already enables
+// `Capabilities::IMMEDIATES`, which is exactly what gates this address
+// space, so no descriptor set/uniform buffer plumbing is needed here.
+struct PushConstants {
+    mvp: mat4x4<f32>,
+};
+var<immediate> pc: PushConstants;
+
 struct VertexInput {
-    @location(0) position: vec4<f32>,
+    @location(0) position: vec3<f32>,
     @location(1) color: vec3<f32>,
 };
 
@@ -8,13 +17,10 @@ struct VertexOutput {
     @location(0) color: vec3<f32>,
 };
 
-// `position` arrives already in clip space (perspective-divided, Y-flipped
-// for Vulkan, w fixed at 1) -- the CPU side (see `transformed_vertices` in
-// lib.rs) does the model/view/projection transform, so this is a passthrough.
 @vertex
 fn vs_main(input: VertexInput) -> VertexOutput {
     var out: VertexOutput;
-    out.position = input.position;
+    out.position = pc.mvp * vec4<f32>(input.position, 1.0);
     out.color = input.color;
     return out;
 }

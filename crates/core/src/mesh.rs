@@ -8,7 +8,10 @@
 //! to match Vulkan's Y-down clip space (see `rafgra-viewport`).
 
 /// A local-space, triangle-list vertex: flat position + flat color, no
-/// normals/UVs yet (no lighting or texturing).
+/// normals/UVs yet (no lighting or texturing). `#[repr(C)]` because this is
+/// also the exact GPU vertex upload format now (the renderer no longer
+/// transforms vertices on the CPU -- see `rafgra-viewport`).
+#[repr(C)]
 #[derive(Clone, Copy)]
 pub struct Vertex {
     pub position: [f32; 3],
