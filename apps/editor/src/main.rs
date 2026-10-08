@@ -1,8 +1,11 @@
 use std::cell::RefCell;
 use std::rc::Rc;
+use std::time::Instant;
 
 use anyhow::Result;
+use glam::{Quat, Vec3};
 use origami_viewport::{ViewportBridge, VulkanContext};
+use rafgra_core::{Camera, Mesh, NodeId, Scene, Transform};
 use rafgra_viewport::Viewport;
 use slint::ComponentHandle;
 
@@ -11,6 +14,51 @@ slint::include_modules!();
 struct ViewportGpu {
     viewport: Viewport,
     bridge: ViewportBridge,
+    scene: Scene,
+    camera: Camera,
+    spin_cube: NodeId,
+    rig: NodeId,
+    start: Instant,
+}
+
+/// One independent spinning cube (a root with no parent) plus an empty
+/// "rig" root that itself spins, carrying two smaller cube children along
+/// with it -- demonstrating both multiple independent objects and real
+/// parent/child world-matrix propagation (the children visibly orbit the
+/// rig as it rotates, not just spin in place).
+fn build_demo_scene() -> (Scene, NodeId, NodeId) {
+    let mut scene = Scene::new();
+    let cube_mesh = Rc::new(Mesh::cube());
+
+    let spin_cube = scene.spawn("spin-cube");
+    scene.set_mesh(spin_cube, cube_mesh.clone());
+    scene.set_transform(spin_cube, Transform::from_translation(Vec3::new(-2.5, 0.0, 0.0)));
+
+    let rig = scene.spawn("orbit-rig");
+
+    let orbiter_a = scene.spawn_child(rig, "orbiter-a");
+    scene.set_mesh(orbiter_a, cube_mesh.clone());
+    scene.set_transform(
+        orbiter_a,
+        Transform {
+            translation: Vec3::new(2.0, 0.0, 0.0),
+            scale: Vec3::splat(0.5),
+            ..Default::default()
+        },
+    );
+
+    let orbiter_b = scene.spawn_child(rig, "orbiter-b");
+    scene.set_mesh(orbiter_b, cube_mesh);
+    scene.set_transform(
+        orbiter_b,
+        Transform {
+            translation: Vec3::new(-2.0, 0.0, 0.0),
+            scale: Vec3::splat(0.5),
+            ..Default::default()
+        },
+    );
+
+    (scene, spin_cube, rig)
 }
 
 fn main() -> Result<()> {
@@ -36,7 +84,16 @@ fn main() -> Result<()> {
                     let viewport = unsafe { Viewport::new(&ctx) }?;
                     let mut bridge = ViewportBridge::new(960, 640);
                     bridge.ensure_texture(device)?;
-                    Ok(ViewportGpu { viewport, bridge })
+                    let (scene, spin_cube, rig) = build_demo_scene();
+                    Ok(ViewportGpu {
+                        viewport,
+                        bridge,
+                        scene,
+                        camera: Camera::default(),
+                        spin_cube,
+                        rig,
+                        start: Instant::now(),
+                    })
                 })();
                 match result {
                     Ok(created) => {
@@ -53,12 +110,32 @@ fn main() -> Result<()> {
             slint::RenderingState::BeforeRendering => {
                 let mut guard = notifier_gpu.borrow_mut();
                 let Some(g) = guard.as_mut() else { return };
+
+                let angle = g.start.elapsed().as_secs_f32();
+                g.scene.set_transform(
+                    g.spin_cube,
+                    Transform {
+                        translation: Vec3::new(-2.5, 0.0, 0.0),
+                        rotation: Quat::from_rotation_y(angle) * Quat::from_rotation_x(angle * 0.6),
+                        ..Default::default()
+                    },
+                );
+                g.scene.set_transform(
+                    g.rig,
+                    Transform {
+                        rotation: Quat::from_rotation_y(angle * 0.8),
+                        ..Default::default()
+                    },
+                );
+                g.scene.update();
+
                 let frame = (|| -> Result<bool> {
                     let (width, height) = (g.bridge.width(), g.bridge.height());
                     let (texture, recreated) = g.bridge.ensure_texture(device)?;
                     unsafe {
-                        g.viewport
-                            .render_to_texture(device, queue, texture, width, height)
+                        g.viewport.render_to_texture(
+                            device, queue, texture, width, height, &g.scene, &g.camera,
+                        )
                     }?;
                     Ok(recreated)
                 })();

@@ -1,27 +1,33 @@
-mod mesh;
-
 use std::ffi::CString;
-use std::time::Instant;
 
 use anyhow::{Context, Result};
 use ash::vk;
-use glam::{Mat4, Vec3, Vec4};
+use glam::Vec4;
 use origami_viewport::vulkan::buffer::{GrowableInstanceBuffer, compile_spirv};
 use origami_viewport::{OffscreenPass, VulkanContext};
-
-pub use mesh::CubeVertex;
+use rafgra_core::{Camera, Scene};
 
 const SHADER_SRC: &str = include_str!("shader.wgsl");
 
-/// Renders an animated, flat-colored cube into a Slint-owned `wgpu::Texture`
-/// via a hand-built Vulkan pipeline sharing the device/queue Slint's wgpu
-/// backend already has.
+/// GPU-facing vertex: `position` is already clip-space (perspective-divided,
+/// `w` fixed at 1) by the time it reaches here -- see `clip_space_vertices`.
+#[repr(C)]
+#[derive(Clone, Copy)]
+struct GpuVertex {
+    position: [f32; 4],
+    color: [f32; 3],
+}
+
+/// Renders every renderable node of a `rafgra_core::Scene` into a
+/// Slint-owned `wgpu::Texture` via a hand-built Vulkan pipeline sharing the
+/// device/queue Slint's wgpu backend already has.
 ///
 /// The model-view-projection transform is applied on the CPU (see
-/// `transformed_vertices`) and the resulting clip-space positions are
-/// re-uploaded every frame; there is no uniform buffer or push constant yet.
-/// That's deliberate for this first version -- move it to the GPU once
-/// there's a reason to (many objects, GPU skinning, ...).
+/// `clip_space_vertices`) and the resulting clip-space positions of every
+/// object are concatenated and re-uploaded every frame as one vertex buffer,
+/// drawn with a single `cmd_draw`; there is no uniform buffer or push
+/// constant yet. That's deliberate for this version -- move it to the GPU
+/// once there's a reason to (many objects, GPU skinning, ...).
 pub struct Viewport {
     ctx: VulkanContext,
     pass: OffscreenPass,
@@ -29,8 +35,7 @@ pub struct Viewport {
     pipeline: vk::Pipeline,
     vertex_shader: vk::ShaderModule,
     fragment_shader: vk::ShaderModule,
-    vertex_buffer: GrowableInstanceBuffer<CubeVertex>,
-    start: Instant,
+    vertex_buffer: GrowableInstanceBuffer<GpuVertex>,
 }
 
 impl Viewport {
@@ -75,7 +80,6 @@ impl Viewport {
             vertex_shader,
             fragment_shader,
             vertex_buffer: GrowableInstanceBuffer::default(),
-            start: Instant::now(),
         })
     }
 
@@ -90,11 +94,15 @@ impl Viewport {
         texture: &wgpu::Texture,
         width: u32,
         height: u32,
+        scene: &Scene,
+        camera: &Camera,
     ) -> Result<()> {
         let _ = (device, queue); // the actual draw goes through `self.ctx`'s raw ash handles.
 
-        let angle = self.start.elapsed().as_secs_f32();
-        let vertices = transformed_vertices(angle, width, height);
+        let aspect = width.max(1) as f32 / height.max(1) as f32;
+        let view_proj = camera.projection_matrix(aspect) * camera.view_matrix();
+        let vertices = clip_space_vertices(scene, &view_proj);
+
         let ash_device = self.ctx.ash_device.clone();
         unsafe {
             self.vertex_buffer.update(
@@ -106,15 +114,18 @@ impl Viewport {
                 },
             )
         }
-        .context("failed to upload cube vertex buffer")?;
+        .context("failed to upload scene vertex buffer")?;
 
         let pipeline = self.pipeline;
+        let vertex_count = vertices.len() as u32;
+        if vertex_count == 0 {
+            return Ok(());
+        }
         let vertex_buffer = self
             .vertex_buffer
             .buffer()
             .context("vertex buffer not ready")?
             .buffer;
-        let vertex_count = mesh::LOCAL_CUBE_VERTICES.len() as u32;
 
         unsafe {
             self.pass.render(texture, width, height, |cmd, _render_pass| {
@@ -144,7 +155,7 @@ impl Viewport {
                 Ok(())
             })
         }
-        .context("failed to record/submit cube draw")
+        .context("failed to record/submit scene draw")
     }
 }
 
@@ -167,26 +178,29 @@ impl Drop for Viewport {
     }
 }
 
-/// Applies model/view/projection on the CPU and returns 36 clip-space
-/// vertices (perspective-divided, `w` fixed at 1 so the hardware's own
-/// divide is a no-op). `proj::vulkan::perspective` already outputs Y-down
-/// NDC, matching Vulkan's clip space, so no separate Y-flip is needed here.
-fn transformed_vertices(angle: f32, width: u32, height: u32) -> [CubeVertex; 36] {
-    let model = Mat4::from_rotation_y(angle) * Mat4::from_rotation_x(angle * 0.6);
-    let view = glam::camera::rh::view::look_at_mat4(Vec3::new(0.0, 2.0, 5.0), Vec3::ZERO, Vec3::Y);
-    let aspect = width.max(1) as f32 / height.max(1) as f32;
-    let proj = glam::camera::rh::proj::vulkan::perspective(45.0_f32.to_radians(), aspect, 0.1, 100.0);
-    let mvp = proj * view * model;
-
-    std::array::from_fn(|i| {
-        let (local_pos, color) = mesh::LOCAL_CUBE_VERTICES[i];
-        let clip = mvp * Vec4::new(local_pos[0], local_pos[1], local_pos[2], 1.0);
-        let ndc = clip.truncate() / clip.w;
-        CubeVertex {
-            position: [ndc.x, ndc.y, ndc.z, 1.0],
-            color,
-        }
-    })
+/// Transforms every renderable node's local-space vertices into clip space
+/// (perspective-divided, `w` fixed at 1 so the hardware's own divide is a
+/// no-op) and concatenates them into one draw-order-agnostic vertex list.
+fn clip_space_vertices(scene: &Scene, view_proj: &glam::Mat4) -> Vec<GpuVertex> {
+    let mut out = Vec::new();
+    for (mesh, world) in scene.iter_renderable() {
+        let mvp = *view_proj * world;
+        out.extend(mesh.vertices.iter().map(|vertex| {
+            let local = Vec4::new(
+                vertex.position[0],
+                vertex.position[1],
+                vertex.position[2],
+                1.0,
+            );
+            let clip = mvp * local;
+            let ndc = clip.truncate() / clip.w;
+            GpuVertex {
+                position: [ndc.x, ndc.y, ndc.z, 1.0],
+                color: vertex.color,
+            }
+        }));
+    }
+    out
 }
 
 unsafe fn create_shader_module(device: &ash::Device, spirv: &[u32]) -> Result<vk::ShaderModule> {
@@ -217,7 +231,7 @@ unsafe fn create_pipeline(
 
     let binding = vk::VertexInputBindingDescription::default()
         .binding(0)
-        .stride(std::mem::size_of::<CubeVertex>() as u32)
+        .stride(std::mem::size_of::<GpuVertex>() as u32)
         .input_rate(vk::VertexInputRate::VERTEX);
     let attributes = [
         vk::VertexInputAttributeDescription::default()
@@ -242,10 +256,11 @@ unsafe fn create_pipeline(
         .viewport_count(1)
         .scissor_count(1);
 
-    // `front_face: CLOCKWISE` because the CPU-side transform Y-flips NDC for
-    // Vulkan's clip space, which mirrors the CCW-from-outside winding in
-    // `mesh.rs` to CW on screen. If the cube renders inverted/invisible,
-    // flip this to `COUNTER_CLOCKWISE` first.
+    // `front_face: CLOCKWISE` because the CPU-side transform's projection
+    // matrix (`Camera::projection_matrix`, Vulkan-convention) outputs Y-down
+    // NDC, which mirrors the CCW-from-outside winding in `rafgra_core::mesh`
+    // to CW on screen. If a mesh renders inverted/invisible, flip this to
+    // `COUNTER_CLOCKWISE` first.
     let rasterization = vk::PipelineRasterizationStateCreateInfo::default()
         .polygon_mode(vk::PolygonMode::FILL)
         .cull_mode(vk::CullModeFlags::BACK)

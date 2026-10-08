@@ -4,6 +4,8 @@ version.workspace = true
 edition.workspace = true
 
 [dependencies]
+rafgra-core = { workspace = true }
+
 #= Origami Frameworks
 origami-viewport = { workspace = true }
 
