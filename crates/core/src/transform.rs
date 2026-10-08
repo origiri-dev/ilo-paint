@@ -1,8 +1,9 @@
+use bevy_ecs::component::Component;
 use glam::{Mat4, Quat, Vec3};
 
 /// A node's position/orientation/size relative to its parent (or to the
 /// world, for a root node).
-#[derive(Clone, Copy, Debug)]
+#[derive(Component, Clone, Copy, Debug)]
 pub struct Transform {
     pub translation: Vec3,
     pub rotation: Quat,

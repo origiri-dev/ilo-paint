@@ -4,6 +4,9 @@
 // space, so no descriptor set/uniform buffer plumbing is needed here.
 struct PushConstants {
     mvp: mat4x4<f32>,
+    // `tint` multiplies the mesh's own baked vertex color -- used for the
+    // editor selection highlight (see rafgra-core::Scene::renderables).
+    tint: vec4<f32>,
 };
 var<immediate> pc: PushConstants;
 
@@ -21,7 +24,7 @@ struct VertexOutput {
 fn vs_main(input: VertexInput) -> VertexOutput {
     var out: VertexOutput;
     out.position = pc.mvp * vec4<f32>(input.position, 1.0);
-    out.color = input.color;
+    out.color = input.color * pc.tint.rgb;
     return out;
 }
 

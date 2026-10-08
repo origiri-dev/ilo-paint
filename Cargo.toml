@@ -26,6 +26,7 @@ origami-viewport = { git = "https://github.com/kakusika/origami-frameworks.git" 
 #= Crates.io
 anyhow = "1"
 ash = "0.38"
+bevy_ecs = "0.19"
 glam = "0.33"
 gltf = "1.4"
 image = { version = "0.25", default-features = false, features = ["jpeg", "png"] }

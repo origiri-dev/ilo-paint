@@ -8,6 +8,7 @@ export component AppWindow inherits Window {
     callback viewport-orbited(length, length);
     callback viewport-panned(length, length);
     callback viewport-zoomed(length);
+    callback viewport-clicked();
 
     Rectangle {
         width: 100%;
@@ -52,6 +53,17 @@ export component AppWindow inherits Window {
                         panning = true;
                     }
                 } else if (event.kind == PointerEventKind.up || event.kind == PointerEventKind.cancel) {
+                    // A short click (press+release within ~4px) selects;
+                    // a real drag doesn't. No abs()/Math here -- plain
+                    // range comparisons only (see the PointerEventKind
+                    // casing lesson from the camera-controls task: don't
+                    // guess at Slint stdlib surface, stick to what's
+                    // already proven to work).
+                    if (event.kind == PointerEventKind.up && orbiting
+                        && self.mouse-x - self.pressed-x > -4px && self.mouse-x - self.pressed-x < 4px
+                        && self.mouse-y - self.pressed-y > -4px && self.mouse-y - self.pressed-y < 4px) {
+                        root.viewport-clicked();
+                    }
                     orbiting = false;
                     panning = false;
                 }

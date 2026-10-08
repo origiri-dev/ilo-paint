@@ -2,23 +2,25 @@ use std::ffi::CString;
 
 use anyhow::{Context, Result};
 use ash::vk;
-use glam::Mat4;
+use glam::{Mat4, Vec3};
 use origami_viewport::VulkanContext;
 use origami_viewport::vulkan::buffer::{GrowableInstanceBuffer, compile_spirv, find_memory_type_index};
 use rafgra_core::{Camera, Scene, Vertex};
 
 const SHADER_SRC: &str = include_str!("shader.wgsl");
-const PUSH_CONSTANT_SIZE: u32 = 64; // one `mat4x4<f32>`
+const PUSH_CONSTANT_SIZE: u32 = 80; // one `mat4x4<f32>` (64 bytes) + one `vec4<f32>` tint (16 bytes)
 const COLOR_FORMAT: vk::Format = vk::Format::R8G8B8A8_UNORM;
 const DEPTH_FORMAT: vk::Format = vk::Format::D32_SFLOAT;
 const CLEAR_COLOR: [f32; 4] = [0.05, 0.05, 0.08, 1.0];
 
 /// One scene object's draw: a range into the shared vertex buffer plus the
-/// `view * projection * world` matrix pushed to the GPU just before it.
+/// `view * projection * world` matrix and selection-highlight tint pushed
+/// to the GPU just before it.
 struct DrawItem {
     first_vertex: u32,
     vertex_count: u32,
     mvp: Mat4,
+    tint: Vec3,
 }
 
 /// A persistent depth attachment, recreated only when the viewport size
@@ -186,7 +188,7 @@ impl Viewport {
         texture: &wgpu::Texture,
         width: u32,
         height: u32,
-        scene: &Scene,
+        scene: &mut Scene,
         camera: &Camera,
     ) -> Result<()> {
         let _ = (device, queue); // the actual draw goes through `self.ctx`'s raw ash handles.
@@ -200,13 +202,14 @@ impl Viewport {
 
         let mut vertices: Vec<Vertex> = Vec::new();
         let mut draws: Vec<DrawItem> = Vec::new();
-        for (mesh, world) in scene.iter_renderable() {
+        for (mesh, tint, world) in scene.renderables() {
             let first_vertex = vertices.len() as u32;
             vertices.extend_from_slice(&mesh.vertices);
             draws.push(DrawItem {
                 first_vertex,
                 vertex_count: mesh.vertices.len() as u32,
                 mvp: view_proj * world,
+                tint,
             });
         }
 
@@ -352,10 +355,14 @@ impl Viewport {
                     .buffer;
                 device.cmd_bind_vertex_buffers(cmd, 0, &[vertex_buffer], &[0]);
                 for draw in draws {
-                    let cols = draw.mvp.to_cols_array();
+                    // [mvp columns (16 floats), tint (3 floats), padding (1 float)] = 20 floats = 80 bytes,
+                    // matching shader.wgsl's `PushConstants { mvp: mat4x4<f32>, tint: vec4<f32> }`.
+                    let mut push_constants = [0f32; 20];
+                    push_constants[0..16].copy_from_slice(&draw.mvp.to_cols_array());
+                    push_constants[16..19].copy_from_slice(&draw.tint.to_array());
                     let bytes = std::slice::from_raw_parts(
-                        cols.as_ptr().cast::<u8>(),
-                        std::mem::size_of_val(&cols),
+                        push_constants.as_ptr().cast::<u8>(),
+                        std::mem::size_of_val(&push_constants),
                     );
                     device.cmd_push_constants(
                         cmd,
