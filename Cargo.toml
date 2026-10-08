@@ -1,8 +1,9 @@
 [workspace]
 resolver = "3"
 members = [
-  "apps/*",
-  "crates/*",
+  "apps/editor",
+  "crates/core",
+  "crates/viewport",
 ]
 default-members = ["apps/editor"]
 

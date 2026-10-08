@@ -1,11 +1,23 @@
 use glam::{Mat4, Vec3};
 
-/// A simple look-at camera (no controls yet -- orbit/pan/zoom are a follow-up).
+const MIN_PITCH: f32 = -89.0_f32.to_radians();
+const MAX_PITCH: f32 = 89.0_f32.to_radians();
+const MIN_DISTANCE: f32 = 1.0;
+const MAX_DISTANCE: f32 = 50.0;
+
+/// An orbit camera: `eye` is derived from spherical coordinates (`yaw`,
+/// `pitch`, `distance`) around `target`, rather than stored directly, so
+/// orbit/pan/zoom are simple, order-independent updates to those fields.
 #[derive(Clone, Copy, Debug)]
 pub struct Camera {
-    pub eye: Vec3,
     pub target: Vec3,
-    pub up: Vec3,
+    /// Radians, rotation around world Y.
+    pub yaw: f32,
+    /// Radians, elevation above the target's horizontal plane; clamped
+    /// away from the poles so `view_matrix` never degenerates.
+    pub pitch: f32,
+    /// Distance from `target`; clamped to stay positive and bounded.
+    pub distance: f32,
     pub fov_y_radians: f32,
     pub near: f32,
     pub far: f32,
@@ -14,9 +26,10 @@ pub struct Camera {
 impl Default for Camera {
     fn default() -> Self {
         Self {
-            eye: Vec3::new(0.0, 3.5, 10.0),
             target: Vec3::ZERO,
-            up: Vec3::Y,
+            yaw: 0.0,
+            pitch: 20.0_f32.to_radians(),
+            distance: 10.5,
             fov_y_radians: 50.0_f32.to_radians(),
             near: 0.1,
             far: 100.0,
@@ -25,13 +38,41 @@ impl Default for Camera {
 }
 
 impl Camera {
+    pub fn eye(&self) -> Vec3 {
+        let x = self.distance * self.pitch.cos() * self.yaw.sin();
+        let y = self.distance * self.pitch.sin();
+        let z = self.distance * self.pitch.cos() * self.yaw.cos();
+        self.target + Vec3::new(x, y, z)
+    }
+
     pub fn view_matrix(&self) -> Mat4 {
-        glam::camera::rh::view::look_at_mat4(self.eye, self.target, self.up)
+        glam::camera::rh::view::look_at_mat4(self.eye(), self.target, Vec3::Y)
     }
 
     /// `proj::vulkan::perspective` outputs Y-down NDC directly, matching
     /// Vulkan's clip space -- no separate Y-flip needed downstream.
     pub fn projection_matrix(&self, aspect: f32) -> Mat4 {
         glam::camera::rh::proj::vulkan::perspective(self.fov_y_radians, aspect, self.near, self.far)
+    }
+
+    /// Rotates the camera around `target`. Units: radians.
+    pub fn orbit(&mut self, delta_yaw: f32, delta_pitch: f32) {
+        self.yaw += delta_yaw;
+        self.pitch = (self.pitch + delta_pitch).clamp(MIN_PITCH, MAX_PITCH);
+    }
+
+    /// Moves `target` along the camera's current right/up directions (in
+    /// the view plane), not world axes, so panning feels consistent at any
+    /// orbit angle. Units: world-space distance.
+    pub fn pan(&mut self, right_amount: f32, up_amount: f32) {
+        let forward = (self.target - self.eye()).normalize_or_zero();
+        let right = forward.cross(Vec3::Y).normalize_or_zero();
+        let up = right.cross(forward).normalize_or_zero();
+        self.target += right * right_amount + up * up_amount;
+    }
+
+    /// Moves the camera toward/away from `target`. Units: world-space distance.
+    pub fn zoom(&mut self, delta: f32) {
+        self.distance = (self.distance + delta).clamp(MIN_DISTANCE, MAX_DISTANCE);
     }
 }

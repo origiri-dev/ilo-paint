@@ -5,6 +5,9 @@ export component AppWindow inherits Window {
 
     in-out property <image> viewport-image;
     callback viewport-resized(length, length);
+    callback viewport-orbited(length, length);
+    callback viewport-panned(length, length);
+    callback viewport-zoomed(length);
 
     Rectangle {
         width: 100%;
@@ -19,6 +22,56 @@ export component AppWindow inherits Window {
             source: root.viewport-image;
             width: 100%;
             height: 100%;
+        }
+
+        // Left-drag orbits, right-drag pans, scroll zooms. Button scheme
+        // and scroll direction are a first guess -- adjust in Rust
+        // (apps/editor/src/main.rs) if they feel backwards.
+        TouchArea {
+            width: 100%;
+            height: 100%;
+
+            property <bool> orbiting: false;
+            property <bool> panning: false;
+            property <length> last-x;
+            property <length> last-y;
+
+            pointer-event(event) => {
+                // Only touch last-x/last-y on press -- `moved` is the sole
+                // updater during a drag. `pointer-event` also fires with
+                // kind `move` on every mouse motion (not just press/
+                // release), so resetting last-x/last-y here unconditionally
+                // would make every `moved` delta computed against a value
+                // already equal to the current position, i.e. always ~0.
+                if (event.kind == PointerEventKind.down) {
+                    last-x = self.mouse-x;
+                    last-y = self.mouse-y;
+                    if (event.button == PointerEventButton.left) {
+                        orbiting = true;
+                    } else if (event.button == PointerEventButton.right) {
+                        panning = true;
+                    }
+                } else if (event.kind == PointerEventKind.up || event.kind == PointerEventKind.cancel) {
+                    orbiting = false;
+                    panning = false;
+                }
+            }
+
+            moved => {
+                if (orbiting) {
+                    root.viewport-orbited(self.mouse-x - last-x, self.mouse-y - last-y);
+                }
+                if (panning) {
+                    root.viewport-panned(self.mouse-x - last-x, self.mouse-y - last-y);
+                }
+                last-x = self.mouse-x;
+                last-y = self.mouse-y;
+            }
+
+            scroll-event(event) => {
+                root.viewport-zoomed(event.delta-y);
+                accept
+            }
         }
     }
 }

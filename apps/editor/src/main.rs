@@ -61,6 +61,11 @@ fn build_demo_scene() -> (Scene, NodeId, NodeId) {
     (scene, spin_cube, rig)
 }
 
+// Mouse-pixel-to-world sensitivity -- app-layer policy, not rafgra-core's concern.
+const ORBIT_SENSITIVITY: f32 = 0.01; // radians per pixel
+const PAN_SENSITIVITY: f32 = 0.002; // world units per pixel per unit of camera distance
+const ZOOM_SENSITIVITY: f32 = 0.01; // world units per scroll unit
+
 fn main() -> Result<()> {
     slint::BackendSelector::new()
         .require_wgpu_30(slint::wgpu_30::WGPUConfiguration::Automatic(
@@ -163,6 +168,29 @@ fn main() -> Result<()> {
     app.on_viewport_resized(move |width, height| {
         if let Some(g) = resize_gpu.borrow_mut().as_mut() {
             g.bridge.resize(width as u32, height as u32);
+        }
+    });
+
+    let orbit_gpu = gpu.clone();
+    app.on_viewport_orbited(move |dx, dy| {
+        if let Some(g) = orbit_gpu.borrow_mut().as_mut() {
+            g.camera
+                .orbit(-(dx as f32) * ORBIT_SENSITIVITY, -(dy as f32) * ORBIT_SENSITIVITY);
+        }
+    });
+
+    let pan_gpu = gpu.clone();
+    app.on_viewport_panned(move |dx, dy| {
+        if let Some(g) = pan_gpu.borrow_mut().as_mut() {
+            let scale = PAN_SENSITIVITY * g.camera.distance;
+            g.camera.pan(-(dx as f32) * scale, -(dy as f32) * scale);
+        }
+    });
+
+    let zoom_gpu = gpu.clone();
+    app.on_viewport_zoomed(move |dy| {
+        if let Some(g) = zoom_gpu.borrow_mut().as_mut() {
+            g.camera.zoom(-(dy as f32) * ZOOM_SENSITIVITY);
         }
     });
 
