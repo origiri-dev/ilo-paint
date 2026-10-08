@@ -69,4 +69,58 @@ impl Mesh {
             .collect();
         Self { vertices }
     }
+
+    /// Loads the first primitive of the first mesh in a glTF (`.gltf`/
+    /// `.glb`) file: positions only, expanded into a flat triangle list
+    /// (no index buffer here -- see the module doc), and the primitive's
+    /// material `baseColorFactor` applied as every vertex's flat color
+    /// (alpha dropped). No normals/UVs/textures, and no PBR shading --
+    /// the renderer is still unlit single-color-per-vertex; see
+    /// `rafgra-viewport`. Errors (rather than guesses) on anything this
+    /// can't represent yet: no mesh, or a primitive that isn't a
+    /// triangle list.
+    pub fn load_gltf(path: impl AsRef<std::path::Path>) -> anyhow::Result<Self> {
+        let (document, buffers, _images) = gltf::import(path)?;
+
+        let mesh = document
+            .meshes()
+            .next()
+            .ok_or_else(|| anyhow::anyhow!("glTF file has no meshes"))?;
+        let primitive = mesh
+            .primitives()
+            .next()
+            .ok_or_else(|| anyhow::anyhow!("glTF mesh has no primitives"))?;
+
+        if primitive.mode() != gltf::mesh::Mode::Triangles {
+            anyhow::bail!(
+                "glTF primitive mode {:?} is not supported, only Triangles",
+                primitive.mode()
+            );
+        }
+
+        let color = primitive.material().pbr_metallic_roughness().base_color_factor();
+        let color = [color[0], color[1], color[2]];
+
+        let reader = primitive.reader(|buffer| buffers.get(buffer.index()).map(|data| data.0.as_slice()));
+        let positions: Vec<[f32; 3]> = reader
+            .read_positions()
+            .ok_or_else(|| anyhow::anyhow!("glTF primitive has no POSITION attribute"))?
+            .collect();
+
+        let vertices = match reader.read_indices() {
+            Some(indices) => indices
+                .into_u32()
+                .map(|i| Vertex {
+                    position: positions[i as usize],
+                    color,
+                })
+                .collect(),
+            None => positions
+                .into_iter()
+                .map(|position| Vertex { position, color })
+                .collect(),
+        };
+
+        Ok(Self { vertices })
+    }
 }

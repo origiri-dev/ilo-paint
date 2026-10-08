@@ -25,8 +25,9 @@ struct ViewportGpu {
 /// "rig" root that itself spins, carrying two smaller cube children along
 /// with it -- demonstrating both multiple independent objects and real
 /// parent/child world-matrix propagation (the children visibly orbit the
-/// rig as it rotates, not just spin in place).
-fn build_demo_scene() -> (Scene, NodeId, NodeId) {
+/// rig as it rotates, not just spin in place) -- plus one static node
+/// loaded from a glTF file, proving mesh file loading works.
+fn build_demo_scene() -> Result<(Scene, NodeId, NodeId, NodeId)> {
     let mut scene = Scene::new();
     let cube_mesh = Rc::new(Mesh::cube());
 
@@ -58,7 +59,12 @@ fn build_demo_scene() -> (Scene, NodeId, NodeId) {
         },
     );
 
-    (scene, spin_cube, rig)
+    let pyramid_mesh = Mesh::load_gltf(concat!(env!("CARGO_MANIFEST_DIR"), "/assets/pyramid.gltf"))?;
+    let pyramid = scene.spawn("pyramid");
+    scene.set_mesh(pyramid, Rc::new(pyramid_mesh));
+    scene.set_transform(pyramid, Transform::from_translation(Vec3::new(0.0, -0.5, -3.0)));
+
+    Ok((scene, spin_cube, rig, pyramid))
 }
 
 // Mouse-pixel-to-world sensitivity -- app-layer policy, not rafgra-core's concern.
@@ -89,7 +95,7 @@ fn main() -> Result<()> {
                     let viewport = unsafe { Viewport::new(&ctx) }?;
                     let mut bridge = ViewportBridge::new(960, 640);
                     bridge.ensure_texture(device)?;
-                    let (scene, spin_cube, rig) = build_demo_scene();
+                    let (scene, spin_cube, rig, _pyramid) = build_demo_scene()?;
                     Ok(ViewportGpu {
                         viewport,
                         bridge,
