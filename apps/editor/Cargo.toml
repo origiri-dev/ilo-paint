@@ -8,7 +8,15 @@ name = "rafgra"
 path = "src/main.rs"
 
 [dependencies]
+rafgra-viewport = { workspace = true }
+
+#= Origami Frameworks
+origami-viewport = { workspace = true }
+
+#= Crates.io
+anyhow = { workspace = true }
 slint = { workspace = true }
+wgpu = { workspace = true }
 
 [build-dependencies]
 slint-build = { workspace = true }

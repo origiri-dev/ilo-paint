@@ -3710,8 +3710,12 @@ version = "0.1.0"
 name = "rafgra-editor"
 version = "0.1.0"
 dependencies = [
+ "anyhow",
+ "origami-viewport",
+ "rafgra-viewport",
  "slint",
  "slint-build",
+ "wgpu",
 ]
 
 [[package]]
@@ -3721,13 +3725,9 @@ dependencies = [
  "anyhow",
  "ash",
  "glam",
- "image",
  "naga",
  "origami-viewport",
- "rafgra-core",
  "wgpu",
- "wgpu-hal",
- "wgpu-types",
 ]
 
 [[package]]

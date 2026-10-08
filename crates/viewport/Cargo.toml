@@ -4,8 +4,6 @@ version.workspace = true
 edition.workspace = true
 
 [dependencies]
-rafgra-core = { workspace = true }
-
 #= Origami Frameworks
 origami-viewport = { workspace = true }
 
@@ -13,8 +11,5 @@ origami-viewport = { workspace = true }
 anyhow = { workspace = true }
 ash = { workspace = true }
 glam = { workspace = true }
-image = { workspace = true }
 naga = { workspace = true }
 wgpu = { workspace = true }
-wgpu-hal = { workspace = true }
-wgpu-types = { workspace = true }
