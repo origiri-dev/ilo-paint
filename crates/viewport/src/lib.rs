@@ -530,6 +530,11 @@ unsafe fn create_pipeline(
             .binding(0)
             .format(vk::Format::R32G32B32_SFLOAT)
             .offset(12),
+        vk::VertexInputAttributeDescription::default()
+            .location(2)
+            .binding(0)
+            .format(vk::Format::R32G32_SFLOAT)
+            .offset(24),
     ];
     let vertex_input = vk::PipelineVertexInputStateCreateInfo::default()
         .vertex_binding_descriptions(std::slice::from_ref(&binding))
