@@ -1,5 +1,5 @@
 // `immediate` is naga's WGSL spelling (since naga 30) for what Vulkan calls
-// a push constant -- `origami-viewport`'s `compile_spirv` already enables
+// a push constant -- `origiri-viewport`'s `compile_spirv` already enables
 // `Capabilities::IMMEDIATES`, which is exactly what gates this address
 // space, so no descriptor set/uniform buffer plumbing is needed here.
 struct PushConstants {

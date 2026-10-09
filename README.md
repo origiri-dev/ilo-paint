@@ -2,7 +2,7 @@
 
 # Rafgra
 
-A 3D-first scene editor with 2D illustration tools layered on top, built with Rust, Slint, and Origami Frameworks.
+A 3D-first scene editor with 2D illustration tools layered on top, built with Rust, Slint, and Origiri Frameworks.
 
 ## Overview
 
@@ -10,7 +10,7 @@ Rafgra treats 3D as the base space: scenes, assets, and the viewport come first.
 
 ## Workspace Layout
 
-- `apps/editor` (`rafgra-editor`) -- Desktop editor application shell built with Slint and Origami Frameworks.
+- `apps/editor` (`rafgra-editor`) -- Desktop editor application shell built with Slint and Origiri Frameworks.
 - `crates/core` (`rafgra-core`) -- Mesh/material/texture/transform data types and asset loading.
 - `crates/scene` (`rafgra-scene`) -- ECS scene graph, camera, and gizmo editing interaction.
 - `crates/viewport` (`rafgra-viewport`) -- Hardware-accelerated Vulkan offscreen renderer using `ash` and Slint bridge.

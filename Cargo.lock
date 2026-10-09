@@ -3607,31 +3607,31 @@ dependencies = [
 ]
 
 [[package]]
-name = "origami"
+name = "origiri"
 version = "0.1.0"
-source = "git+https://github.com/kakusika/origami-frameworks.git#5400787b8c44072f9b6aeabb0e82ed195a8be485"
+source = "git+https://github.com/kakusika/origiri-frameworks.git#08383a48950710ac90f04ea3e00d1c54300ae29a"
 
 [[package]]
-name = "origami-build"
+name = "origiri-build"
 version = "0.1.0"
-source = "git+https://github.com/kakusika/origami-frameworks.git#5400787b8c44072f9b6aeabb0e82ed195a8be485"
+source = "git+https://github.com/kakusika/origiri-frameworks.git#08383a48950710ac90f04ea3e00d1c54300ae29a"
 dependencies = [
  "slint-build",
 ]
 
 [[package]]
-name = "origami-panes"
+name = "origiri-panes"
 version = "0.1.0"
-source = "git+https://github.com/kakusika/origami-frameworks.git#5400787b8c44072f9b6aeabb0e82ed195a8be485"
+source = "git+https://github.com/kakusika/origiri-frameworks.git#08383a48950710ac90f04ea3e00d1c54300ae29a"
 dependencies = [
  "serde",
  "serde_json",
 ]
 
 [[package]]
-name = "origami-viewport"
+name = "origiri-viewport"
 version = "0.1.0"
-source = "git+https://github.com/kakusika/origami-frameworks.git#5400787b8c44072f9b6aeabb0e82ed195a8be485"
+source = "git+https://github.com/kakusika/origiri-frameworks.git#08383a48950710ac90f04ea3e00d1c54300ae29a"
 dependencies = [
  "anyhow",
  "ash",
@@ -4047,10 +4047,10 @@ version = "0.1.0"
 dependencies = [
  "anyhow",
  "glam 0.33.12",
- "origami",
- "origami-build",
- "origami-panes",
- "origami-viewport",
+ "origiri",
+ "origiri-build",
+ "origiri-panes",
+ "origiri-viewport",
  "rafgra-core",
  "rafgra-scene",
  "rafgra-viewport",
@@ -4077,7 +4077,7 @@ dependencies = [
  "ash",
  "glam 0.33.12",
  "naga",
- "origami-viewport",
+ "origiri-viewport",
  "rafgra-core",
  "rafgra-scene",
  "wgpu",

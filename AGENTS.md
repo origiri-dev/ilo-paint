@@ -39,7 +39,7 @@ All Markdown files (`README.md`, `AGENTS.md`, `CLAUDE.md`) are generated build a
 ## Project overview
 
 Rafgra is 3D-first: the scene graph and viewport are the base space, built before any 2D work. 2D illustration (painting, drawing, texture authoring) is a planned layer on top of the 3D foundation, not a separate app -- see `/home/tefla/projects/test/YoluPainter` (2D canvas + 3D-model/material painting, Rust) as a reference for that layer once it starts.
-Workspace crates: `crates/core` (`rafgra-core`: mesh/material/texture/transform data types and asset loading), `crates/scene` (`rafgra-scene`: ECS scene graph, camera, gizmo editing interaction), `crates/viewport` (`rafgra-viewport`: Vulkan mesh renderer, ash), `apps/editor` (`rafgra-editor`: Slint desktop app shell built on Origami).
+Workspace crates: `crates/core` (`rafgra-core`: mesh/material/texture/transform data types and asset loading), `crates/scene` (`rafgra-scene`: ECS scene graph, camera, gizmo editing interaction), `crates/viewport` (`rafgra-viewport`: Vulkan mesh renderer, ash), `apps/editor` (`rafgra-editor`: Slint desktop app shell built on Origiri).
 
 ## Language
 

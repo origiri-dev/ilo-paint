@@ -5,8 +5,8 @@ use std::sync::Arc;
 use anyhow::{Context, Result};
 use ash::vk;
 use glam::{Mat4, Vec3};
-use origami_viewport::VulkanContext;
-use origami_viewport::vulkan::buffer::{GrowableInstanceBuffer, compile_spirv, find_memory_type_index};
+use origiri_viewport::VulkanContext;
+use origiri_viewport::vulkan::buffer::{GrowableInstanceBuffer, compile_spirv, find_memory_type_index};
 use rafgra_core::{Texture, Vertex};
 use rafgra_scene::{Camera, Scene};
 
@@ -371,7 +371,7 @@ unsafe fn allocate_texture_descriptor_set(
 /// transform (and the hardware does the real perspective divide).
 ///
 /// Owns its own 2-attachment (color + depth) render pass, command pool, and
-/// a persistent depth image -- `origami-viewport`'s `OffscreenPass` only
+/// a persistent depth image -- `origiri-viewport`'s `OffscreenPass` only
 /// supports a single color attachment, so correct inter-object occlusion
 /// (not just per-object back-face culling) needs this instead of it.
 pub struct Viewport {
@@ -670,7 +670,7 @@ impl Viewport {
         Ok(())
     }
 
-    /// Renders `draws` into `texture`. Mirrors what `origami_viewport::
+    /// Renders `draws` into `texture`. Mirrors what `origiri_viewport::
     /// OffscreenPass::render` does for a single color attachment (temp
     /// image view + framebuffer + command buffer, begin/end render pass,
     /// submit + fence wait, cleanup of those temporaries), extended with

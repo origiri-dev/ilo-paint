@@ -1,7 +1,7 @@
 //! Local-space mesh geometry. Hardcoded cube for now (no file loading yet).
 //!
 //! 36 flat-shaded vertices (6 faces x 2 triangles x 3 vertices, no index
-//! buffer -- `origami-viewport`'s `create_instance_buffer` only supports
+//! buffer -- `origiri-viewport`'s `create_instance_buffer` only supports
 //! `VERTEX_BUFFER` usage). Winding is CCW-from-outside here, in right-
 //! handed, Y-up local space (verified per-face via the cross-product-
 //! matches-outward-normal rule); the renderer flips that to CW on screen

@@ -7,8 +7,8 @@ edition.workspace = true
 rafgra-core = { workspace = true }
 rafgra-scene = { workspace = true }
 
-#= Origami Frameworks
-origami-viewport = { workspace = true }
+#= Origiri Frameworks
+origiri-viewport = { workspace = true }
 
 #= Crates.io
 anyhow = { workspace = true }
