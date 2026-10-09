@@ -5,11 +5,11 @@ use bevy_ecs::hierarchy::{ChildOf, Children};
 use bevy_ecs::query::Without;
 use bevy_ecs::resource::Resource;
 use bevy_ecs::world::World;
-use glam::{Mat4, Vec3};
+use glam::{Mat4, Quat, Vec3};
 
 pub use bevy_ecs::entity::Entity;
 
-use crate::gizmo::{Gizmo, drag_plane_normal, ray_axis_offset};
+use crate::gizmo::{self, DragPlane, Gizmo, GizmoMode};
 use crate::{Camera, Material, Mesh, Texture, Transform};
 
 /// A node's world-space transform, recomputed every `Scene::update()` from
@@ -58,28 +58,40 @@ pub struct Renderable {
 pub struct Scene {
     world: World,
     gizmo: Gizmo,
+    gizmo_mode: GizmoMode,
     gizmo_drag: Option<GizmoDrag>,
 }
 
-/// A snapshot taken once when a gizmo drag starts -- the plane/origin it
-/// drags against stays fixed for the whole drag, rather than being
-/// re-sampled from the entity's own (changing) position every frame,
-/// which would otherwise make the plane subtly drift as the entity moves.
+/// A snapshot taken once when a gizmo drag starts -- the drag plane and
+/// starting value stay fixed for the whole drag, rather than being
+/// re-sampled from the entity's own (changing) transform every frame,
+/// which would otherwise make them subtly drift as the entity moves.
 #[derive(Clone, Copy)]
 struct GizmoDrag {
     entity: Entity,
     axis_dir: Vec3,
-    plane_point: Vec3,
-    plane_normal: Vec3,
-    start_translation: Vec3,
-    start_offset: f32,
+    plane: DragPlane,
+    start_value: f32,
+    state: GizmoDragState,
 }
+
+/// What a `GizmoDrag` restores from and amends, per `GizmoMode`.
+#[derive(Clone, Copy)]
+enum GizmoDragState {
+    Translate { start_translation: Vec3 },
+    Rotate { start_rotation: Quat },
+    Scale { start_scale: Vec3 },
+}
+
+/// A dragged scale handle can't push its axis through/past zero into a
+/// degenerate or negative scale.
+const MIN_SCALE_COMPONENT: f32 = 0.01;
 
 impl Default for Scene {
     fn default() -> Self {
         let mut world = World::new();
         world.insert_resource(Selection::default());
-        Self { world, gizmo: Gizmo::new(), gizmo_drag: None }
+        Self { world, gizmo: Gizmo::new(), gizmo_mode: GizmoMode::Translate, gizmo_drag: None }
     }
 }
 
@@ -139,6 +151,11 @@ impl Scene {
         self.world.resource::<Selection>().0
     }
 
+    /// Which gizmo handles (move/rotate/scale) are shown/clickable.
+    pub fn set_gizmo_mode(&mut self, mode: GizmoMode) {
+        self.gizmo_mode = mode;
+    }
+
     fn world_translation(&self, entity: Entity) -> Option<Vec3> {
         self.world.get::<WorldMatrix>(entity).map(|wm| wm.0.w_axis.truncate())
     }
@@ -159,21 +176,16 @@ impl Scene {
         let Some(entity) = self.selected() else { return false };
         let Some(origin) = self.world_translation(entity) else { return false };
         let (ray_origin, ray_dir) = camera.ray_from_viewport(ndc_x, ndc_y, aspect);
-        let Some(axis) = self.gizmo.pick(origin, ray_origin, ray_dir) else { return false };
-        let axis_dir = axis.direction();
-        let Some(plane_normal) = drag_plane_normal(axis_dir, camera.eye(), origin) else { return false };
-        let Some(start_offset) = ray_axis_offset(ray_origin, ray_dir, origin, axis_dir, plane_normal) else {
-            return false;
+        let Some(axis) = self.gizmo.pick(origin, self.gizmo_mode, ray_origin, ray_dir) else { return false };
+        let Some(plane) = gizmo::drag_plane(self.gizmo_mode, axis, origin, camera.eye()) else { return false };
+        let Some(start_value) = gizmo::sample_drag(&plane, ray_origin, ray_dir) else { return false };
+        let Some(transform) = self.transform(entity) else { return false };
+        let state = match self.gizmo_mode {
+            GizmoMode::Translate => GizmoDragState::Translate { start_translation: transform.translation },
+            GizmoMode::Rotate => GizmoDragState::Rotate { start_rotation: transform.rotation },
+            GizmoMode::Scale => GizmoDragState::Scale { start_scale: transform.scale },
         };
-        let start_translation = self.transform(entity).map(|t| t.translation).unwrap_or(origin);
-        self.gizmo_drag = Some(GizmoDrag {
-            entity,
-            axis_dir,
-            plane_point: origin,
-            plane_normal,
-            start_translation,
-            start_offset,
-        });
+        self.gizmo_drag = Some(GizmoDrag { entity, axis_dir: axis.direction(), plane, start_value, state });
         true
     }
 
@@ -181,15 +193,34 @@ impl Scene {
     pub fn update_gizmo_drag(&mut self, camera: &Camera, ndc_x: f32, ndc_y: f32, aspect: f32) {
         let Some(drag) = self.gizmo_drag else { return };
         let (ray_origin, ray_dir) = camera.ray_from_viewport(ndc_x, ndc_y, aspect);
-        let Some(offset) = ray_axis_offset(ray_origin, ray_dir, drag.plane_point, drag.axis_dir, drag.plane_normal)
-        else {
-            return;
-        };
-        let new_translation = drag.start_translation + drag.axis_dir * (offset - drag.start_offset);
-        if let Some(mut transform) = self.transform(drag.entity) {
-            transform.translation = new_translation;
-            self.set_transform(drag.entity, transform);
+        let Some(value) = gizmo::sample_drag(&drag.plane, ray_origin, ray_dir) else { return };
+        let Some(mut transform) = self.transform(drag.entity) else { return };
+        match drag.state {
+            GizmoDragState::Translate { start_translation } => {
+                transform.translation = start_translation + drag.axis_dir * (value - drag.start_value);
+            }
+            GizmoDragState::Rotate { start_rotation } => {
+                // The angle comes from `atan2`, so a value crossing the
+                // +-PI branch cut during the drag would otherwise jump
+                // by a full turn; wrapping into (-PI, PI] undoes that
+                // once. A single drag spanning more than one full turn
+                // still wraps incorrectly -- release and re-grab to
+                // continue past that (not fixed here).
+                let mut delta = value - drag.start_value;
+                if delta > std::f32::consts::PI {
+                    delta -= std::f32::consts::TAU;
+                } else if delta < -std::f32::consts::PI {
+                    delta += std::f32::consts::TAU;
+                }
+                transform.rotation = Quat::from_axis_angle(drag.axis_dir, delta) * start_rotation;
+            }
+            GizmoDragState::Scale { start_scale } => {
+                let delta = value - drag.start_value;
+                transform.scale =
+                    (start_scale + drag.axis_dir * delta).max(Vec3::splat(MIN_SCALE_COMPONENT));
+            }
         }
+        self.set_transform(drag.entity, transform);
     }
 
     /// Ends any active drag. Returns whether one was active (so callers
@@ -261,7 +292,7 @@ impl Scene {
             })
             .collect();
         if let Some(origin) = gizmo_origin {
-            renderables.extend(self.gizmo.renderables(origin));
+            renderables.extend(self.gizmo.renderables(origin, self.gizmo_mode));
         }
         renderables
     }

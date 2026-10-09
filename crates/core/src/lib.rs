@@ -7,6 +7,7 @@ mod texture;
 mod transform;
 
 pub use camera::Camera;
+pub use gizmo::GizmoMode;
 pub use material::Material;
 pub use mesh::{Mesh, Vertex};
 pub use scene::{Entity, Renderable, Scene};

@@ -1,8 +1,12 @@
-//! A translate-only viewport gizmo: three colored axis handles drawn at a
-//! selected entity's world position, draggable to move it along world
-//! X/Y/Z. Pure geometry/math -- no `Entity`/ECS knowledge here, that
-//! orchestration lives in `Scene` (the only module that uses this one).
+//! A viewport gizmo: three colored axis handles drawn at a selected
+//! entity's world position, draggable to translate/rotate/scale it
+//! along world X/Y/Z. Only one `GizmoMode`'s handles are shown/clickable
+//! at a time (switched by the caller -- see `Scene::set_gizmo_mode`) so
+//! the three kinds don't overlap and fight for clicks. Pure geometry/
+//! math -- no `Entity`/ECS knowledge here, that orchestration lives in
+//! `Scene` (the only module that uses this one).
 
+use std::f32::consts::TAU;
 use std::sync::Arc;
 
 use glam::{Mat4, Vec3};
@@ -10,6 +14,16 @@ use glam::{Mat4, Vec3};
 use crate::mesh::Vertex;
 use crate::scene::ray_triangle;
 use crate::{Mesh, Renderable};
+
+/// Which gizmo handles are shown/clickable. Only this type crosses
+/// `rafgra-core`'s boundary -- everything else in this module is
+/// `pub(crate)`.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub enum GizmoMode {
+    Translate,
+    Rotate,
+    Scale,
+}
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub(crate) enum GizmoAxis {
@@ -53,6 +67,13 @@ const SHAFT_HALF_WIDTH: f32 = 0.025;
 const SHAFT_END: f32 = 0.75;
 const CAP_HALF_WIDTH: f32 = 0.06;
 const CAP_END: f32 = 0.95;
+
+const RING_RADIUS: f32 = 0.9;
+const RING_THICKNESS: f32 = 0.025;
+const RING_SEGMENTS: usize = 32;
+
+const SCALE_TIP_HALF_WIDTH: f32 = 0.08;
+const SCALE_TIP_CENTER: f32 = SHAFT_END + SCALE_TIP_HALF_WIDTH;
 
 /// One box spanning `axis_range` along `axis`, `+-half_a`/`+-half_b` along
 /// `perp_a`/`perp_b` -- the same 8-corner/12-triangle structure as
@@ -108,17 +129,88 @@ fn arrow_mesh(axis: GizmoAxis) -> Mesh {
     Mesh { vertices }
 }
 
+/// The same shaft as `arrow_mesh`, but tipped with a true cube (equal
+/// half-extent along the axis and both perpendiculars) instead of an
+/// elongated cap -- visually distinct from the move handle.
+fn scale_handle_mesh(axis: GizmoAxis) -> Mesh {
+    let (perp_a, perp_b, axis_dir) = axis.basis();
+    let color = axis.color();
+    let mut vertices = box_vertices(axis_dir, perp_a, perp_b, (0.0, SHAFT_END), SHAFT_HALF_WIDTH, SHAFT_HALF_WIDTH, color);
+    vertices.extend(box_vertices(
+        axis_dir,
+        perp_a,
+        perp_b,
+        (SCALE_TIP_CENTER - SCALE_TIP_HALF_WIDTH, SCALE_TIP_CENTER + SCALE_TIP_HALF_WIDTH),
+        SCALE_TIP_HALF_WIDTH,
+        SCALE_TIP_HALF_WIDTH,
+        color,
+    ));
+    Mesh { vertices }
+}
+
+/// A ring of radius `RING_RADIUS` in the plane perpendicular to `axis`,
+/// approximated by `RING_SEGMENTS` straight segments -- each one more
+/// call to `box_vertices`, using the segment's own tangent/radial
+/// directions as its basis (`axis_dir.cross(radial) == tangent`, the
+/// same cyclic relationship `box_vertices` already relies on for
+/// correct winding), then translated out to the segment's position on
+/// the circle.
+fn ring_mesh(axis: GizmoAxis) -> Mesh {
+    let (perp_a, perp_b, axis_dir) = axis.basis();
+    let color = axis.color();
+    let radial = |theta: f32| perp_a * theta.cos() + perp_b * theta.sin();
+    let mut vertices = Vec::new();
+    for i in 0..RING_SEGMENTS {
+        let theta0 = i as f32 / RING_SEGMENTS as f32 * TAU;
+        let theta1 = (i + 1) as f32 / RING_SEGMENTS as f32 * TAU;
+        let theta_mid = (theta0 + theta1) * 0.5;
+        let p0 = radial(theta0) * RING_RADIUS;
+        let p1 = radial(theta1) * RING_RADIUS;
+        let center = (p0 + p1) * 0.5;
+        let half_len = (p1 - p0).length() * 0.5;
+        let tangent = -perp_a * theta_mid.sin() + perp_b * theta_mid.cos();
+        let segment = box_vertices(
+            tangent,
+            axis_dir,
+            radial(theta_mid),
+            (-half_len, half_len),
+            RING_THICKNESS,
+            RING_THICKNESS,
+            color,
+        );
+        vertices.extend(segment.into_iter().map(|mut vertex| {
+            vertex.position = (Vec3::from(vertex.position) + center).into();
+            vertex
+        }));
+    }
+    Mesh { vertices }
+}
+
 pub(crate) struct Gizmo {
-    meshes: [Arc<Mesh>; 3],
+    translate: [Arc<Mesh>; 3],
+    rotate: [Arc<Mesh>; 3],
+    scale: [Arc<Mesh>; 3],
 }
 
 impl Gizmo {
     pub(crate) fn new() -> Self {
-        Self { meshes: GizmoAxis::ALL.map(|axis| Arc::new(arrow_mesh(axis))) }
+        Self {
+            translate: GizmoAxis::ALL.map(|axis| Arc::new(arrow_mesh(axis))),
+            rotate: GizmoAxis::ALL.map(|axis| Arc::new(ring_mesh(axis))),
+            scale: GizmoAxis::ALL.map(|axis| Arc::new(scale_handle_mesh(axis))),
+        }
     }
 
-    pub(crate) fn renderables(&self, origin: Vec3) -> Vec<Renderable> {
-        self.meshes
+    fn meshes(&self, mode: GizmoMode) -> &[Arc<Mesh>; 3] {
+        match mode {
+            GizmoMode::Translate => &self.translate,
+            GizmoMode::Rotate => &self.rotate,
+            GizmoMode::Scale => &self.scale,
+        }
+    }
+
+    pub(crate) fn renderables(&self, origin: Vec3, mode: GizmoMode) -> Vec<Renderable> {
+        self.meshes(mode)
             .iter()
             .map(|mesh| Renderable {
                 mesh: mesh.clone(),
@@ -133,13 +225,13 @@ impl Gizmo {
             .collect()
     }
 
-    /// Per-triangle Moller-Trumbore against each axis's mesh, offsetting
-    /// local positions by `origin` directly (no inverse-matrix needed --
-    /// the gizmo's world transform is a pure translation). Returns the
-    /// nearest axis hit, if any.
-    pub(crate) fn pick(&self, origin: Vec3, ray_origin: Vec3, ray_dir: Vec3) -> Option<GizmoAxis> {
+    /// Per-triangle Moller-Trumbore against each axis's mesh for the
+    /// active `mode`, offsetting local positions by `origin` directly
+    /// (no inverse-matrix needed -- the gizmo's world transform is a
+    /// pure translation). Returns the nearest axis hit, if any.
+    pub(crate) fn pick(&self, origin: Vec3, mode: GizmoMode, ray_origin: Vec3, ray_dir: Vec3) -> Option<GizmoAxis> {
         let mut best: Option<(GizmoAxis, f32)> = None;
-        for (axis, mesh) in GizmoAxis::ALL.into_iter().zip(&self.meshes) {
+        for (axis, mesh) in GizmoAxis::ALL.into_iter().zip(self.meshes(mode)) {
             for tri in mesh.vertices.chunks_exact(3) {
                 let v0 = Vec3::from(tri[0].position) + origin;
                 let v1 = Vec3::from(tri[1].position) + origin;
@@ -155,13 +247,40 @@ impl Gizmo {
     }
 }
 
-/// The plane containing the axis line through `origin`, oriented to face
-/// the camera (`eye`) as much as possible -- keeps the ray/plane
-/// intersection used while dragging numerically stable across most view
-/// angles. `None` when the camera looks straight down the axis (a known,
-/// accepted limitation: dragging just stops responding until the view
-/// angle changes).
-pub(crate) fn drag_plane_normal(axis_dir: Vec3, eye: Vec3, origin: Vec3) -> Option<Vec3> {
+/// A plane to intersect the viewport ray against while dragging, plus
+/// enough to turn that intersection into a single scalar: a signed
+/// linear offset along `axis_dir` (translate/scale), or an angle around
+/// it (rotate). Captured once at drag-start (see `Scene::
+/// try_begin_gizmo_drag`) so it stays fixed for the whole drag rather
+/// than drifting as the entity's own position/rotation changes.
+#[derive(Clone, Copy)]
+pub(crate) enum DragPlane {
+    Linear { axis_dir: Vec3, plane_point: Vec3, plane_normal: Vec3 },
+    Angular { axis_dir: Vec3, perp_a: Vec3, perp_b: Vec3, plane_point: Vec3 },
+}
+
+/// The plane to drag `axis`'s handle against in `mode`, through
+/// `origin`. `None` when the camera looks straight down the axis (a
+/// known, accepted limitation: dragging just stops responding until
+/// the view angle changes).
+pub(crate) fn drag_plane(mode: GizmoMode, axis: GizmoAxis, origin: Vec3, eye: Vec3) -> Option<DragPlane> {
+    let axis_dir = axis.direction();
+    match mode {
+        GizmoMode::Translate | GizmoMode::Scale => {
+            let plane_normal = drag_plane_normal(axis_dir, eye, origin)?;
+            Some(DragPlane::Linear { axis_dir, plane_point: origin, plane_normal })
+        }
+        GizmoMode::Rotate => {
+            let (perp_a, perp_b, _) = axis.basis();
+            Some(DragPlane::Angular { axis_dir, perp_a, perp_b, plane_point: origin })
+        }
+    }
+}
+
+/// The camera-facing plane containing the axis line through `origin` --
+/// see `drag_plane`'s doc comment for why this keeps the intersection
+/// numerically stable.
+fn drag_plane_normal(axis_dir: Vec3, eye: Vec3, origin: Vec3) -> Option<Vec3> {
     let eye_dir = (eye - origin).normalize_or_zero();
     let tangent = axis_dir.cross(eye_dir);
     if tangent.length_squared() < 1e-6 {
@@ -170,21 +289,30 @@ pub(crate) fn drag_plane_normal(axis_dir: Vec3, eye: Vec3, origin: Vec3) -> Opti
     Some(tangent.cross(axis_dir).normalize())
 }
 
-/// Intersects the ray with the plane (`plane_point`, `plane_normal`) and
-/// returns the intersection's signed distance along `axis_dir` from
-/// `plane_point`. `None` if the ray is parallel to the plane.
-pub(crate) fn ray_axis_offset(
-    ray_origin: Vec3,
-    ray_dir: Vec3,
-    plane_point: Vec3,
-    axis_dir: Vec3,
-    plane_normal: Vec3,
-) -> Option<f32> {
+fn ray_plane_hit(ray_origin: Vec3, ray_dir: Vec3, plane_point: Vec3, plane_normal: Vec3) -> Option<Vec3> {
     let denom = ray_dir.dot(plane_normal);
     if denom.abs() < 1e-6 {
         return None;
     }
     let t = (plane_point - ray_origin).dot(plane_normal) / denom;
-    let hit = ray_origin + ray_dir * t;
-    Some((hit - plane_point).dot(axis_dir))
+    Some(ray_origin + ray_dir * t)
+}
+
+/// Intersects the ray with `plane` and reduces the hit point to a single
+/// scalar: the signed distance along `axis_dir` from `plane_point`
+/// (`Linear`), or the hit's angle in the `(perp_a, perp_b)` basis
+/// (`Angular`, via `atan2` -- range `(-PI, PI]`). `None` if the ray is
+/// parallel to the plane.
+pub(crate) fn sample_drag(plane: &DragPlane, ray_origin: Vec3, ray_dir: Vec3) -> Option<f32> {
+    match *plane {
+        DragPlane::Linear { axis_dir, plane_point, plane_normal } => {
+            let hit = ray_plane_hit(ray_origin, ray_dir, plane_point, plane_normal)?;
+            Some((hit - plane_point).dot(axis_dir))
+        }
+        DragPlane::Angular { axis_dir, perp_a, perp_b, plane_point } => {
+            let hit = ray_plane_hit(ray_origin, ray_dir, plane_point, axis_dir)?;
+            let v = hit - plane_point;
+            Some(v.dot(perp_b).atan2(v.dot(perp_a)))
+        }
+    }
 }

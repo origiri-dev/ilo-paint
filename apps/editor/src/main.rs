@@ -9,7 +9,7 @@ use origami_panes::edit::DividerDragBaseline;
 use origami_panes::layout::{CellKind, LayoutMetrics, PaneRect, Rect, layout_tree};
 use origami_panes::pane_tree::{PaneNode, PaneTree, SplitChild};
 use origami_viewport::{ViewportBridge, VulkanContext};
-use rafgra_core::{Camera, Entity, Material, Mesh, Scene, Texture, Transform};
+use rafgra_core::{Camera, Entity, GizmoMode, Material, Mesh, Scene, Texture, Transform};
 use rafgra_viewport::Viewport;
 use slint::{ComponentHandle, ModelRc, VecModel};
 
@@ -441,6 +441,19 @@ fn main() -> Result<()> {
         if let Some(g) = gizmo_release_gpu.borrow_mut().as_mut() {
             g.scene.end_gizmo_drag();
         }
+    });
+
+    let gizmo_mode_gpu = gpu.clone();
+    app.on_gizmo_mode_requested(move |mode| {
+        let mut gpu = gizmo_mode_gpu.borrow_mut();
+        let Some(g) = gpu.as_mut() else { return };
+        let mode = match mode.as_str() {
+            "translate" => GizmoMode::Translate,
+            "rotate" => GizmoMode::Rotate,
+            "scale" => GizmoMode::Scale,
+            _ => return,
+        };
+        g.scene.set_gizmo_mode(mode);
     });
 
     let outliner_gpu = gpu.clone();
