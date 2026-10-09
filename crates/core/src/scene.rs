@@ -9,6 +9,7 @@ use glam::{Mat4, Vec3};
 
 pub use bevy_ecs::entity::Entity;
 
+use crate::gizmo::{Gizmo, drag_plane_normal, ray_axis_offset};
 use crate::{Camera, Material, Mesh, Texture, Transform};
 
 /// A node's world-space transform, recomputed every `Scene::update()` from
@@ -35,12 +36,16 @@ const SELECTION_HIGHLIGHT: f32 = 1.6;
 
 /// One renderable node's resolved draw data, returned by `Scene::
 /// renderables`. `texture: None` means "use the renderer's default
-/// placeholder" (see `rafgra-viewport`), not "no texture".
+/// placeholder" (see `rafgra-viewport`), not "no texture". `always_on_top`
+/// is for overlay geometry (the gizmo) that must stay visible regardless
+/// of what else occupies that pixel -- `rafgra-viewport` renders it with
+/// depth testing disabled, after everything else.
 pub struct Renderable {
     pub mesh: Arc<Mesh>,
     pub tint: Vec3,
     pub world: Mat4,
     pub texture: Option<Arc<Texture>>,
+    pub always_on_top: bool,
 }
 
 /// A hierarchical scene graph, backed by `bevy_ecs`. Parent/child comes
@@ -52,13 +57,29 @@ pub struct Renderable {
 /// component storage and the hierarchy relationship.
 pub struct Scene {
     world: World,
+    gizmo: Gizmo,
+    gizmo_drag: Option<GizmoDrag>,
+}
+
+/// A snapshot taken once when a gizmo drag starts -- the plane/origin it
+/// drags against stays fixed for the whole drag, rather than being
+/// re-sampled from the entity's own (changing) position every frame,
+/// which would otherwise make the plane subtly drift as the entity moves.
+#[derive(Clone, Copy)]
+struct GizmoDrag {
+    entity: Entity,
+    axis_dir: Vec3,
+    plane_point: Vec3,
+    plane_normal: Vec3,
+    start_translation: Vec3,
+    start_offset: f32,
 }
 
 impl Default for Scene {
     fn default() -> Self {
         let mut world = World::new();
         world.insert_resource(Selection::default());
-        Self { world }
+        Self { world, gizmo: Gizmo::new(), gizmo_drag: None }
     }
 }
 
@@ -118,6 +139,65 @@ impl Scene {
         self.world.resource::<Selection>().0
     }
 
+    fn world_translation(&self, entity: Entity) -> Option<Vec3> {
+        self.world.get::<WorldMatrix>(entity).map(|wm| wm.0.w_axis.truncate())
+    }
+
+    /// The entity's current local `Transform`, if it has one. Lets a
+    /// caller amend one field (e.g. an animation driving only rotation)
+    /// without clobbering the rest -- see `set_transform`'s callers in
+    /// `apps/editor`.
+    pub fn transform(&self, entity: Entity) -> Option<Transform> {
+        self.world.get::<Transform>(entity).copied()
+    }
+
+    /// If the selected entity's gizmo has a handle under this viewport
+    /// point, starts dragging it (claiming the input -- the caller
+    /// should not also start an orbit) and returns `true`; otherwise
+    /// does nothing and returns `false`.
+    pub fn try_begin_gizmo_drag(&mut self, camera: &Camera, ndc_x: f32, ndc_y: f32, aspect: f32) -> bool {
+        let Some(entity) = self.selected() else { return false };
+        let Some(origin) = self.world_translation(entity) else { return false };
+        let (ray_origin, ray_dir) = camera.ray_from_viewport(ndc_x, ndc_y, aspect);
+        let Some(axis) = self.gizmo.pick(origin, ray_origin, ray_dir) else { return false };
+        let axis_dir = axis.direction();
+        let Some(plane_normal) = drag_plane_normal(axis_dir, camera.eye(), origin) else { return false };
+        let Some(start_offset) = ray_axis_offset(ray_origin, ray_dir, origin, axis_dir, plane_normal) else {
+            return false;
+        };
+        let start_translation = self.transform(entity).map(|t| t.translation).unwrap_or(origin);
+        self.gizmo_drag = Some(GizmoDrag {
+            entity,
+            axis_dir,
+            plane_point: origin,
+            plane_normal,
+            start_translation,
+            start_offset,
+        });
+        true
+    }
+
+    /// No-op if no drag is active.
+    pub fn update_gizmo_drag(&mut self, camera: &Camera, ndc_x: f32, ndc_y: f32, aspect: f32) {
+        let Some(drag) = self.gizmo_drag else { return };
+        let (ray_origin, ray_dir) = camera.ray_from_viewport(ndc_x, ndc_y, aspect);
+        let Some(offset) = ray_axis_offset(ray_origin, ray_dir, drag.plane_point, drag.axis_dir, drag.plane_normal)
+        else {
+            return;
+        };
+        let new_translation = drag.start_translation + drag.axis_dir * (offset - drag.start_offset);
+        if let Some(mut transform) = self.transform(drag.entity) {
+            transform.translation = new_translation;
+            self.set_transform(drag.entity, transform);
+        }
+    }
+
+    /// Ends any active drag. Returns whether one was active (so callers
+    /// can tell a drag-release apart from a plain click).
+    pub fn end_gizmo_drag(&mut self) -> bool {
+        self.gizmo_drag.take().is_some()
+    }
+
     /// Recomputes every node's `WorldMatrix` from its local `Transform`
     /// and its parent's `WorldMatrix`, walking down from the roots (nodes
     /// with no `ChildOf`). Unconditional full recompute every call, same
@@ -162,8 +242,9 @@ impl Scene {
     /// across calls the way the pre-ECS `iter_renderable` did.
     pub fn renderables(&mut self) -> Vec<Renderable> {
         let selected = self.selected();
+        let gizmo_origin = selected.and_then(|entity| self.world_translation(entity));
         let mut query = self.world.query::<(Entity, &MeshRef, &Material, &WorldMatrix)>();
-        query
+        let mut renderables: Vec<Renderable> = query
             .iter(&self.world)
             .map(|(entity, mesh_ref, material, world_matrix)| {
                 let mut tint = material.tint;
@@ -175,9 +256,14 @@ impl Scene {
                     tint,
                     world: world_matrix.0,
                     texture: material.texture.clone(),
+                    always_on_top: false,
                 }
             })
-            .collect()
+            .collect();
+        if let Some(origin) = gizmo_origin {
+            renderables.extend(self.gizmo.renderables(origin));
+        }
+        renderables
     }
 
     /// Every named entity's outliner row: `(entity, name, is_selected)`.
@@ -238,7 +324,7 @@ impl Scene {
 /// Möller-Trumbore ray-triangle intersection, all in the same space.
 /// Returns the hit distance along `dir` (which must be unit length), if
 /// any and if it's in front of `origin`.
-fn ray_triangle(origin: Vec3, dir: Vec3, v0: Vec3, v1: Vec3, v2: Vec3) -> Option<f32> {
+pub(crate) fn ray_triangle(origin: Vec3, dir: Vec3, v0: Vec3, v1: Vec3, v2: Vec3) -> Option<f32> {
     const EPSILON: f32 = 1e-6;
     let edge1 = v1 - v0;
     let edge2 = v2 - v0;

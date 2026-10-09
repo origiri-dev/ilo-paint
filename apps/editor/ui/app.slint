@@ -26,6 +26,9 @@ export component AppWindow inherits Window {
     callback viewport-panned(length, length);
     callback viewport-zoomed(length);
     callback viewport-clicked(length, length);
+    callback viewport-pressed(length, length) -> bool;
+    callback viewport-dragged(length, length);
+    callback viewport-released();
     callback outliner-row-clicked(int);
 
     pane-area := Rectangle {
@@ -95,6 +98,7 @@ export component AppWindow inherits Window {
 
                     property <bool> orbiting: false;
                     property <bool> panning: false;
+                    property <bool> gizmo-dragging: false;
                     property <length> last-x;
                     property <length> last-y;
 
@@ -110,14 +114,23 @@ export component AppWindow inherits Window {
                             last-x = self.mouse-x;
                             last-y = self.mouse-y;
                             if (event.button == PointerEventButton.left) {
-                                orbiting = true;
+                                // A gizmo handle under the press point
+                                // claims the drag -- otherwise fall back
+                                // to the usual orbit.
+                                if (root.viewport-pressed(self.mouse-x, self.mouse-y)) {
+                                    gizmo-dragging = true;
+                                } else {
+                                    orbiting = true;
+                                }
                             } else if (event.button == PointerEventButton.right) {
                                 panning = true;
                             }
                         } else if (event.kind == PointerEventKind.up || event.kind == PointerEventKind.cancel) {
-                            // A short click (press+release within ~4px)
-                            // selects; a real drag doesn't.
-                            if (event.kind == PointerEventKind.up && orbiting
+                            if (gizmo-dragging) {
+                                root.viewport-released();
+                            } else if (event.kind == PointerEventKind.up && orbiting
+                                // A short click (press+release within
+                                // ~4px) selects; a real drag doesn't.
                                 && self.mouse-x - self.pressed-x > -4px && self.mouse-x - self.pressed-x < 4px
                                 && self.mouse-y - self.pressed-y > -4px && self.mouse-y - self.pressed-y < 4px) {
                                 viewport-cell.ripple-x = self.mouse-x;
@@ -128,14 +141,16 @@ export component AppWindow inherits Window {
                             }
                             orbiting = false;
                             panning = false;
+                            gizmo-dragging = false;
                         }
                     }
 
                     moved => {
-                        if (orbiting) {
+                        if (gizmo-dragging) {
+                            root.viewport-dragged(self.mouse-x, self.mouse-y);
+                        } else if (orbiting) {
                             root.viewport-orbited(self.mouse-x - last-x, self.mouse-y - last-y);
-                        }
-                        if (panning) {
+                        } else if (panning) {
                             root.viewport-panned(self.mouse-x - last-x, self.mouse-y - last-y);
                         }
                         last-x = self.mouse-x;

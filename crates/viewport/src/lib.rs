@@ -27,6 +27,10 @@ struct DrawItem {
     mvp: Mat4,
     tint: Vec3,
     descriptor_set: vk::DescriptorSet,
+    /// Drawn with the depth-test-disabled `overlay_pipeline`, after every
+    /// other draw -- for overlay geometry (the gizmo) that must stay
+    /// visible regardless of what else occupies that pixel.
+    always_on_top: bool,
 }
 
 /// A persistent depth attachment, recreated only when the viewport size
@@ -383,6 +387,11 @@ pub struct Viewport {
     descriptor_pool: vk::DescriptorPool,
     pipeline_layout: vk::PipelineLayout,
     pipeline: vk::Pipeline,
+    /// Same shaders/layout as `pipeline`, but with depth testing/writing
+    /// disabled -- used for `always_on_top` draws (the gizmo), bound
+    /// after every normal draw so they render on top regardless of what
+    /// else is at that pixel.
+    overlay_pipeline: vk::Pipeline,
     vertex_shader: vk::ShaderModule,
     fragment_shader: vk::ShaderModule,
     vertex_buffer: GrowableInstanceBuffer<Vertex>,
@@ -498,9 +507,21 @@ impl Viewport {
                 pipeline_layout,
                 vertex_shader,
                 fragment_shader,
+                true,
             )
         }
         .context("failed to create graphics pipeline")?;
+        let overlay_pipeline = unsafe {
+            create_pipeline(
+                &ctx.ash_device,
+                render_pass,
+                pipeline_layout,
+                vertex_shader,
+                fragment_shader,
+                false,
+            )
+        }
+        .context("failed to create overlay graphics pipeline")?;
 
         Ok(Self {
             ctx: ctx.clone(),
@@ -514,6 +535,7 @@ impl Viewport {
             descriptor_pool,
             pipeline_layout,
             pipeline,
+            overlay_pipeline,
             vertex_shader,
             fragment_shader,
             vertex_buffer: GrowableInstanceBuffer::default(),
@@ -606,6 +628,7 @@ impl Viewport {
                 mvp: view_proj * renderable.world,
                 tint: renderable.tint,
                 descriptor_set,
+                always_on_top: renderable.always_on_top,
             });
         }
 
@@ -723,7 +746,6 @@ impl Viewport {
 
         let record_res = (|| -> Result<()> {
             unsafe {
-                device.cmd_bind_pipeline(cmd, vk::PipelineBindPoint::GRAPHICS, self.pipeline);
                 device.cmd_set_viewport(
                     cmd,
                     0,
@@ -750,7 +772,8 @@ impl Viewport {
                     .context("vertex buffer not ready")?
                     .buffer;
                 device.cmd_bind_vertex_buffers(cmd, 0, &[vertex_buffer], &[0]);
-                for draw in draws {
+
+                let issue_draw = |draw: &DrawItem| {
                     device.cmd_bind_descriptor_sets(
                         cmd,
                         vk::PipelineBindPoint::GRAPHICS,
@@ -776,6 +799,19 @@ impl Viewport {
                         bytes,
                     );
                     device.cmd_draw(cmd, draw.vertex_count, 1, draw.first_vertex, 0);
+                };
+
+                // Normal (depth-tested) draws first, then overlay draws
+                // (the gizmo) with depth testing disabled, so they render
+                // on top regardless of what else is at that pixel -- see
+                // `overlay_pipeline`.
+                device.cmd_bind_pipeline(cmd, vk::PipelineBindPoint::GRAPHICS, self.pipeline);
+                for draw in draws.iter().filter(|d| !d.always_on_top) {
+                    issue_draw(draw);
+                }
+                device.cmd_bind_pipeline(cmd, vk::PipelineBindPoint::GRAPHICS, self.overlay_pipeline);
+                for draw in draws.iter().filter(|d| d.always_on_top) {
+                    issue_draw(draw);
                 }
             }
             Ok(())
@@ -811,6 +847,7 @@ impl Drop for Viewport {
         unsafe {
             let _ = self.ctx.ash_device.device_wait_idle();
             self.ctx.ash_device.destroy_pipeline(self.pipeline, None);
+            self.ctx.ash_device.destroy_pipeline(self.overlay_pipeline, None);
             self.ctx
                 .ash_device
                 .destroy_pipeline_layout(self.pipeline_layout, None);
@@ -913,6 +950,7 @@ unsafe fn create_pipeline(
     layout: vk::PipelineLayout,
     vertex_shader: vk::ShaderModule,
     fragment_shader: vk::ShaderModule,
+    depth_test: bool,
 ) -> Result<vk::Pipeline> {
     let vs_name = CString::new("vs_main").unwrap();
     let fs_name = CString::new("fs_main").unwrap();
@@ -977,8 +1015,8 @@ unsafe fn create_pipeline(
         .rasterization_samples(vk::SampleCountFlags::TYPE_1);
 
     let depth_stencil = vk::PipelineDepthStencilStateCreateInfo::default()
-        .depth_test_enable(true)
-        .depth_write_enable(true)
+        .depth_test_enable(depth_test)
+        .depth_write_enable(depth_test)
         .depth_compare_op(vk::CompareOp::LESS)
         .depth_bounds_test_enable(false)
         .stencil_test_enable(false);

@@ -1,4 +1,5 @@
 mod camera;
+mod gizmo;
 mod material;
 mod mesh;
 mod scene;

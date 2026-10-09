@@ -281,22 +281,19 @@ fn main() -> Result<()> {
                 let mut guard = notifier_gpu.borrow_mut();
                 let Some(g) = guard.as_mut() else { return };
 
+                // Only the rotation is animated -- read the current
+                // Transform first and amend just that field, rather than
+                // overwriting the whole thing, so a gizmo-dragged
+                // translation isn't stomped back every frame.
                 let angle = g.start.elapsed().as_secs_f32();
-                g.scene.set_transform(
-                    g.nodes.spin_cube,
-                    Transform {
-                        translation: Vec3::new(-2.5, 0.0, 0.0),
-                        rotation: Quat::from_rotation_y(angle) * Quat::from_rotation_x(angle * 0.6),
-                        ..Default::default()
-                    },
-                );
-                g.scene.set_transform(
-                    g.nodes.rig,
-                    Transform {
-                        rotation: Quat::from_rotation_y(angle * 0.8),
-                        ..Default::default()
-                    },
-                );
+                if let Some(mut transform) = g.scene.transform(g.nodes.spin_cube) {
+                    transform.rotation = Quat::from_rotation_y(angle) * Quat::from_rotation_x(angle * 0.6);
+                    g.scene.set_transform(g.nodes.spin_cube, transform);
+                }
+                if let Some(mut transform) = g.scene.transform(g.nodes.rig) {
+                    transform.rotation = Quat::from_rotation_y(angle * 0.8);
+                    g.scene.set_transform(g.nodes.rig, transform);
+                }
                 g.scene.update();
 
                 let frame = (|| -> Result<bool> {
@@ -408,6 +405,41 @@ fn main() -> Result<()> {
             let hit = g.scene.pick(&g.camera, ndc_x, ndc_y, aspect);
             g.scene.select(hit);
             sync_outliner(&mut g.scene, &mut g.outliner_entities, &g.outliner_model);
+        }
+    });
+
+    let gizmo_press_gpu = gpu.clone();
+    app.on_viewport_pressed(move |x, y| {
+        let mut gpu = gizmo_press_gpu.borrow_mut();
+        let Some(g) = gpu.as_mut() else { return false };
+        let (width, height) = (g.bridge.width(), g.bridge.height());
+        if width == 0 || height == 0 {
+            return false;
+        }
+        let ndc_x = (x as f32 / width as f32) * 2.0 - 1.0;
+        let ndc_y = 1.0 - 2.0 * (y as f32 / height as f32); // see on_viewport_clicked's note on this flip
+        let aspect = width as f32 / height as f32;
+        g.scene.try_begin_gizmo_drag(&g.camera, ndc_x, ndc_y, aspect)
+    });
+
+    let gizmo_drag_gpu = gpu.clone();
+    app.on_viewport_dragged(move |x, y| {
+        if let Some(g) = gizmo_drag_gpu.borrow_mut().as_mut() {
+            let (width, height) = (g.bridge.width(), g.bridge.height());
+            if width == 0 || height == 0 {
+                return;
+            }
+            let ndc_x = (x as f32 / width as f32) * 2.0 - 1.0;
+            let ndc_y = 1.0 - 2.0 * (y as f32 / height as f32);
+            let aspect = width as f32 / height as f32;
+            g.scene.update_gizmo_drag(&g.camera, ndc_x, ndc_y, aspect);
+        }
+    });
+
+    let gizmo_release_gpu = gpu.clone();
+    app.on_viewport_released(move || {
+        if let Some(g) = gizmo_release_gpu.borrow_mut().as_mut() {
+            g.scene.end_gizmo_drag();
         }
     });
 
