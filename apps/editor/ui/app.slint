@@ -1,5 +1,10 @@
 import { PaneHost, PaneCell } from "@origami/widgets.slint";
 
+struct OutlinerRow {
+    name: string,
+    selected: bool,
+}
+
 export component AppWindow inherits Window {
     title: "Rafgra";
     preferred-width: 960px;
@@ -9,6 +14,7 @@ export component AppWindow inherits Window {
 
     in-out property <image> viewport-image;
     in-out property <[PaneCell]> pane-cells: [];
+    in-out property <[OutlinerRow]> outliner-rows: [];
 
     callback relayout(length, length);
     callback resize-divider-start(int, int);
@@ -19,7 +25,8 @@ export component AppWindow inherits Window {
     callback viewport-orbited(length, length);
     callback viewport-panned(length, length);
     callback viewport-zoomed(length);
-    callback viewport-clicked();
+    callback viewport-clicked(length, length);
+    callback outliner-row-clicked(int);
 
     pane-area := Rectangle {
         width: 100%;
@@ -36,7 +43,7 @@ export component AppWindow inherits Window {
             // Left-drag orbits, right-drag pans, scroll zooms. Button
             // scheme and scroll direction are a first guess -- adjust in
             // Rust (apps/editor/src/main.rs) if they feel backwards.
-            if cell.kind == "content" && cell.view-type == "viewport": Rectangle {
+            if cell.kind == "content" && cell.view-type == "viewport": viewport-cell := Rectangle {
                 width: 100%;
                 height: 100%;
 
@@ -44,10 +51,42 @@ export component AppWindow inherits Window {
                 changed width => { root.viewport-resized(self.width, self.height); }
                 changed height => { root.viewport-resized(self.width, self.height); }
 
+                // A quick ring at the click point -- purely cosmetic
+                // feedback that a click registered (and where), driven by
+                // a Timer rather than Slint's `animate` transitions so it
+                // reliably restarts on every click, even rapid ones.
+                property <bool> ripple-active: false;
+                property <length> ripple-x: 0px;
+                property <length> ripple-y: 0px;
+                property <float> ripple-progress: 0;
+
+                Timer {
+                    interval: 16ms;
+                    running: viewport-cell.ripple-active;
+                    triggered => {
+                        viewport-cell.ripple-progress += 0.035;
+                        if (viewport-cell.ripple-progress >= 1.0) {
+                            viewport-cell.ripple-active = false;
+                        }
+                    }
+                }
+
                 Image {
                     source: root.viewport-image;
                     width: 100%;
                     height: 100%;
+                }
+
+                if viewport-cell.ripple-active: Rectangle {
+                    width: 6px + 44px * viewport-cell.ripple-progress;
+                    height: self.width;
+                    x: viewport-cell.ripple-x - self.width / 2;
+                    y: viewport-cell.ripple-y - self.height / 2;
+                    border-radius: self.width / 2;
+                    border-width: 2px;
+                    border-color: white;
+                    background: transparent;
+                    opacity: 1.0 - viewport-cell.ripple-progress;
                 }
 
                 TouchArea {
@@ -81,7 +120,11 @@ export component AppWindow inherits Window {
                             if (event.kind == PointerEventKind.up && orbiting
                                 && self.mouse-x - self.pressed-x > -4px && self.mouse-x - self.pressed-x < 4px
                                 && self.mouse-y - self.pressed-y > -4px && self.mouse-y - self.pressed-y < 4px) {
-                                root.viewport-clicked();
+                                viewport-cell.ripple-x = self.mouse-x;
+                                viewport-cell.ripple-y = self.mouse-y;
+                                viewport-cell.ripple-progress = 0;
+                                viewport-cell.ripple-active = true;
+                                root.viewport-clicked(self.mouse-x, self.mouse-y);
                             }
                             orbiting = false;
                             panning = false;
@@ -111,13 +154,26 @@ export component AppWindow inherits Window {
                 height: 100%;
                 background: #1a1a1f;
 
-                Text {
-                    text: "Outliner (coming soon)";
-                    color: #888888;
-                    horizontal-alignment: center;
-                    vertical-alignment: center;
-                    wrap: word-wrap;
-                    width: 100%;
+                VerticalLayout {
+                    alignment: start;
+
+                    for row[i] in root.outliner-rows: Rectangle {
+                        height: 28px;
+                        background: row.selected ? #3a5a7a : transparent;
+
+                        Text {
+                            text: row.name;
+                            color: white;
+                            vertical-alignment: center;
+                            x: 8px;
+                        }
+
+                        TouchArea {
+                            width: 100%;
+                            height: 100%;
+                            clicked => { root.outliner-row-clicked(i); }
+                        }
+                    }
                 }
             }
         }

@@ -542,14 +542,17 @@ unsafe fn create_pipeline(
         .viewport_count(1)
         .scissor_count(1);
 
-    // `front_face: CLOCKWISE` because `Camera::projection_matrix` (Vulkan
-    // convention) outputs Y-down NDC, which mirrors the CCW-from-outside
-    // winding in `rafgra_core::mesh` to CW on screen. If a mesh renders
-    // inverted/invisible, flip this to `COUNTER_CLOCKWISE` first.
+    // `front_face: COUNTER_CLOCKWISE` matches the CCW-from-outside winding
+    // in `rafgra_core::mesh` directly: `Camera::projection_matrix` flips
+    // the Y-down Vulkan convention a second time (see its doc comment) to
+    // compensate for a display-level vertical flip, and that second flip
+    // cancels the first at the vertex stage -- so, unlike before that fix,
+    // winding here is no longer mirrored before rasterization. If a mesh
+    // renders inverted/invisible, flip this to `CLOCKWISE` first.
     let rasterization = vk::PipelineRasterizationStateCreateInfo::default()
         .polygon_mode(vk::PolygonMode::FILL)
         .cull_mode(vk::CullModeFlags::BACK)
-        .front_face(vk::FrontFace::CLOCKWISE)
+        .front_face(vk::FrontFace::COUNTER_CLOCKWISE)
         .line_width(1.0);
 
     let multisample = vk::PipelineMultisampleStateCreateInfo::default()

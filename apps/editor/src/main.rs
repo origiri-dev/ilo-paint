@@ -16,12 +16,11 @@ use slint::{ComponentHandle, ModelRc, VecModel};
 slint::include_modules!();
 
 /// The entities `main.rs` needs to keep addressing by hand after
-/// `build_demo_scene` returns: the two animated ones, and every entity a
-/// click can cycle selection through.
+/// `build_demo_scene` returns -- just the two animated ones; selection now
+/// comes from real ray-picking (`Scene::pick`), not a fixed cycle list.
 struct DemoNodes {
     spin_cube: Entity,
     rig: Entity,
-    selectable: Vec<Entity>,
 }
 
 struct ViewportGpu {
@@ -31,6 +30,31 @@ struct ViewportGpu {
     camera: Camera,
     nodes: DemoNodes,
     start: Instant,
+    /// Parallel to `outliner_model`'s rows -- row `i`'s entity, so a click
+    /// on row `i` in the Slint list can look up what to select.
+    outliner_entities: Vec<Entity>,
+    outliner_model: Rc<VecModel<OutlinerRow>>,
+}
+
+/// Rebuilds the outliner's rows (and the `outliner_entities` lookup beside
+/// them) from the scene's current state. Called right after whatever
+/// changed the selection (a viewport pick, an outliner click) -- *not*
+/// from inside `set_rendering_notifier`'s `BeforeRendering` callback, even
+/// though that would be simpler: mutating a Slint model from inside the
+/// renderer's own per-frame callback re-enters Skia's internals and
+/// panics ("RefCell already mutably borrowed"), confirmed by hitting that
+/// panic when this was first wired in there.
+fn sync_outliner(scene: &mut Scene, entities: &mut Vec<Entity>, model: &Rc<VecModel<OutlinerRow>>) {
+    let rows = scene.outliner_rows();
+    entities.clear();
+    let display_rows: Vec<OutlinerRow> = rows
+        .into_iter()
+        .map(|(entity, name, selected)| {
+            entities.push(entity);
+            OutlinerRow { name: name.into(), selected }
+        })
+        .collect();
+    model.set_vec(display_rows);
 }
 
 /// Docking-pane layout state (`origami-panes`), independent of the 3D/GPU
@@ -170,11 +194,10 @@ fn build_demo_scene() -> Result<(Scene, DemoNodes)> {
     scene.set_mesh(pyramid, Arc::new(pyramid_mesh));
     scene.set_transform(pyramid, Transform::from_translation(Vec3::new(-2.5, -0.5, 0.5)));
 
-    let nodes = DemoNodes {
-        spin_cube,
-        rig,
-        selectable: vec![spin_cube, orbiter_a, orbiter_b, pyramid],
-    };
+    // orbiter_a/orbiter_b/pyramid don't need to be addressed by name again
+    // after this -- they're reachable through the scene itself (outliner,
+    // picking) now, not a fixed list `main.rs` has to keep in sync.
+    let nodes = DemoNodes { spin_cube, rig };
     Ok((scene, nodes))
 }
 
@@ -217,7 +240,10 @@ fn main() -> Result<()> {
                     let viewport = unsafe { Viewport::new(&ctx) }?;
                     let mut bridge = ViewportBridge::new(960, 640);
                     bridge.ensure_texture(device)?;
-                    let (scene, nodes) = build_demo_scene()?;
+                    let (mut scene, nodes) = build_demo_scene()?;
+                    let outliner_model = Rc::new(VecModel::default());
+                    let mut outliner_entities = Vec::new();
+                    sync_outliner(&mut scene, &mut outliner_entities, &outliner_model);
                     Ok(ViewportGpu {
                         viewport,
                         bridge,
@@ -225,14 +251,17 @@ fn main() -> Result<()> {
                         camera: Camera::default(),
                         nodes,
                         start: Instant::now(),
+                        outliner_entities,
+                        outliner_model,
                     })
                 })();
                 match result {
                     Ok(created) => {
-                        if let (Some(app), Ok(image)) =
-                            (notifier_app.upgrade(), created.bridge.to_slint_image())
-                        {
-                            app.set_viewport_image(image);
+                        if let Some(app) = notifier_app.upgrade() {
+                            if let Ok(image) = created.bridge.to_slint_image() {
+                                app.set_viewport_image(image);
+                            }
+                            app.set_outliner_rows(ModelRc::from(created.outliner_model.clone()));
                         }
                         *notifier_gpu.borrow_mut() = Some(created);
                     }
@@ -301,8 +330,7 @@ fn main() -> Result<()> {
     let orbit_gpu = gpu.clone();
     app.on_viewport_orbited(move |dx, dy| {
         if let Some(g) = orbit_gpu.borrow_mut().as_mut() {
-            g.camera
-                .orbit(-(dx as f32) * ORBIT_SENSITIVITY, -(dy as f32) * ORBIT_SENSITIVITY);
+            g.camera.orbit(-(dx as f32) * ORBIT_SENSITIVITY, dy as f32 * ORBIT_SENSITIVITY);
         }
     });
 
@@ -310,7 +338,7 @@ fn main() -> Result<()> {
     app.on_viewport_panned(move |dx, dy| {
         if let Some(g) = pan_gpu.borrow_mut().as_mut() {
             let scale = PAN_SENSITIVITY * g.camera.distance;
-            g.camera.pan(-(dx as f32) * scale, -(dy as f32) * scale);
+            g.camera.pan(-(dx as f32) * scale, dy as f32 * scale);
         }
     });
 
@@ -349,14 +377,38 @@ fn main() -> Result<()> {
     });
 
     let click_gpu = gpu.clone();
-    app.on_viewport_clicked(move || {
+    app.on_viewport_clicked(move |x, y| {
         if let Some(g) = click_gpu.borrow_mut().as_mut() {
-            let selectable = &g.nodes.selectable;
-            let next = match g.scene.selected().and_then(|e| selectable.iter().position(|&s| s == e)) {
-                Some(index) => selectable[(index + 1) % selectable.len()],
-                None => selectable[0],
-            };
-            g.scene.select(Some(next));
+            let (width, height) = (g.bridge.width(), g.bridge.height());
+            if width == 0 || height == 0 {
+                return;
+            }
+            let ndc_x = (x as f32 / width as f32) * 2.0 - 1.0;
+            // Negated (not just the usual pixel->NDC mapping): there's a
+            // vertical flip somewhere between the Vulkan-rendered texture
+            // and its on-screen display (confirmed empirically -- without
+            // this, picking is vertically mirrored relative to the cursor;
+            // the demo pyramid's apex also renders pointing down instead
+            // of up, a separate, independent symptom of the same
+            // underlying flip -- see the plan notes for why that one isn't
+            // fixed here). Root cause not pinned down; likely the same
+            // thing the camera-controls task's orbit/pan sign flips were
+            // also silently compensating for.
+            let ndc_y = 1.0 - 2.0 * (y as f32 / height as f32);
+            let aspect = width as f32 / height as f32;
+            let hit = g.scene.pick(&g.camera, ndc_x, ndc_y, aspect);
+            g.scene.select(hit);
+            sync_outliner(&mut g.scene, &mut g.outliner_entities, &g.outliner_model);
+        }
+    });
+
+    let outliner_gpu = gpu.clone();
+    app.on_outliner_row_clicked(move |index| {
+        if let Some(g) = outliner_gpu.borrow_mut().as_mut() {
+            if let Some(&entity) = g.outliner_entities.get(index as usize) {
+                g.scene.select(Some(entity));
+                sync_outliner(&mut g.scene, &mut g.outliner_entities, &g.outliner_model);
+            }
         }
     });
 

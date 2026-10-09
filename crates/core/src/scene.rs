@@ -9,7 +9,7 @@ use glam::{Mat4, Vec3};
 
 pub use bevy_ecs::entity::Entity;
 
-use crate::{Material, Mesh, Transform};
+use crate::{Camera, Material, Mesh, Transform};
 
 /// A node's world-space transform, recomputed every `Scene::update()` from
 /// its local `Transform` and its parent's `WorldMatrix` (or `Mat4::
@@ -164,10 +164,88 @@ impl Scene {
             })
             .collect()
     }
+
+    /// Every named entity's outliner row: `(entity, name, is_selected)`.
+    /// Flat, no hierarchy indentation yet -- includes non-renderable nodes
+    /// too (e.g. a pivot with no mesh), same as a real scene outliner.
+    pub fn outliner_rows(&mut self) -> Vec<(Entity, String, bool)> {
+        let selected = self.selected();
+        let mut query = self.world.query::<(Entity, &Name)>();
+        query
+            .iter(&self.world)
+            .map(|(entity, name)| (entity, name.0.clone(), Some(entity) == selected))
+            .collect()
+    }
+
+    /// Casts a ray from the camera through the given viewport-relative NDC
+    /// point (`-1..1` on both axes, same Y-down convention `Camera::
+    /// projection_matrix` already uses) and returns the nearest renderable
+    /// entity it hits, if any -- tested per-triangle (Möller-Trumbore), not
+    /// against a loose bounding box, so a click only lands on the actual
+    /// mesh surface.
+    ///
+    /// The ray is transformed into each entity's local space to test (so
+    /// per-entity scale/rotation just works), but the hit distance used to
+    /// decide *which* entity is nearest is converted back to a world-space
+    /// distance before comparing across entities -- comparing the raw
+    /// local-space `t` directly would be wrong whenever two entities have
+    /// different scale (e.g. this scene's `orbiter_a`/`orbiter_b` at scale
+    /// 0.5 next to others at scale 1.0: the same world-space distance is a
+    /// *different* local `t` for each, so picking "smallest local t" would
+    /// pick the wrong one).
+    pub fn pick(&mut self, camera: &Camera, ndc_x: f32, ndc_y: f32, aspect: f32) -> Option<Entity> {
+        let (origin, direction) = camera.ray_from_viewport(ndc_x, ndc_y, aspect);
+        let mut query = self.world.query::<(Entity, &MeshRef, &WorldMatrix)>();
+        let mut best: Option<(Entity, f32)> = None;
+        for (entity, mesh_ref, world_matrix) in query.iter(&self.world) {
+            let inv_world = world_matrix.0.inverse();
+            let local_origin = inv_world.transform_point3(origin);
+            let local_dir = inv_world.transform_vector3(direction).normalize();
+            for tri in mesh_ref.0.vertices.chunks_exact(3) {
+                let v0 = Vec3::from(tri[0].position);
+                let v1 = Vec3::from(tri[1].position);
+                let v2 = Vec3::from(tri[2].position);
+                let Some(local_t) = ray_triangle(local_origin, local_dir, v0, v1, v2) else {
+                    continue;
+                };
+                let local_hit = local_origin + local_dir * local_t;
+                let world_hit = world_matrix.0.transform_point3(local_hit);
+                let world_t = (world_hit - origin).dot(direction);
+                if world_t >= 0.0 && best.map(|(_, best_t)| world_t < best_t).unwrap_or(true) {
+                    best = Some((entity, world_t));
+                }
+            }
+        }
+        best.map(|(entity, _)| entity)
+    }
 }
 
-/// Kept for future tooling (an outliner, debug prints, ...); not read by
-/// anything yet.
+/// Möller-Trumbore ray-triangle intersection, all in the same space.
+/// Returns the hit distance along `dir` (which must be unit length), if
+/// any and if it's in front of `origin`.
+fn ray_triangle(origin: Vec3, dir: Vec3, v0: Vec3, v1: Vec3, v2: Vec3) -> Option<f32> {
+    const EPSILON: f32 = 1e-6;
+    let edge1 = v1 - v0;
+    let edge2 = v2 - v0;
+    let h = dir.cross(edge2);
+    let a = edge1.dot(h);
+    if a.abs() < EPSILON {
+        return None; // ray parallel to the triangle's plane
+    }
+    let f = 1.0 / a;
+    let s = origin - v0;
+    let u = f * s.dot(h);
+    if !(0.0..=1.0).contains(&u) {
+        return None;
+    }
+    let q = s.cross(edge1);
+    let v = f * dir.dot(q);
+    if v < 0.0 || u + v > 1.0 {
+        return None;
+    }
+    let t = f * edge2.dot(q);
+    if t > EPSILON { Some(t) } else { None }
+}
+
 #[derive(Component)]
-#[allow(dead_code)]
 struct Name(String);

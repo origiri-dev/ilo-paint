@@ -1,4 +1,4 @@
-use glam::{Mat4, Vec3};
+use glam::{Mat4, Vec3, Vec4};
 
 const MIN_PITCH: f32 = -89.0_f32.to_radians();
 const MAX_PITCH: f32 = 89.0_f32.to_radians();
@@ -49,10 +49,22 @@ impl Camera {
         glam::camera::rh::view::look_at_mat4(self.eye(), self.target, Vec3::Y)
     }
 
-    /// `proj::vulkan::perspective` outputs Y-down NDC directly, matching
-    /// Vulkan's clip space -- no separate Y-flip needed downstream.
+    /// `proj::vulkan::perspective` outputs Y-down NDC, matching Vulkan's
+    /// clip space -- but the Y sign is flipped *again* here, to
+    /// compensate for a vertical flip confirmed empirically somewhere
+    /// between the Vulkan-rendered texture and its on-screen display
+    /// (root cause not pinned down, likely in the wgpu/Vulkan/Slint
+    /// texture-display interop; without this, rendered content -- e.g.
+    /// the demo pyramid -- appeared upside down). This flip happens at
+    /// the vertex stage, before rasterization, so it also flips the
+    /// effective winding seen by the rasterizer -- `rafgra-viewport`'s
+    /// pipeline compensates with `front_face: COUNTER_CLOCKWISE` (it was
+    /// `CLOCKWISE` before this fix).
     pub fn projection_matrix(&self, aspect: f32) -> Mat4 {
-        glam::camera::rh::proj::vulkan::perspective(self.fov_y_radians, aspect, self.near, self.far)
+        let mut proj =
+            glam::camera::rh::proj::vulkan::perspective(self.fov_y_radians, aspect, self.near, self.far);
+        proj.y_axis.y = -proj.y_axis.y;
+        proj
     }
 
     /// Rotates the camera around `target`. Units: radians.
@@ -74,5 +86,20 @@ impl Camera {
     /// Moves the camera toward/away from `target`. Units: world-space distance.
     pub fn zoom(&mut self, delta: f32) {
         self.distance = (self.distance + delta).clamp(MIN_DISTANCE, MAX_DISTANCE);
+    }
+
+    /// A world-space ray from the eye through the given viewport-relative
+    /// NDC point (`-1..1` on both axes, same Y-down convention
+    /// `projection_matrix` already uses -- so this is the direct inverse of
+    /// how a vertex gets projected to screen). Returns `(origin,
+    /// direction)`; `direction` is normalized. For picking: cast this
+    /// against scene geometry.
+    pub fn ray_from_viewport(&self, ndc_x: f32, ndc_y: f32, aspect: f32) -> (Vec3, Vec3) {
+        let inv_view_proj = (self.projection_matrix(aspect) * self.view_matrix()).inverse();
+        let far = inv_view_proj * Vec4::new(ndc_x, ndc_y, 1.0, 1.0);
+        let far = far.truncate() / far.w;
+        let origin = self.eye();
+        let direction = (far - origin).normalize();
+        (origin, direction)
     }
 }
