@@ -9,3 +9,4 @@ anyhow = { workspace = true }
 bevy_ecs = { workspace = true }
 glam = { workspace = true }
 gltf = { workspace = true }
+image = { workspace = true }

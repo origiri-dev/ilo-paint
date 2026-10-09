@@ -154,24 +154,6 @@ fn relayout_panes(state: &Rc<RefCell<PaneState>>) {
 /// parent/child world-matrix propagation (the children visibly orbit the
 /// rig as it rotates, not just spin in place) -- plus one static node
 /// loaded from a glTF file, proving mesh file loading works.
-/// A horizontal-stripe pattern, visually distinct from the renderer's
-/// default checkerboard placeholder -- assigned to `spin_cube`'s
-/// `Material` below as proof that two materials can hold two different
-/// textures at once.
-fn stripes_texture() -> Texture {
-    let size = 8u32;
-    let mut pixels = vec![0u8; (size * size * 4) as usize];
-    for y in 0..size {
-        for x in 0..size {
-            let band = (y / 2) % 2 == 0;
-            let color: [u8; 4] = if band { [255, 140, 0, 255] } else { [80, 0, 160, 255] };
-            let i = ((y * size + x) * 4) as usize;
-            pixels[i..i + 4].copy_from_slice(&color);
-        }
-    }
-    Texture::new(size, size, pixels)
-}
-
 fn build_demo_scene() -> Result<(Scene, DemoNodes)> {
     let mut scene = Scene::new();
     let cube_mesh = Arc::new(Mesh::cube());
@@ -180,10 +162,13 @@ fn build_demo_scene() -> Result<(Scene, DemoNodes)> {
     scene.set_mesh(spin_cube, cube_mesh.clone());
     scene.set_transform(spin_cube, Transform::from_translation(Vec3::new(-2.5, 0.0, 0.0)));
     // Overwrites the default Material `set_mesh` just inserted -- must
-    // come after it.
+    // come after it. Loaded from an actual image file (not a procedural
+    // pattern) as proof Texture::from_file works end-to-end.
+    let spin_cube_texture =
+        Texture::from_file(concat!(env!("CARGO_MANIFEST_DIR"), "/assets/texture.png"))?;
     scene.set_material(
         spin_cube,
-        Material { texture: Some(Arc::new(stripes_texture())), ..Default::default() },
+        Material { texture: Some(Arc::new(spin_cube_texture)), ..Default::default() },
     );
 
     let rig = scene.spawn("orbit-rig");

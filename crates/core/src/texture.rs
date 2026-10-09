@@ -1,6 +1,6 @@
-/// CPU-side RGBA8 pixel data for a texture. GPU upload lives in
-/// `rafgra-viewport`; this is just the data (and a couple of reusable
-/// procedural patterns for placeholders/tests).
+/// CPU-side RGBA8 pixel data for a texture, loaded from an image file or
+/// generated procedurally (checkerboard placeholder, etc.). GPU upload
+/// lives in `rafgra-viewport`; this is just the data.
 pub struct Texture {
     pub width: u32,
     pub height: u32,
@@ -25,6 +25,14 @@ impl Texture {
             "Texture pixels must be exactly width*height*4 (RGBA8) bytes"
         );
         Self { width, height, pixels }
+    }
+
+    /// Loads an image file (PNG, JPEG, ...) from disk, decoding it to
+    /// RGBA8 regardless of its source format/bit-depth/color-type.
+    pub fn from_file(path: impl AsRef<std::path::Path>) -> anyhow::Result<Self> {
+        let image = image::open(path)?.into_rgba8();
+        let (width, height) = image.dimensions();
+        Ok(Self::new(width, height, image.into_raw()))
     }
 
     /// A `size`x`size` two-color checkerboard -- the renderer's default

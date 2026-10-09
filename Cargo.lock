@@ -4038,6 +4038,7 @@ dependencies = [
  "bevy_ecs",
  "glam 0.33.12",
  "gltf",
+ "image",
 ]
 
 [[package]]
