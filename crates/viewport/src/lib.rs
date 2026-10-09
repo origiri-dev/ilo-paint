@@ -12,6 +12,7 @@ const PUSH_CONSTANT_SIZE: u32 = 80; // one `mat4x4<f32>` (64 bytes) + one `vec4<
 const COLOR_FORMAT: vk::Format = vk::Format::R8G8B8A8_UNORM;
 const DEPTH_FORMAT: vk::Format = vk::Format::D32_SFLOAT;
 const CLEAR_COLOR: [f32; 4] = [0.05, 0.05, 0.08, 1.0];
+const CHECKER_SIZE: u32 = 8; // 8x8 placeholder texture, RGBA8
 
 /// One scene object's draw: a range into the shared vertex buffer plus the
 /// `view * projection * world` matrix and selection-highlight tint pushed
@@ -91,6 +92,216 @@ impl DepthTarget {
     }
 }
 
+/// One shared placeholder texture (a checkerboard), sampled by every draw
+/// right now -- per-material/paintable textures are a follow-up. Created
+/// once and never resized, unlike `DepthTarget`.
+struct PlaceholderTexture {
+    image: vk::Image,
+    memory: vk::DeviceMemory,
+    view: vk::ImageView,
+}
+
+impl PlaceholderTexture {
+    /// # Safety
+    /// `command_pool` must belong to `ctx.ash_device` and `ctx.queue` must
+    /// accept graphics/transfer commands from it.
+    unsafe fn new(ctx: &VulkanContext, command_pool: vk::CommandPool) -> Result<Self> {
+        let device = &ctx.ash_device;
+        let size = CHECKER_SIZE;
+        let mut pixels = vec![0u8; (size * size * 4) as usize];
+        for y in 0..size {
+            for x in 0..size {
+                let light = (x + y) % 2 == 0;
+                let color: [u8; 4] = if light { [230, 230, 230, 255] } else { [50, 50, 50, 255] };
+                let i = ((y * size + x) * 4) as usize;
+                pixels[i..i + 4].copy_from_slice(&color);
+            }
+        }
+
+        // Host-visible staging buffer, torn down at the end of this function.
+        let staging_info = vk::BufferCreateInfo::default()
+            .size(pixels.len() as u64)
+            .usage(vk::BufferUsageFlags::TRANSFER_SRC)
+            .sharing_mode(vk::SharingMode::EXCLUSIVE);
+        let staging_buffer =
+            unsafe { device.create_buffer(&staging_info, None) }.context("vkCreateBuffer (staging) failed")?;
+        let staging_reqs = unsafe { device.get_buffer_memory_requirements(staging_buffer) };
+        let staging_mem_type = find_memory_type_index(
+            &ctx.memory_properties,
+            staging_reqs.memory_type_bits,
+            vk::MemoryPropertyFlags::HOST_VISIBLE | vk::MemoryPropertyFlags::HOST_COHERENT,
+        )?;
+        let staging_memory = unsafe {
+            device.allocate_memory(
+                &vk::MemoryAllocateInfo::default()
+                    .allocation_size(staging_reqs.size)
+                    .memory_type_index(staging_mem_type),
+                None,
+            )
+        }
+        .context("vkAllocateMemory (staging) failed")?;
+        unsafe { device.bind_buffer_memory(staging_buffer, staging_memory, 0) }
+            .context("vkBindBufferMemory (staging) failed")?;
+        unsafe {
+            let ptr = device
+                .map_memory(staging_memory, 0, staging_reqs.size, vk::MemoryMapFlags::empty())
+                .context("vkMapMemory (staging) failed")?;
+            std::ptr::copy_nonoverlapping(pixels.as_ptr(), ptr.cast::<u8>(), pixels.len());
+            device.unmap_memory(staging_memory);
+        }
+
+        // Device-local destination image.
+        let image_info = vk::ImageCreateInfo::default()
+            .image_type(vk::ImageType::TYPE_2D)
+            .format(COLOR_FORMAT)
+            .extent(vk::Extent3D { width: size, height: size, depth: 1 })
+            .mip_levels(1)
+            .array_layers(1)
+            .samples(vk::SampleCountFlags::TYPE_1)
+            .tiling(vk::ImageTiling::OPTIMAL)
+            .usage(vk::ImageUsageFlags::TRANSFER_DST | vk::ImageUsageFlags::SAMPLED)
+            .sharing_mode(vk::SharingMode::EXCLUSIVE)
+            .initial_layout(vk::ImageLayout::UNDEFINED);
+        let image =
+            unsafe { device.create_image(&image_info, None) }.context("vkCreateImage (texture) failed")?;
+        let image_reqs = unsafe { device.get_image_memory_requirements(image) };
+        let image_mem_type = find_memory_type_index(
+            &ctx.memory_properties,
+            image_reqs.memory_type_bits,
+            vk::MemoryPropertyFlags::DEVICE_LOCAL,
+        )?;
+        let memory = unsafe {
+            device.allocate_memory(
+                &vk::MemoryAllocateInfo::default()
+                    .allocation_size(image_reqs.size)
+                    .memory_type_index(image_mem_type),
+                None,
+            )
+        }
+        .context("vkAllocateMemory (texture) failed")?;
+        unsafe { device.bind_image_memory(image, memory, 0) }
+            .context("vkBindImageMemory (texture) failed")?;
+
+        let subresource_range = vk::ImageSubresourceRange {
+            aspect_mask: vk::ImageAspectFlags::COLOR,
+            base_mip_level: 0,
+            level_count: 1,
+            base_array_layer: 0,
+            layer_count: 1,
+        };
+
+        // One-shot command buffer: UNDEFINED -> TRANSFER_DST, copy, TRANSFER_DST -> SHADER_READ_ONLY.
+        let alloc_info = vk::CommandBufferAllocateInfo::default()
+            .command_pool(command_pool)
+            .level(vk::CommandBufferLevel::PRIMARY)
+            .command_buffer_count(1);
+        let cmd = unsafe { device.allocate_command_buffers(&alloc_info) }?[0];
+        unsafe {
+            device.begin_command_buffer(
+                cmd,
+                &vk::CommandBufferBeginInfo::default().flags(vk::CommandBufferUsageFlags::ONE_TIME_SUBMIT),
+            )
+        }?;
+
+        let to_dst = vk::ImageMemoryBarrier::default()
+            .old_layout(vk::ImageLayout::UNDEFINED)
+            .new_layout(vk::ImageLayout::TRANSFER_DST_OPTIMAL)
+            .src_queue_family_index(vk::QUEUE_FAMILY_IGNORED)
+            .dst_queue_family_index(vk::QUEUE_FAMILY_IGNORED)
+            .image(image)
+            .subresource_range(subresource_range)
+            .src_access_mask(vk::AccessFlags::empty())
+            .dst_access_mask(vk::AccessFlags::TRANSFER_WRITE);
+        unsafe {
+            device.cmd_pipeline_barrier(
+                cmd,
+                vk::PipelineStageFlags::TOP_OF_PIPE,
+                vk::PipelineStageFlags::TRANSFER,
+                vk::DependencyFlags::empty(),
+                &[],
+                &[],
+                &[to_dst],
+            );
+        }
+
+        let region = vk::BufferImageCopy::default()
+            .buffer_offset(0)
+            .buffer_row_length(0)
+            .buffer_image_height(0)
+            .image_subresource(vk::ImageSubresourceLayers {
+                aspect_mask: vk::ImageAspectFlags::COLOR,
+                mip_level: 0,
+                base_array_layer: 0,
+                layer_count: 1,
+            })
+            .image_offset(vk::Offset3D { x: 0, y: 0, z: 0 })
+            .image_extent(vk::Extent3D { width: size, height: size, depth: 1 });
+        unsafe {
+            device.cmd_copy_buffer_to_image(
+                cmd,
+                staging_buffer,
+                image,
+                vk::ImageLayout::TRANSFER_DST_OPTIMAL,
+                &[region],
+            );
+        }
+
+        let to_shader_read = vk::ImageMemoryBarrier::default()
+            .old_layout(vk::ImageLayout::TRANSFER_DST_OPTIMAL)
+            .new_layout(vk::ImageLayout::SHADER_READ_ONLY_OPTIMAL)
+            .src_queue_family_index(vk::QUEUE_FAMILY_IGNORED)
+            .dst_queue_family_index(vk::QUEUE_FAMILY_IGNORED)
+            .image(image)
+            .subresource_range(subresource_range)
+            .src_access_mask(vk::AccessFlags::TRANSFER_WRITE)
+            .dst_access_mask(vk::AccessFlags::SHADER_READ);
+        unsafe {
+            device.cmd_pipeline_barrier(
+                cmd,
+                vk::PipelineStageFlags::TRANSFER,
+                vk::PipelineStageFlags::FRAGMENT_SHADER,
+                vk::DependencyFlags::empty(),
+                &[],
+                &[],
+                &[to_shader_read],
+            );
+        }
+
+        unsafe { device.end_command_buffer(cmd) }?;
+        let fence = unsafe { device.create_fence(&vk::FenceCreateInfo::default(), None) }?;
+        let submit_info = vk::SubmitInfo::default().command_buffers(std::slice::from_ref(&cmd));
+        unsafe {
+            device.queue_submit(ctx.queue, &[submit_info], fence)?;
+            device.wait_for_fences(&[fence], true, u64::MAX)?;
+            device.destroy_fence(fence, None);
+            device.free_command_buffers(command_pool, &[cmd]);
+        }
+
+        unsafe {
+            device.destroy_buffer(staging_buffer, None);
+            device.free_memory(staging_memory, None);
+        }
+
+        let view_info = vk::ImageViewCreateInfo::default()
+            .image(image)
+            .view_type(vk::ImageViewType::TYPE_2D)
+            .format(COLOR_FORMAT)
+            .subresource_range(subresource_range);
+        let view = unsafe { device.create_image_view(&view_info, None) }
+            .context("vkCreateImageView (texture) failed")?;
+
+        Ok(Self { image, memory, view })
+    }
+
+    unsafe fn destroy(&self, device: &ash::Device) {
+        unsafe {
+            device.destroy_image_view(self.view, None);
+            device.destroy_image(self.image, None);
+            device.free_memory(self.memory, None);
+        }
+    }
+}
+
 /// Renders every renderable node of a `rafgra_core::Scene` into a
 /// Slint-owned `wgpu::Texture` via a hand-built Vulkan pipeline sharing the
 /// device/queue Slint's wgpu backend already has.
@@ -110,6 +321,11 @@ pub struct Viewport {
     render_pass: vk::RenderPass,
     command_pool: vk::CommandPool,
     depth: Option<DepthTarget>,
+    texture: PlaceholderTexture,
+    sampler: vk::Sampler,
+    descriptor_set_layout: vk::DescriptorSetLayout,
+    descriptor_pool: vk::DescriptorPool,
+    descriptor_set: vk::DescriptorSet,
     pipeline_layout: vk::PipelineLayout,
     pipeline: vk::Pipeline,
     vertex_shader: vk::ShaderModule,
@@ -130,6 +346,87 @@ impl Viewport {
         let command_pool = unsafe { ctx.ash_device.create_command_pool(&pool_info, None) }
             .context("failed to create command pool")?;
 
+        let texture = unsafe { PlaceholderTexture::new(ctx, command_pool) }
+            .context("failed to create placeholder texture")?;
+
+        let sampler_info = vk::SamplerCreateInfo::default()
+            .mag_filter(vk::Filter::NEAREST)
+            .min_filter(vk::Filter::NEAREST)
+            .mipmap_mode(vk::SamplerMipmapMode::NEAREST)
+            .address_mode_u(vk::SamplerAddressMode::REPEAT)
+            .address_mode_v(vk::SamplerAddressMode::REPEAT)
+            .address_mode_w(vk::SamplerAddressMode::REPEAT)
+            .min_lod(0.0)
+            .max_lod(0.0)
+            .mip_lod_bias(0.0)
+            .anisotropy_enable(false)
+            .compare_enable(false)
+            .compare_op(vk::CompareOp::ALWAYS)
+            .unnormalized_coordinates(false);
+        let sampler = unsafe { ctx.ash_device.create_sampler(&sampler_info, None) }
+            .context("failed to create sampler")?;
+
+        let descriptor_bindings = [
+            vk::DescriptorSetLayoutBinding::default()
+                .binding(0)
+                .descriptor_type(vk::DescriptorType::SAMPLED_IMAGE)
+                .descriptor_count(1)
+                .stage_flags(vk::ShaderStageFlags::FRAGMENT),
+            vk::DescriptorSetLayoutBinding::default()
+                .binding(1)
+                .descriptor_type(vk::DescriptorType::SAMPLER)
+                .descriptor_count(1)
+                .stage_flags(vk::ShaderStageFlags::FRAGMENT),
+        ];
+        let descriptor_set_layout = unsafe {
+            ctx.ash_device.create_descriptor_set_layout(
+                &vk::DescriptorSetLayoutCreateInfo::default().bindings(&descriptor_bindings),
+                None,
+            )
+        }
+        .context("failed to create descriptor set layout")?;
+
+        let descriptor_pool_sizes = [
+            vk::DescriptorPoolSize { ty: vk::DescriptorType::SAMPLED_IMAGE, descriptor_count: 1 },
+            vk::DescriptorPoolSize { ty: vk::DescriptorType::SAMPLER, descriptor_count: 1 },
+        ];
+        let descriptor_pool = unsafe {
+            ctx.ash_device.create_descriptor_pool(
+                &vk::DescriptorPoolCreateInfo::default()
+                    .pool_sizes(&descriptor_pool_sizes)
+                    .max_sets(1),
+                None,
+            )
+        }
+        .context("failed to create descriptor pool")?;
+
+        let set_layouts = [descriptor_set_layout];
+        let descriptor_set = unsafe {
+            ctx.ash_device.allocate_descriptor_sets(
+                &vk::DescriptorSetAllocateInfo::default()
+                    .descriptor_pool(descriptor_pool)
+                    .set_layouts(&set_layouts),
+            )
+        }
+        .context("failed to allocate descriptor set")?[0];
+
+        let descriptor_image_info =
+            [vk::DescriptorImageInfo::default().image_view(texture.view).image_layout(vk::ImageLayout::SHADER_READ_ONLY_OPTIMAL)];
+        let descriptor_sampler_info = [vk::DescriptorImageInfo::default().sampler(sampler)];
+        let descriptor_writes = [
+            vk::WriteDescriptorSet::default()
+                .dst_set(descriptor_set)
+                .dst_binding(0)
+                .descriptor_type(vk::DescriptorType::SAMPLED_IMAGE)
+                .image_info(&descriptor_image_info),
+            vk::WriteDescriptorSet::default()
+                .dst_set(descriptor_set)
+                .dst_binding(1)
+                .descriptor_type(vk::DescriptorType::SAMPLER)
+                .image_info(&descriptor_sampler_info),
+        ];
+        unsafe { ctx.ash_device.update_descriptor_sets(&descriptor_writes, &[]) };
+
         let vertex_spirv = compile_spirv(SHADER_SRC, naga::ShaderStage::Vertex, "vs_main")
             .context("failed to compile vertex shader")?;
         let fragment_spirv = compile_spirv(SHADER_SRC, naga::ShaderStage::Fragment, "fs_main")
@@ -147,6 +444,7 @@ impl Viewport {
         let pipeline_layout = unsafe {
             ctx.ash_device.create_pipeline_layout(
                 &vk::PipelineLayoutCreateInfo::default()
+                    .set_layouts(&set_layouts)
                     .push_constant_ranges(std::slice::from_ref(&push_constant_range)),
                 None,
             )
@@ -169,6 +467,11 @@ impl Viewport {
             render_pass,
             command_pool,
             depth: None,
+            texture,
+            sampler,
+            descriptor_set_layout,
+            descriptor_pool,
+            descriptor_set,
             pipeline_layout,
             pipeline,
             vertex_shader,
@@ -328,6 +631,14 @@ impl Viewport {
         let record_res = (|| -> Result<()> {
             unsafe {
                 device.cmd_bind_pipeline(cmd, vk::PipelineBindPoint::GRAPHICS, self.pipeline);
+                device.cmd_bind_descriptor_sets(
+                    cmd,
+                    vk::PipelineBindPoint::GRAPHICS,
+                    self.pipeline_layout,
+                    0,
+                    &[self.descriptor_set],
+                    &[],
+                );
                 device.cmd_set_viewport(
                     cmd,
                     0,
@@ -420,6 +731,12 @@ impl Drop for Viewport {
             if let Some(depth) = self.depth.take() {
                 depth.destroy(&self.ctx.ash_device);
             }
+            self.ctx.ash_device.destroy_descriptor_pool(self.descriptor_pool, None);
+            self.ctx
+                .ash_device
+                .destroy_descriptor_set_layout(self.descriptor_set_layout, None);
+            self.ctx.ash_device.destroy_sampler(self.sampler, None);
+            self.texture.destroy(&self.ctx.ash_device);
             self.ctx.ash_device.destroy_command_pool(self.command_pool, None);
             self.ctx.ash_device.destroy_render_pass(self.render_pass, None);
         }

@@ -10,6 +10,13 @@ struct PushConstants {
 };
 var<immediate> pc: PushConstants;
 
+// WGSL has no combined-image-sampler syntax, so this is two separate
+// bindings on the Vulkan side (SAMPLED_IMAGE at 0, SAMPLER at 1), not one
+// COMBINED_IMAGE_SAMPLER descriptor. One shared placeholder texture for
+// every draw right now -- per-material textures are a follow-up.
+@group(0) @binding(0) var tex: texture_2d<f32>;
+@group(0) @binding(1) var samp: sampler;
+
 struct VertexInput {
     @location(0) position: vec3<f32>,
     @location(1) color: vec3<f32>,
@@ -19,8 +26,6 @@ struct VertexInput {
 struct VertexOutput {
     @builtin(position) position: vec4<f32>,
     @location(0) color: vec3<f32>,
-    // Plumbed through for the next step (texture sampling / 2D
-    // illustration painting); not read by fs_main yet.
     @location(1) uv: vec2<f32>,
 };
 
@@ -35,5 +40,6 @@ fn vs_main(input: VertexInput) -> VertexOutput {
 
 @fragment
 fn fs_main(input: VertexOutput) -> @location(0) vec4<f32> {
-    return vec4<f32>(input.color, 1.0);
+    let tex_color = textureSample(tex, samp, input.uv);
+    return vec4<f32>(input.color * tex_color.rgb, 1.0);
 }
