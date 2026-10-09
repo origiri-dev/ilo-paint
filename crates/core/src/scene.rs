@@ -9,7 +9,7 @@ use glam::{Mat4, Vec3};
 
 pub use bevy_ecs::entity::Entity;
 
-use crate::{Camera, Material, Mesh, Transform};
+use crate::{Camera, Material, Mesh, Texture, Transform};
 
 /// A node's world-space transform, recomputed every `Scene::update()` from
 /// its local `Transform` and its parent's `WorldMatrix` (or `Mat4::
@@ -32,6 +32,16 @@ struct Selection(Option<Entity>);
 /// authored `Material::tint`. Values above 1.0 just clamp when written to
 /// the framebuffer, so no extra clamping code is needed here.
 const SELECTION_HIGHLIGHT: f32 = 1.6;
+
+/// One renderable node's resolved draw data, returned by `Scene::
+/// renderables`. `texture: None` means "use the renderer's default
+/// placeholder" (see `rafgra-viewport`), not "no texture".
+pub struct Renderable {
+    pub mesh: Arc<Mesh>,
+    pub tint: Vec3,
+    pub world: Mat4,
+    pub texture: Option<Arc<Texture>>,
+}
 
 /// A hierarchical scene graph, backed by `bevy_ecs`. Parent/child comes
 /// from `bevy_ecs`'s own built-in `ChildOf`/`Children` relationship
@@ -146,11 +156,11 @@ impl Scene {
     }
 
     /// Every renderable node's mesh, effective tint (authored `Material::
-    /// tint`, boosted if selected), and world matrix. Owned `Vec`, not a
-    /// borrowing iterator -- `World::query` needs `&mut World` even to
-    /// read, so this can't lazily borrow `&self.world` across calls the
-    /// way the pre-ECS `iter_renderable` did.
-    pub fn renderables(&mut self) -> Vec<(Arc<Mesh>, Vec3, Mat4)> {
+    /// tint`, boosted if selected), texture, and world matrix. Owned
+    /// `Vec`, not a borrowing iterator -- `World::query` needs `&mut
+    /// World` even to read, so this can't lazily borrow `&self.world`
+    /// across calls the way the pre-ECS `iter_renderable` did.
+    pub fn renderables(&mut self) -> Vec<Renderable> {
         let selected = self.selected();
         let mut query = self.world.query::<(Entity, &MeshRef, &Material, &WorldMatrix)>();
         query
@@ -160,7 +170,12 @@ impl Scene {
                 if Some(entity) == selected {
                     tint *= SELECTION_HIGHLIGHT;
                 }
-                (mesh_ref.0.clone(), tint, world_matrix.0)
+                Renderable {
+                    mesh: mesh_ref.0.clone(),
+                    tint,
+                    world: world_matrix.0,
+                    texture: material.texture.clone(),
+                }
             })
             .collect()
     }
