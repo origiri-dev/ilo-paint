@@ -4052,11 +4052,21 @@ dependencies = [
  "origami-panes",
  "origami-viewport",
  "rafgra-core",
+ "rafgra-scene",
  "rafgra-viewport",
  "serde_json",
  "slint",
  "slint-build",
  "wgpu",
+]
+
+[[package]]
+name = "rafgra-scene"
+version = "0.1.0"
+dependencies = [
+ "bevy_ecs",
+ "glam 0.33.12",
+ "rafgra-core",
 ]
 
 [[package]]
@@ -4069,6 +4079,7 @@ dependencies = [
  "naga",
  "origami-viewport",
  "rafgra-core",
+ "rafgra-scene",
  "wgpu",
  "wgpu-hal",
 ]

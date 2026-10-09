@@ -7,7 +7,8 @@ use ash::vk;
 use glam::{Mat4, Vec3};
 use origami_viewport::VulkanContext;
 use origami_viewport::vulkan::buffer::{GrowableInstanceBuffer, compile_spirv, find_memory_type_index};
-use rafgra_core::{Camera, Scene, Texture, Vertex};
+use rafgra_core::{Texture, Vertex};
+use rafgra_scene::{Camera, Scene};
 
 const SHADER_SRC: &str = include_str!("shader.wgsl");
 const PUSH_CONSTANT_SIZE: u32 = 80; // one `mat4x4<f32>` (64 bytes) + one `vec4<f32>` tint (16 bytes)

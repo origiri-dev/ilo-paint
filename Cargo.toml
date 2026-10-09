@@ -3,6 +3,7 @@ resolver = "3"
 members = [
   "apps/editor",
   "crates/core",
+  "crates/scene",
   "crates/viewport",
 ]
 default-members = ["apps/editor"]
@@ -14,6 +15,7 @@ rust-version = "1.85"
 
 [workspace.dependencies]
 rafgra-core = { path = "crates/core" }
+rafgra-scene = { path = "crates/scene" }
 rafgra-viewport = { path = "crates/viewport" }
 
 #= Origami Frameworks

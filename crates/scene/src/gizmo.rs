@@ -11,12 +11,13 @@ use std::sync::Arc;
 
 use glam::{Mat4, Vec3};
 
-use crate::mesh::Vertex;
+use rafgra_core::{Mesh, Vertex};
+
+use crate::Renderable;
 use crate::scene::ray_triangle;
-use crate::{Mesh, Renderable};
 
 /// Which gizmo handles are shown/clickable. Only this type crosses
-/// `rafgra-core`'s boundary -- everything else in this module is
+/// `rafgra-scene`'s boundary -- everything else in this module is
 /// `pub(crate)`.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub enum GizmoMode {

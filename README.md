@@ -11,7 +11,8 @@ Rafgra treats 3D as the base space: scenes, assets, and the viewport come first.
 ## Workspace Layout
 
 - `apps/editor` (`rafgra-editor`) -- Desktop editor application shell built with Slint and Origami Frameworks.
-- `crates/core` (`rafgra-core`) -- Core scene graph, asset pipeline, and editor state.
+- `crates/core` (`rafgra-core`) -- Mesh/material/texture/transform data types and asset loading.
+- `crates/scene` (`rafgra-scene`) -- ECS scene graph, camera, and gizmo editing interaction.
 - `crates/viewport` (`rafgra-viewport`) -- Hardware-accelerated Vulkan offscreen renderer using `ash` and Slint bridge.
 
 ## Building and Running

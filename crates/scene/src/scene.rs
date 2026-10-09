@@ -9,8 +9,10 @@ use glam::{Mat4, Quat, Vec3};
 
 pub use bevy_ecs::entity::Entity;
 
+use rafgra_core::{Material, Mesh, Texture, Transform};
+
+use crate::Camera;
 use crate::gizmo::{self, DragPlane, Gizmo, GizmoMode};
-use crate::{Camera, Material, Mesh, Texture, Transform};
 
 /// A node's world-space transform, recomputed every `Scene::update()` from
 /// its local `Transform` and its parent's `WorldMatrix` (or `Mat4::

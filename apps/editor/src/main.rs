@@ -9,7 +9,8 @@ use origami_panes::edit::DividerDragBaseline;
 use origami_panes::layout::{CellKind, LayoutMetrics, PaneRect, Rect, layout_tree};
 use origami_panes::pane_tree::{PaneNode, PaneTree, SplitChild};
 use origami_viewport::{ViewportBridge, VulkanContext};
-use rafgra_core::{Camera, Entity, GizmoMode, Material, Mesh, Scene, Texture, Transform};
+use rafgra_core::{Material, Mesh, Texture, Transform};
+use rafgra_scene::{Camera, Entity, GizmoMode, Scene};
 use rafgra_viewport::Viewport;
 use slint::{ComponentHandle, ModelRc, VecModel};
 

@@ -9,6 +9,7 @@ path = "src/main.rs"
 
 [dependencies]
 rafgra-core = { workspace = true }
+rafgra-scene = { workspace = true }
 rafgra-viewport = { workspace = true }
 
 #= Origami Frameworks
