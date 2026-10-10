@@ -1,16 +1,19 @@
 [package]
-name = "rafgra-editor"
+name = "laminis-editor"
 version.workspace = true
 edition.workspace = true
 
 [[bin]]
-name = "rafgra"
+name = "laminis"
 path = "src/main.rs"
 
 [dependencies]
-rafgra-core = { workspace = true }
-rafgra-scene = { workspace = true }
-rafgra-viewport = { workspace = true }
+laminis-brush = { workspace = true }
+laminis-canvas = { workspace = true }
+laminis-core = { workspace = true }
+laminis-scene = { workspace = true }
+laminis-tablet = { workspace = true }
+laminis-viewport = { workspace = true }
 
 #= Origiri Frameworks
 origiri = { workspace = true }
@@ -23,6 +26,7 @@ glam = { workspace = true }
 serde_json = { workspace = true }
 slint = { workspace = true }
 wgpu = { workspace = true }
+mimalloc = { workspace = true }
 
 [build-dependencies]
 origiri-build = { workspace = true }

@@ -1,5 +1,5 @@
 [package]
-name = "rafgra-core"
+name = "laminis-core"
 version.workspace = true
 edition.workspace = true
 

@@ -1,11 +1,11 @@
 [package]
-name = "rafgra-viewport"
+name = "laminis-viewport"
 version.workspace = true
 edition.workspace = true
 
 [dependencies]
-rafgra-core = { workspace = true }
-rafgra-scene = { workspace = true }
+laminis-core = { workspace = true }
+laminis-scene = { workspace = true }
 
 #= Origiri Frameworks
 origiri-viewport = { workspace = true }

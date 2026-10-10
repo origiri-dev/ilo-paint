@@ -24,8 +24,8 @@ flake-parts.lib.mkFlake { inherit inputs; } {
       };
 
       packages = rec {
-        default = rafgra;
-        rafgra = pkgs.callPackage ./pkgs/rafgra.nix { inherit craneLib; };
+        default = laminis;
+        laminis = pkgs.callPackage ./pkgs/laminis.nix { inherit craneLib; };
       };
 
       devShells.default = pkgs.callPackage ./dev.nix {

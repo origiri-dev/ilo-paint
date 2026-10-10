@@ -9,7 +9,7 @@ use glam::{Mat4, Quat, Vec3};
 
 pub use bevy_ecs::entity::Entity;
 
-use rafgra_core::{Material, Mesh, Texture, Transform};
+use laminis_core::{Material, Mesh, Texture, Transform};
 
 use crate::Camera;
 use crate::gizmo::{self, DragPlane, Gizmo, GizmoMode};

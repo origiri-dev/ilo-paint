@@ -2,8 +2,11 @@
 resolver = "3"
 members = [
   "apps/editor",
+  "crates/brush",
+  "crates/canvas",
   "crates/core",
   "crates/scene",
+  "crates/tablet",
   "crates/viewport",
 ]
 default-members = ["apps/editor"]
@@ -14,9 +17,12 @@ edition = "2024"
 rust-version = "1.85"
 
 [workspace.dependencies]
-rafgra-core = { path = "crates/core" }
-rafgra-scene = { path = "crates/scene" }
-rafgra-viewport = { path = "crates/viewport" }
+laminis-brush = { path = "crates/brush" }
+laminis-canvas = { path = "crates/canvas" }
+laminis-core = { path = "crates/core" }
+laminis-scene = { path = "crates/scene" }
+laminis-tablet = { path = "crates/tablet" }
+laminis-viewport = { path = "crates/viewport" }
 
 #= Origiri Frameworks
 origiri = { git = "https://github.com/kakusika/origiri-frameworks.git" }
@@ -29,15 +35,20 @@ origiri-viewport = { git = "https://github.com/kakusika/origiri-frameworks.git" 
 anyhow = "1"
 ash = "0.38"
 bevy_ecs = "0.19"
-glam = "0.33"
+glam = { version = "0.33", features = ["serde"] }
 gltf = "1.4"
 image = { version = "0.25", default-features = false, features = ["jpeg", "png"] }
 naga = { version = "30", features = ["wgsl-in", "spv-out"] }
+octotablet = "0.1"
+raw-window-handle = "0.6"
+serde = { version = "1.0", features = ["derive"] }
 serde_json = "1.0"
+thiserror = "2"
 slint = { version = "1.18", default-features = false, features = [
   "backend-winit-wayland",
   "compat-1-2",
   "image-default-formats",
+  "raw-window-handle-06",
   "renderer-skia",
   "unstable-wgpu-30",
 ] }
@@ -45,6 +56,13 @@ slint-build = "1.18"
 wgpu = { version = "30", default-features = false, features = ["wgsl"] }
 wgpu-hal = { version = "30", features = ["vulkan"] }
 wgpu-types = "30"
+mimalloc = { version = "0.1", default-features = false }
+bytemuck = { version = "1.21", features = ["derive"] }
 
 [profile.dev.package."*"]
 opt-level = 3
+
+[profile.release]
+opt-level = 3
+lto = "thin"
+strip = true

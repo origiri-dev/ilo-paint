@@ -1,19 +1,22 @@
 <!-- Generated from tmtroot/readme.tmt. Edit that, then `tomet export .`. -->
 
-# Rafgra
+# Laminis
 
-A 3D-first scene editor with 2D illustration tools layered on top, built with Rust, Slint, and Origiri Frameworks.
+A 3D scene editor with a GPU-first 2D paint engine, built with Rust, Slint, wgpu, and Origiri Frameworks.
 
 ## Overview
 
-Rafgra treats 3D as the base space: scenes, assets, and the viewport come first. 2D illustration (painting, drawing, texture authoring) is planned as a feature layered on top of that 3D foundation, not a separate app. `/home/tefla/projects/test/YoluPainter` (2D canvas + 3D-model/material painting) is a reference for that later layer.
+Laminis combines 3D scene creation with a high-performance, GPU-first 2D painting engine inspired by Krita.
 
 ## Workspace Layout
 
-- `apps/editor` (`rafgra-editor`) -- Desktop editor application shell built with Slint and Origiri Frameworks.
-- `crates/core` (`rafgra-core`) -- Mesh/material/texture/transform data types and asset loading.
-- `crates/scene` (`rafgra-scene`) -- ECS scene graph, camera, and gizmo editing interaction.
-- `crates/viewport` (`rafgra-viewport`) -- Hardware-accelerated Vulkan offscreen renderer using `ash` and Slint bridge.
+- `apps/editor` (`laminis-editor`) -- Desktop editor application shell built with Slint and Origiri Frameworks.
+- `crates/brush` (`laminis-brush`) -- Krita-grade stroke pipeline, stabilizer, spline interpolator, and dynamics.
+- `crates/canvas` (`laminis-canvas`) -- GPU-first 2D canvas, dab instancing renderer, scratch buffer, layer stack, and GPU undo.
+- `crates/core` (`laminis-core`) -- Mesh/material/texture/transform data types and asset loading.
+- `crates/scene` (`laminis-scene`) -- ECS scene graph, camera, and gizmo editing interaction.
+- `crates/tablet` (`laminis-tablet`) -- Native pen tablet integration, pressure curves, tilt, and eraser support.
+- `crates/viewport` (`laminis-viewport`) -- Hardware-accelerated Vulkan offscreen renderer using `ash` and Slint bridge.
 
 ## Building and Running
 
@@ -27,7 +30,7 @@ Rafgra treats 3D as the base space: scenes, assets, and the viewport come first.
 ### Run Editor
 
 ```bash
-cargo run -p rafgra-editor
+cargo run -p laminis-editor
 ```
 
 ### Run Tests

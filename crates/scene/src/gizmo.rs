@@ -11,7 +11,7 @@ use std::sync::Arc;
 
 use glam::{Mat4, Vec3};
 
-use rafgra_core::{Mesh, Vertex};
+use laminis_core::{Mesh, Vertex};
 
 use crate::Renderable;
 use crate::scene::ray_triangle;

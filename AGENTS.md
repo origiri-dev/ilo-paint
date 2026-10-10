@@ -1,6 +1,6 @@
 <!-- Generated from tmtroot/agents.tmt. Edit that, then `tomet export .`. -->
 
-# Rafgra
+# Laminis
 
 ## Core Philosophy & Principles
 
@@ -38,8 +38,8 @@ All Markdown files (`README.md`, `AGENTS.md`, `CLAUDE.md`) are generated build a
 
 ## Project overview
 
-Rafgra is 3D-first: the scene graph and viewport are the base space, built before any 2D work. 2D illustration (painting, drawing, texture authoring) is a planned layer on top of the 3D foundation, not a separate app -- see `/home/tefla/projects/test/YoluPainter` (2D canvas + 3D-model/material painting, Rust) as a reference for that layer once it starts.
-Workspace crates: `crates/core` (`rafgra-core`: mesh/material/texture/transform data types and asset loading), `crates/scene` (`rafgra-scene`: ECS scene graph, camera, gizmo editing interaction), `crates/viewport` (`rafgra-viewport`: Vulkan mesh renderer, ash), `apps/editor` (`rafgra-editor`: Slint desktop app shell built on Origiri).
+Laminis is a 3D scene editor with a high-performance GPU-first 2D paint engine inspired by Krita.
+Workspace crates: `crates/brush` (`laminis-brush`: Krita-grade stroke pipeline, stabilizer, spline interpolator, dynamics), `crates/canvas` (`laminis-canvas`: GPU-first 2D canvas, dab instancing renderer, scratch buffer, layer stack, GPU undo), `crates/core` (`laminis-core`: mesh/material/texture/transform data types and asset loading), `crates/scene` (`laminis-scene`: ECS scene graph, camera, gizmo editing interaction), `crates/tablet` (`laminis-tablet`: native graphic tablet, stylus pressure, tilt, eraser), `crates/viewport` (`laminis-viewport`: Vulkan mesh renderer, ash), `apps/editor` (`laminis-editor`: Slint desktop app shell built on Origiri).
 
 Read `CONTRIBUTING.md` for the contribution workflow, commit conventions, and verification steps.
 

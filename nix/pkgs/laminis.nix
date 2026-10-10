@@ -19,10 +19,10 @@ let
   src = ../..;
   commonArgs = {
     inherit src;
-    pname = "rafgra";
+    pname = "laminis";
     version = "0.1.0";
 
-    cargoExtraArgs = "-p rafgra-editor";
+    cargoExtraArgs = "-p laminis-editor";
 
     nativeBuildInputs = [
       pkg-config
@@ -50,8 +50,8 @@ craneLib.buildPackage (
     doCheck = false;
 
     meta = {
-      description = "Rafgra 3D/2D Scene Editor";
-      mainProgram = "rafgra";
+      description = "Laminis 2D/3D Paint & Scene Editor";
+      mainProgram = "laminis";
       license = lib.licenses.unfree;
     };
   }

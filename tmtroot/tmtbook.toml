@@ -1,8 +1,8 @@
 [book]
-title = "Rafgra docs"
+title = "Laminis docs"
 lang = "en"
 dest = "dist"
 
 [build]
-base = "/rafgra"
+base = "/laminis"
 kinds = ["*", "!config", "!index"]

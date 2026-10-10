@@ -1,10 +1,10 @@
 [package]
-name = "rafgra-scene"
+name = "laminis-scene"
 version.workspace = true
 edition.workspace = true
 
 [dependencies]
-rafgra-core = { workspace = true }
+laminis-core = { workspace = true }
 
 #= Crates.io
 bevy_ecs = { workspace = true }

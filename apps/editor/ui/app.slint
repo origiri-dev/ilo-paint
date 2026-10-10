@@ -6,13 +6,17 @@ struct OutlinerRow {
 }
 
 export component AppWindow inherits Window {
-    title: "Rafgra";
+    title: "Laminis";
     preferred-width: 960px;
     preferred-height: 640px;
     min-width: 480px;
     min-height: 320px;
 
     in-out property <image> viewport-image;
+    in-out property <image> canvas-image;
+    in-out property <float> brush-size: 16.0;
+    in-out property <string> brush-smoother-name: "Stabilizer";
+    in-out property <string> tablet-info: "Tablet: Ready";
     in-out property <[PaneCell]> pane-cells: [];
     in-out property <[OutlinerRow]> outliner-rows: [];
 
@@ -20,6 +24,17 @@ export component AppWindow inherits Window {
     callback resize-divider-start(int, int);
     callback resize-divider(int, int, float, float);
     callback resize-divider-end();
+
+    callback canvas-resized(length, length);
+    callback canvas-stroke-start(length, length, float);
+    callback canvas-stroke-move(length, length, float);
+    callback canvas-stroke-end(length, length);
+    callback canvas-panned(length, length);
+    callback canvas-zoomed(length);
+    callback canvas-undo();
+    callback canvas-redo();
+    callback brush-size-changed(float);
+    callback brush-smoother-changed(string);
 
     callback viewport-resized(length, length);
     callback viewport-orbited(length, length);
@@ -50,6 +65,158 @@ export component AppWindow inherits Window {
             // The FocusScope wraps the whole cell so G/R/S (gizmo mode)
             // work as soon as the viewport has focus, which it grabs by
             // default on startup -- no extra click needed first.
+            if cell.kind == "content" && cell.view-type == "canvas": FocusScope {
+                width: 100%;
+                height: 100%;
+
+                init => { self.focus(); }
+                key-pressed(event) => {
+                    if (event.modifiers.control && (event.text == "z" || event.text == "Z")) {
+                        if (event.modifiers.shift) {
+                            root.canvas-redo();
+                        } else {
+                            root.canvas-undo();
+                        }
+                        accept
+                    } else if (event.modifiers.control && (event.text == "y" || event.text == "Y")) {
+                        root.canvas-redo();
+                        accept
+                    } else if (event.text == "[") {
+                        root.brush-size = Math.max(2.0, root.brush-size - 4.0);
+                        root.brush-size-changed(root.brush-size);
+                        accept
+                    } else if (event.text == "]") {
+                        root.brush-size = Math.min(200.0, root.brush-size + 4.0);
+                        root.brush-size-changed(root.brush-size);
+                        accept
+                    } else {
+                        reject
+                    }
+                }
+
+                canvas-cell := Rectangle {
+                    width: 100%;
+                    height: 100%;
+
+                    init => { root.canvas-resized(self.width, self.height); }
+                    changed width => { root.canvas-resized(self.width, self.height); }
+                    changed height => { root.canvas-resized(self.width, self.height); }
+
+                    Image {
+                        source: root.canvas-image;
+                        width: 100%;
+                        height: 100%;
+                    }
+
+                    // Brush overlay HUD at top left
+                    Rectangle {
+                        x: 12px;
+                        y: 12px;
+                        height: 34px;
+                        width: 250px;
+                        background: #1c1c22f0;
+                        border-radius: 6px;
+                        border-width: 1px;
+                        border-color: #3e3e4a;
+
+                        HorizontalLayout {
+                            padding-left: 12px;
+                            padding-right: 12px;
+                            spacing: 8px;
+                            alignment: center;
+
+                            Text {
+                                text: "Size: " + Math.round(root.brush-size) + "px";
+                                color: white;
+                                vertical-alignment: center;
+                            }
+
+                            Text {
+                                text: "|";
+                                color: #606070;
+                                vertical-alignment: center;
+                            }
+
+                            Text {
+                                text: root.brush-smoother-name;
+                                color: #60b0ff;
+                                vertical-alignment: center;
+                            }
+
+                            Text {
+                                text: "|";
+                                color: #606070;
+                                vertical-alignment: center;
+                            }
+
+                            Text {
+                                text: root.tablet-info;
+                                color: #70d8a0;
+                                vertical-alignment: center;
+                            }
+
+                            TouchArea {
+                                width: 70px;
+                                clicked => {
+                                    if (root.brush-smoother-name == "Stabilizer") {
+                                        root.brush-smoother-name = "Weighted";
+                                    } else if (root.brush-smoother-name == "Weighted") {
+                                        root.brush-smoother-name = "None";
+                                    } else {
+                                        root.brush-smoother-name = "Stabilizer";
+                                    }
+                                    root.brush-smoother-changed(root.brush-smoother-name);
+                                }
+                            }
+                        }
+                    }
+
+                    TouchArea {
+                        width: 100%;
+                        height: 100%;
+
+                        property <bool> drawing: false;
+                        property <bool> panning: false;
+                        property <length> last-x;
+                        property <length> last-y;
+
+                        pointer-event(event) => {
+                            if (event.kind == PointerEventKind.down) {
+                                last-x = self.mouse-x;
+                                last-y = self.mouse-y;
+                                if (event.button == PointerEventButton.left) {
+                                    drawing = true;
+                                    root.canvas-stroke-start(self.mouse-x, self.mouse-y, 1.0);
+                                } else if (event.button == PointerEventButton.middle || event.button == PointerEventButton.right) {
+                                    panning = true;
+                                }
+                            } else if (event.kind == PointerEventKind.up || event.kind == PointerEventKind.cancel) {
+                                if (drawing) {
+                                    drawing = false;
+                                    root.canvas-stroke-end(self.mouse-x, self.mouse-y);
+                                }
+                                panning = false;
+                            }
+                        }
+
+                        moved => {
+                            if (drawing) {
+                                root.canvas-stroke-move(self.mouse-x, self.mouse-y, 1.0);
+                            } else if (panning) {
+                                root.canvas-panned(self.mouse-x - last-x, self.mouse-y - last-y);
+                            }
+                            last-x = self.mouse-x;
+                            last-y = self.mouse-y;
+                        }
+
+                        scroll-event(event) => {
+                            root.canvas-zoomed(event.delta-y);
+                            accept
+                        }
+                    }
+                }
+            }
+
             if cell.kind == "content" && cell.view-type == "viewport": FocusScope {
                 width: 100%;
                 height: 100%;
