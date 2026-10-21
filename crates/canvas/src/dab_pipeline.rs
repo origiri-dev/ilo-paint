@@ -104,6 +104,36 @@ impl DabPipeline {
                     shader_location: 4,
                     format: wgpu::VertexFormat::Float32,
                 },
+                // location 5: tip_mode
+                wgpu::VertexAttribute {
+                    offset: 36,
+                    shader_location: 5,
+                    format: wgpu::VertexFormat::Float32,
+                },
+                // location 6: aspect_ratio
+                wgpu::VertexAttribute {
+                    offset: 40,
+                    shader_location: 6,
+                    format: wgpu::VertexFormat::Float32,
+                },
+                // location 7: grain_scale
+                wgpu::VertexAttribute {
+                    offset: 44,
+                    shader_location: 7,
+                    format: wgpu::VertexFormat::Float32,
+                },
+                // location 8: grain_depth
+                wgpu::VertexAttribute {
+                    offset: 48,
+                    shader_location: 8,
+                    format: wgpu::VertexFormat::Float32,
+                },
+                // location 9: wet_edge
+                wgpu::VertexAttribute {
+                    offset: 52,
+                    shader_location: 9,
+                    format: wgpu::VertexFormat::Float32,
+                },
             ],
         };
 

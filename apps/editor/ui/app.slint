@@ -5,6 +5,73 @@ struct OutlinerRow {
     selected: bool,
 }
 
+struct LayerRow {
+    id: int,
+    name: string,
+    visible: bool,
+    opacity: float,
+    blend_mode: string,
+    active: bool,
+}
+
+component SliderBar inherits Rectangle {
+    in-out property <float> value: 0.5;
+    in property <float> min: 0.0;
+    in property <float> max: 1.0;
+    in property <string> label: "";
+    in property <string> suffix: "";
+    callback changed(float);
+
+    height: 28px;
+    background: #181820;
+    border-radius: 4px;
+    border-width: 1px;
+    border-color: #2a2a36;
+
+    track := Rectangle {
+        x: 2px;
+        y: 2px;
+        width: parent.width - 4px;
+        height: parent.height - 4px;
+        clip: true;
+
+        fill := Rectangle {
+            x: 0px;
+            y: 0px;
+            width: (parent.width * ((root.value - root.min) / Math.max(0.001, root.max - root.min))).clamp(0px, parent.width);
+            height: 100%;
+            background: #233b55;
+            border-radius: 2px;
+        }
+
+        Text {
+            x: 8px;
+            text: root.label + ": " + (Math.round(root.value * 100.0) / 100.0) + root.suffix;
+            color: #d0d0e0;
+            font-size: 11px;
+            vertical-alignment: center;
+            height: 100%;
+        }
+
+        TouchArea {
+            width: 100%;
+            height: 100%;
+            moved => {
+                if (self.pressed) {
+                    let ratio = (self.mouse-x / self.width).clamp(0.0, 1.0);
+                    root.value = root.min + ratio * (root.max - root.min);
+                    root.changed(root.value);
+                }
+            }
+            clicked => {
+                let ratio = (self.mouse-x / self.width).clamp(0.0, 1.0);
+                root.value = root.min + ratio * (root.max - root.min);
+                root.changed(root.value);
+            }
+        }
+    }
+}
+
 export component AppWindow inherits Window {
     title: "Laminis";
     preferred-width: 960px;
@@ -15,10 +82,32 @@ export component AppWindow inherits Window {
     in-out property <image> viewport-image;
     in-out property <image> canvas-image;
     in-out property <float> brush-size: 16.0;
+    in-out property <float> brush-hardness: 0.8;
+    in-out property <float> brush-spacing: 0.12;
+    in-out property <float> brush-aspect-ratio: 1.0;
+    in-out property <bool> brush-is-isotropic: true;
+    in-out property <float> brush-smudge-rate: 0.0;
+    in-out property <float> brush-color-rate: 1.0;
+    in-out property <float> brush-wet-edge: 0.0;
+    in-out property <float> brush-grain-depth: 0.5;
+    in-out property <string> brush-curve-preset: "Linear";
+    in-out property <bool> brush-airbrush-enabled: false;
     in-out property <string> brush-smoother-name: "Stabilizer";
     in-out property <string> tablet-info: "Tablet: Ready";
     in-out property <[PaneCell]> pane-cells: [];
     in-out property <[OutlinerRow]> outliner-rows: [];
+
+    in-out property <[LayerRow]> layer-rows: [];
+    in-out property <int> active-layer-index: 0;
+    in-out property <color> current-color: #000000;
+    in-out property <string> brush-preset-name: "Ink Pen";
+    in-out property <bool> live-sync-enabled: true;
+    in-out property <string> sidebar-tab: "layers";
+    property <[color]> palette: [
+        #000000, #333333, #7f7f7f, #ffffff,
+        #e74c3c, #e67e22, #f1c40f, #2ecc71,
+        #1abc9c, #3498db, #9b59b6, #e91e63
+    ];
 
     callback relayout(length, length);
     callback resize-divider-start(int, int);
@@ -33,8 +122,29 @@ export component AppWindow inherits Window {
     callback canvas-zoomed(length);
     callback canvas-undo();
     callback canvas-redo();
+    callback canvas-eyedropper(length, length);
     callback brush-size-changed(float);
+    callback brush-hardness-changed(float);
+    callback brush-spacing-changed(float);
+    callback brush-aspect-ratio-changed(float);
+    callback brush-isotropic-toggled(bool);
+    callback brush-smudge-rate-changed(float);
+    callback brush-color-rate-changed(float);
+    callback brush-wet-edge-changed(float);
+    callback brush-grain-depth-changed(float);
+    callback brush-curve-preset-changed(string);
+    callback brush-airbrush-toggled(bool);
     callback brush-smoother-changed(string);
+    callback preset-selected(string);
+    callback live-sync-toggled(bool);
+    callback color-selected(color);
+
+    callback layer-selected(int);
+    callback layer-add-requested();
+    callback layer-remove-requested(int);
+    callback layer-visibility-toggled(int);
+    callback layer-blend-mode-cycle(int);
+    callback layer-opacity-changed(int, float);
 
     callback viewport-resized(length, length);
     callback viewport-orbited(length, length);
@@ -59,12 +169,6 @@ export component AppWindow inherits Window {
             height: cell.height;
             clip: true;
 
-            // Left-drag orbits, right-drag pans, scroll zooms. Button
-            // scheme and scroll direction are a first guess -- adjust in
-            // Rust (apps/editor/src/main.rs) if they feel backwards.
-            // The FocusScope wraps the whole cell so G/R/S (gizmo mode)
-            // work as soon as the viewport has focus, which it grabs by
-            // default on startup -- no extra click needed first.
             if cell.kind == "content" && cell.view-type == "canvas": FocusScope {
                 width: 100%;
                 height: 100%;
@@ -112,40 +216,120 @@ export component AppWindow inherits Window {
                     Rectangle {
                         x: 12px;
                         y: 12px;
-                        height: 34px;
-                        width: 250px;
-                        background: #1c1c22f0;
-                        border-radius: 6px;
+                        height: 40px;
+                        width: 630px;
+                        background: #1c1c24f2;
+                        border-radius: 8px;
                         border-width: 1px;
-                        border-color: #3e3e4a;
+                        border-color: #383848;
 
                         HorizontalLayout {
-                            padding-left: 12px;
-                            padding-right: 12px;
+                            padding-left: 10px;
+                            padding-right: 10px;
                             spacing: 8px;
                             alignment: center;
 
+                            // Active Color Swatch circle
+                            Rectangle {
+                                width: 24px;
+                                height: 24px;
+                                border-radius: 12px;
+                                background: root.current-color;
+                                border-width: 2px;
+                                border-color: white;
+                                y: 8px;
+                            }
+
+                            // Preset selector badge
+                            Rectangle {
+                                height: 26px;
+                                width: 110px;
+                                background: #282836;
+                                border-radius: 4px;
+                                y: 7px;
+
+                                Text {
+                                    text: root.brush-preset-name;
+                                    color: #ffcc66;
+                                    font-weight: 600;
+                                    vertical-alignment: center;
+                                    horizontal-alignment: center;
+                                    width: 100%;
+                                    height: 100%;
+                                }
+
+                                TouchArea {
+                                    width: 100%;
+                                    height: 100%;
+                                    clicked => {
+                                        if (root.brush-preset-name == "Ink Pen" || root.brush-preset-name == "Hard Round") {
+                                            root.brush-preset-name = "Soft Airbrush";
+                                        } else if (root.brush-preset-name == "Soft Airbrush") {
+                                            root.brush-preset-name = "Chalk / Pencil";
+                                        } else if (root.brush-preset-name == "Chalk / Pencil" || root.brush-preset-name == "Pencil") {
+                                            root.brush-preset-name = "Calligraphy Chisel";
+                                        } else if (root.brush-preset-name == "Calligraphy Chisel" || root.brush-preset-name == "Calligraphy") {
+                                            root.brush-preset-name = "Watercolor Wet";
+                                        } else if (root.brush-preset-name == "Watercolor Wet") {
+                                            root.brush-preset-name = "Oil Paint Smudge";
+                                        } else if (root.brush-preset-name == "Oil Paint Smudge") {
+                                            root.brush-preset-name = "Eraser";
+                                        } else {
+                                            root.brush-preset-name = "Ink Pen";
+                                        }
+                                        root.preset-selected(root.brush-preset-name);
+                                    }
+                                }
+                            }
+
                             Text {
-                                text: "Size: " + Math.round(root.brush-size) + "px";
+                                text: "Size: " + Math.round(root.brush-size);
                                 color: white;
                                 vertical-alignment: center;
                             }
 
                             Text {
                                 text: "|";
-                                color: #606070;
+                                color: #555566;
                                 vertical-alignment: center;
                             }
 
-                            Text {
-                                text: root.brush-smoother-name;
-                                color: #60b0ff;
-                                vertical-alignment: center;
+                            // Smoother badge
+                            Rectangle {
+                                height: 26px;
+                                width: 80px;
+                                background: #282836;
+                                border-radius: 4px;
+                                y: 7px;
+
+                                Text {
+                                    text: root.brush-smoother-name;
+                                    color: #60b0ff;
+                                    vertical-alignment: center;
+                                    horizontal-alignment: center;
+                                    width: 100%;
+                                    height: 100%;
+                                }
+
+                                TouchArea {
+                                    width: 100%;
+                                    height: 100%;
+                                    clicked => {
+                                        if (root.brush-smoother-name == "Stabilizer") {
+                                            root.brush-smoother-name = "Weighted";
+                                        } else if (root.brush-smoother-name == "Weighted") {
+                                            root.brush-smoother-name = "None";
+                                        } else {
+                                            root.brush-smoother-name = "Stabilizer";
+                                        }
+                                        root.brush-smoother-changed(root.brush-smoother-name);
+                                    }
+                                }
                             }
 
                             Text {
                                 text: "|";
-                                color: #606070;
+                                color: #555566;
                                 vertical-alignment: center;
                             }
 
@@ -155,17 +339,77 @@ export component AppWindow inherits Window {
                                 vertical-alignment: center;
                             }
 
-                            TouchArea {
-                                width: 70px;
-                                clicked => {
-                                    if (root.brush-smoother-name == "Stabilizer") {
-                                        root.brush-smoother-name = "Weighted";
-                                    } else if (root.brush-smoother-name == "Weighted") {
-                                        root.brush-smoother-name = "None";
-                                    } else {
-                                        root.brush-smoother-name = "Stabilizer";
+                            Text {
+                                text: "|";
+                                color: #555566;
+                                vertical-alignment: center;
+                            }
+
+                            // 3D Live Sync toggle button
+                            Rectangle {
+                                height: 26px;
+                                width: 100px;
+                                background: root.live-sync-enabled ? #1a442a : #382424;
+                                border-radius: 4px;
+                                border-width: 1px;
+                                border-color: root.live-sync-enabled ? #38aa58 : #883a3a;
+                                y: 7px;
+
+                                Text {
+                                    text: root.live-sync-enabled ? "3D Sync: ON" : "3D Sync: OFF";
+                                    color: root.live-sync-enabled ? #50f080 : #f07070;
+                                    font-weight: 600;
+                                    vertical-alignment: center;
+                                    horizontal-alignment: center;
+                                    width: 100%;
+                                    height: 100%;
+                                }
+
+                                TouchArea {
+                                    width: 100%;
+                                    height: 100%;
+                                    clicked => {
+                                        root.live-sync-enabled = !root.live-sync-enabled;
+                                        root.live-sync-toggled(root.live-sync-enabled);
                                     }
-                                    root.brush-smoother-changed(root.brush-smoother-name);
+                                }
+                            }
+                        }
+                    }
+
+                    // Swatches bar (directly underneath HUD)
+                    Rectangle {
+                        x: 12px;
+                        y: 58px;
+                        height: 30px;
+                        width: 290px;
+                        background: #1c1c24e6;
+                        border-radius: 6px;
+                        border-width: 1px;
+                        border-color: #383848;
+
+                        HorizontalLayout {
+                            padding-left: 6px;
+                            padding-right: 6px;
+                            spacing: 4px;
+                            alignment: center;
+
+                            for sw in root.palette: Rectangle {
+                                width: 18px;
+                                height: 18px;
+                                border-radius: 3px;
+                                background: sw;
+                                border-width: 1px;
+                                border-color: #555566;
+                                y: 6px;
+
+                                TouchArea {
+                                    width: 100%;
+                                    height: 100%;
+                                    clicked => {
+                                        root.current-color = sw;
+                                        root.color-selected(sw);
+                                    }
                                 }
                             }
                         }
@@ -184,7 +428,9 @@ export component AppWindow inherits Window {
                             if (event.kind == PointerEventKind.down) {
                                 last-x = self.mouse-x;
                                 last-y = self.mouse-y;
-                                if (event.button == PointerEventButton.left) {
+                                if (event.modifiers.alt && event.button == PointerEventButton.left) {
+                                    root.canvas-eyedropper(self.mouse-x, self.mouse-y);
+                                } else if (event.button == PointerEventButton.left) {
                                     drawing = true;
                                     root.canvas-stroke-start(self.mouse-x, self.mouse-y, 1.0);
                                 } else if (event.button == PointerEventButton.middle || event.button == PointerEventButton.right) {
@@ -241,20 +487,16 @@ export component AppWindow inherits Window {
                     changed width => { root.viewport-resized(self.width, self.height); }
                     changed height => { root.viewport-resized(self.width, self.height); }
 
-                    // A quick ring at the click point -- purely cosmetic
-                    // feedback that a click registered (and where), driven by
-                    // a Timer rather than Slint's `animate` transitions so it
-                    // reliably restarts on every click, even rapid ones.
                     property <bool> ripple-active: false;
                     property <length> ripple-x: 0px;
                     property <length> ripple-y: 0px;
-                    property <float> ripple-progress: 0;
+                    property <float> ripple-progress: 0.0;
 
-                    Timer {
+                    ripple-timer := Timer {
                         interval: 16ms;
                         running: viewport-cell.ripple-active;
                         triggered => {
-                            viewport-cell.ripple-progress += 0.035;
+                            viewport-cell.ripple-progress += 0.08;
                             if (viewport-cell.ripple-progress >= 1.0) {
                                 viewport-cell.ripple-active = false;
                             }
@@ -268,15 +510,15 @@ export component AppWindow inherits Window {
                     }
 
                     if viewport-cell.ripple-active: Rectangle {
-                        width: 6px + 44px * viewport-cell.ripple-progress;
-                        height: self.width;
                         x: viewport-cell.ripple-x - self.width / 2;
                         y: viewport-cell.ripple-y - self.height / 2;
+                        width: 16px + 48px * viewport-cell.ripple-progress;
+                        height: self.width;
                         border-radius: self.width / 2;
                         border-width: 2px;
-                        border-color: white;
-                        background: transparent;
+                        border-color: #60b0ff;
                         opacity: 1.0 - viewport-cell.ripple-progress;
+                        background: transparent;
                     }
 
                     TouchArea {
@@ -290,20 +532,10 @@ export component AppWindow inherits Window {
                         property <length> last-y;
 
                         pointer-event(event) => {
-                            // Only touch last-x/last-y on press -- `moved` is
-                            // the sole updater during a drag. `pointer-event`
-                            // also fires with kind `move` on every mouse
-                            // motion (not just press/release), so resetting
-                            // last-x/last-y here unconditionally would make
-                            // every `moved` delta computed against a value
-                            // already equal to the current position.
                             if (event.kind == PointerEventKind.down) {
                                 last-x = self.mouse-x;
                                 last-y = self.mouse-y;
                                 if (event.button == PointerEventButton.left) {
-                                    // A gizmo handle under the press point
-                                    // claims the drag -- otherwise fall back
-                                    // to the usual orbit.
                                     if (root.viewport-pressed(self.mouse-x, self.mouse-y)) {
                                         gizmo-dragging = true;
                                     } else {
@@ -316,8 +548,6 @@ export component AppWindow inherits Window {
                                 if (gizmo-dragging) {
                                     root.viewport-released();
                                 } else if (event.kind == PointerEventKind.up && orbiting
-                                    // A short click (press+release within
-                                    // ~4px) selects; a real drag doesn't.
                                     && self.mouse-x - self.pressed-x > -4px && self.mouse-x - self.pressed-x < 4px
                                     && self.mouse-y - self.pressed-y > -4px && self.mouse-y - self.pressed-y < 4px) {
                                     viewport-cell.ripple-x = self.mouse-x;
@@ -355,26 +585,546 @@ export component AppWindow inherits Window {
             if cell.kind == "content" && cell.view-type == "sidebar": Rectangle {
                 width: 100%;
                 height: 100%;
-                background: #1a1a1f;
+                background: #18181e;
 
                 VerticalLayout {
-                    alignment: start;
+                    alignment: stretch;
+                    spacing: 0px;
 
-                    for row[i] in root.outliner-rows: Rectangle {
-                        height: 28px;
-                        background: row.selected ? #3a5a7a : transparent;
+                    // Tabs Header: [Layers] [3D Outliner]
+                    Rectangle {
+                        height: 36px;
+                        background: #131317;
 
-                        Text {
-                            text: row.name;
-                            color: white;
-                            vertical-alignment: center;
-                            x: 8px;
+                        HorizontalLayout {
+                            padding-left: 4px;
+                            padding-right: 4px;
+                            spacing: 4px;
+
+                            Rectangle {
+                                background: root.sidebar-tab == "layers" ? #23232c : transparent;
+                                border-radius: 4px;
+                                height: 28px;
+                                y: 4px;
+
+                                Text {
+                                    text: "Layers";
+                                    color: root.sidebar-tab == "layers" ? white : #888898;
+                                    font-weight: root.sidebar-tab == "layers" ? 600 : 400;
+                                    horizontal-alignment: center;
+                                    vertical-alignment: center;
+                                    width: 100%;
+                                    height: 100%;
+                                }
+
+                                TouchArea {
+                                    width: 100%;
+                                    height: 100%;
+                                    clicked => { root.sidebar-tab = "layers"; }
+                                }
+                            }
+
+                            Rectangle {
+                                background: root.sidebar-tab == "outliner" ? #23232c : transparent;
+                                border-radius: 4px;
+                                height: 28px;
+                                y: 4px;
+
+                                Text {
+                                    text: "3D Outliner";
+                                    color: root.sidebar-tab == "outliner" ? white : #888898;
+                                    font-weight: root.sidebar-tab == "outliner" ? 600 : 400;
+                                    horizontal-alignment: center;
+                                    vertical-alignment: center;
+                                    width: 100%;
+                                    height: 100%;
+                                }
+
+                                TouchArea {
+                                    width: 100%;
+                                    height: 100%;
+                                    clicked => { root.sidebar-tab = "outliner"; }
+                                }
+                            }
+
+                            Rectangle {
+                                background: root.sidebar-tab == "brush" ? #23232c : transparent;
+                                border-radius: 4px;
+                                height: 28px;
+                                y: 4px;
+
+                                Text {
+                                    text: "Brush Studio";
+                                    color: root.sidebar-tab == "brush" ? white : #888898;
+                                    font-weight: root.sidebar-tab == "brush" ? 600 : 400;
+                                    horizontal-alignment: center;
+                                    vertical-alignment: center;
+                                    width: 100%;
+                                    height: 100%;
+                                }
+
+                                TouchArea {
+                                    width: 100%;
+                                    height: 100%;
+                                    clicked => { root.sidebar-tab = "brush"; }
+                                }
+                            }
+                        }
+                    }
+
+                    // Content based on tab
+                    if root.sidebar-tab == "layers": VerticalLayout {
+                        alignment: stretch;
+
+                        // Layer Actions Bar (+ Add, - Remove)
+                        Rectangle {
+                            height: 32px;
+                            background: #1c1c24;
+
+                            HorizontalLayout {
+                                padding-left: 8px;
+                                padding-right: 8px;
+                                spacing: 8px;
+                                alignment: start;
+
+                                Rectangle {
+                                    width: 60px;
+                                    height: 24px;
+                                    background: #2a2a38;
+                                    border-radius: 4px;
+                                    y: 4px;
+
+                                    Text {
+                                        text: "+ Layer";
+                                        color: white;
+                                        horizontal-alignment: center;
+                                        vertical-alignment: center;
+                                        width: 100%;
+                                        height: 100%;
+                                        font-size: 11px;
+                                    }
+
+                                    TouchArea {
+                                        width: 100%;
+                                        height: 100%;
+                                        clicked => { root.layer-add-requested(); }
+                                    }
+                                }
+
+                                Rectangle {
+                                    width: 60px;
+                                    height: 24px;
+                                    background: #2a2a38;
+                                    border-radius: 4px;
+                                    y: 4px;
+
+                                    Text {
+                                        text: "- Delete";
+                                        color: #ff8888;
+                                        horizontal-alignment: center;
+                                        vertical-alignment: center;
+                                        width: 100%;
+                                        height: 100%;
+                                        font-size: 11px;
+                                    }
+
+                                    TouchArea {
+                                        width: 100%;
+                                        height: 100%;
+                                        clicked => { root.layer-remove-requested(root.active-layer-index); }
+                                    }
+                                }
+                            }
                         }
 
-                        TouchArea {
-                            width: 100%;
-                            height: 100%;
-                            clicked => { root.outliner-row-clicked(i); }
+                        // Layer Rows
+                        VerticalLayout {
+                            alignment: start;
+                            spacing: 2px;
+                            padding-top: 4px;
+
+                            for row[i] in root.layer-rows: Rectangle {
+                                height: 34px;
+                                background: row.active ? #2a3a54 : #202028;
+                                border-radius: 4px;
+
+                                HorizontalLayout {
+                                    padding-left: 8px;
+                                    padding-right: 8px;
+                                    spacing: 8px;
+                                    alignment: center;
+
+                                    // Eye visibility toggle
+                                    Rectangle {
+                                        width: 22px;
+                                        height: 22px;
+                                        background: row.visible ? #344860 : #1a1a20;
+                                        border-radius: 3px;
+
+                                        Text {
+                                            text: row.visible ? "👁" : "─";
+                                            color: row.visible ? white : #666677;
+                                            horizontal-alignment: center;
+                                            vertical-alignment: center;
+                                            width: 100%;
+                                            height: 100%;
+                                            font-size: 11px;
+                                        }
+
+                                        TouchArea {
+                                            width: 100%;
+                                            height: 100%;
+                                            clicked => { root.layer-visibility-toggled(i); }
+                                        }
+                                    }
+
+                                    Text {
+                                        text: row.name;
+                                        color: white;
+                                        font-weight: row.active ? 600 : 400;
+                                        vertical-alignment: center;
+                                        horizontal-alignment: start;
+                                        width: 80px;
+                                    }
+
+                                    // Blend Mode Badge (clickable cycle)
+                                    Rectangle {
+                                        width: 70px;
+                                        height: 20px;
+                                        background: #181820;
+                                        border-radius: 3px;
+
+                                        Text {
+                                            text: row.blend_mode;
+                                            color: #90c8ff;
+                                            font-size: 10px;
+                                            horizontal-alignment: center;
+                                            vertical-alignment: center;
+                                            width: 100%;
+                                            height: 100%;
+                                        }
+
+                                        TouchArea {
+                                            width: 100%;
+                                            height: 100%;
+                                            clicked => { root.layer-blend-mode-cycle(i); }
+                                        }
+                                    }
+
+                                    // Opacity Badge
+                                    Rectangle {
+                                        width: 44px;
+                                        height: 20px;
+                                        background: #181820;
+                                        border-radius: 3px;
+
+                                        Text {
+                                            text: Math.round(row.opacity * 100) + "%";
+                                            color: #c0c0d0;
+                                            font-size: 10px;
+                                            horizontal-alignment: center;
+                                            vertical-alignment: center;
+                                            width: 100%;
+                                            height: 100%;
+                                        }
+
+                                        TouchArea {
+                                            width: 100%;
+                                            height: 100%;
+                                            clicked => {
+                                                if (row.opacity > 0.8) {
+                                                    root.layer-opacity-changed(i, 0.75);
+                                                } else if (row.opacity > 0.6) {
+                                                    root.layer-opacity-changed(i, 0.50);
+                                                } else if (row.opacity > 0.3) {
+                                                    root.layer-opacity-changed(i, 0.25);
+                                                } else {
+                                                    root.layer-opacity-changed(i, 1.0);
+                                                }
+                                            }
+                                        }
+                                    }
+                                }
+
+                                TouchArea {
+                                    width: 100%;
+                                    height: 100%;
+                                    clicked => { root.layer-selected(i); }
+                                }
+                            }
+                        }
+                    }
+
+                    if root.sidebar-tab == "outliner": VerticalLayout {
+                        alignment: start;
+                        padding-top: 4px;
+
+                        for row[i] in root.outliner-rows: Rectangle {
+                            height: 28px;
+                            background: row.selected ? #3a5a7a : transparent;
+
+                            Text {
+                                text: row.name;
+                                color: white;
+                                vertical-alignment: center;
+                                x: 8px;
+                            }
+
+                            TouchArea {
+                                width: 100%;
+                                height: 100%;
+                                clicked => { root.outliner-row-clicked(i); }
+                            }
+                        }
+                    }
+
+                    if root.sidebar-tab == "brush": Flickable {
+                        content-height: 820px;
+
+                        VerticalLayout {
+                            padding: 8px;
+                            spacing: 8px;
+                            alignment: start;
+
+                            // SECTION 1: PRESETS
+                            Text {
+                                text: "BRUSH PRESETS";
+                                color: #88889a;
+                                font-size: 11px;
+                                font-weight: 700;
+                            }
+
+                            VerticalLayout {
+                                spacing: 3px;
+
+                                Rectangle {
+                                    height: 26px;
+                                    background: (root.brush-preset-name == "Ink Pen" || root.brush-preset-name == "Hard Round") ? #284464 : #1c1c24;
+                                    border-radius: 4px;
+                                    Text { x: 8px; text: "🖋️  Ink Pen (Inking & Lineart)"; color: white; vertical-alignment: center; font-size: 11px; }
+                                    TouchArea { clicked => { root.preset-selected("Ink Pen"); } }
+                                }
+                                Rectangle {
+                                    height: 26px;
+                                    background: root.brush-preset-name == "Soft Airbrush" ? #284464 : #1c1c24;
+                                    border-radius: 4px;
+                                    Text { x: 8px; text: "💨  Soft Airbrush (Continuous Spray)"; color: white; vertical-alignment: center; font-size: 11px; }
+                                    TouchArea { clicked => { root.preset-selected("Soft Airbrush"); } }
+                                }
+                                Rectangle {
+                                    height: 26px;
+                                    background: (root.brush-preset-name == "Chalk / Pencil" || root.brush-preset-name == "Pencil") ? #284464 : #1c1c24;
+                                    border-radius: 4px;
+                                    Text { x: 8px; text: "✏️  Chalk / Pencil (Paper Tooth)"; color: white; vertical-alignment: center; font-size: 11px; }
+                                    TouchArea { clicked => { root.preset-selected("Chalk / Pencil"); } }
+                                }
+                                Rectangle {
+                                    height: 26px;
+                                    background: (root.brush-preset-name == "Calligraphy Chisel" || root.brush-preset-name == "Calligraphy") ? #284464 : #1c1c24;
+                                    border-radius: 4px;
+                                    Text { x: 8px; text: "✒️  Calligraphy Chisel (Elliptic)"; color: white; vertical-alignment: center; font-size: 11px; }
+                                    TouchArea { clicked => { root.preset-selected("Calligraphy Chisel"); } }
+                                }
+                                Rectangle {
+                                    height: 26px;
+                                    background: root.brush-preset-name == "Watercolor Wet" ? #284464 : #1c1c24;
+                                    border-radius: 4px;
+                                    Text { x: 8px; text: "💧  Watercolor Wet (Wet Edge Fringing)"; color: white; vertical-alignment: center; font-size: 11px; }
+                                    TouchArea { clicked => { root.preset-selected("Watercolor Wet"); } }
+                                }
+                                Rectangle {
+                                    height: 26px;
+                                    background: root.brush-preset-name == "Oil Paint Smudge" ? #284464 : #1c1c24;
+                                    border-radius: 4px;
+                                    Text { x: 8px; text: "🎨  Oil Paint Smudge (Color Pickup)"; color: white; vertical-alignment: center; font-size: 11px; }
+                                    TouchArea { clicked => { root.preset-selected("Oil Paint Smudge"); } }
+                                }
+                                Rectangle {
+                                    height: 26px;
+                                    background: root.brush-preset-name == "Eraser" ? #284464 : #1c1c24;
+                                    border-radius: 4px;
+                                    Text { x: 8px; text: "🧹  Eraser"; color: white; vertical-alignment: center; font-size: 11px; }
+                                    TouchArea { clicked => { root.preset-selected("Eraser"); } }
+                                }
+                            }
+
+                            // SECTION 2: TIP GEOMETRY
+                            Text {
+                                text: "TIP GEOMETRY";
+                                color: #88889a;
+                                font-size: 11px;
+                                font-weight: 700;
+                            }
+
+                            SliderBar {
+                                label: "Radius";
+                                value: root.brush-size;
+                                min: 2.0;
+                                max: 120.0;
+                                suffix: " px";
+                                changed(v) => { root.brush-size = v; root.brush-size-changed(v); }
+                            }
+
+                            SliderBar {
+                                label: "Hardness";
+                                value: root.brush-hardness;
+                                min: 0.0;
+                                max: 1.0;
+                                suffix: "";
+                                changed(v) => { root.brush-hardness = v; root.brush-hardness-changed(v); }
+                            }
+
+                            SliderBar {
+                                label: "Spacing";
+                                value: root.brush-spacing;
+                                min: 0.02;
+                                max: 0.40;
+                                suffix: "";
+                                changed(v) => { root.brush-spacing = v; root.brush-spacing-changed(v); }
+                            }
+
+                            SliderBar {
+                                label: "Aspect Ratio";
+                                value: root.brush-aspect-ratio;
+                                min: 1.0;
+                                max: 4.0;
+                                suffix: "x";
+                                changed(v) => { root.brush-aspect-ratio = v; root.brush-aspect-ratio-changed(v); }
+                            }
+
+                            Rectangle {
+                                height: 26px;
+                                background: root.brush-is-isotropic ? #223348 : #382c40;
+                                border-radius: 4px;
+                                Text {
+                                    x: 8px;
+                                    text: root.brush-is-isotropic ? "Spacing: Circular (Isotropic)" : "Spacing: Elliptic (Anisotropic)";
+                                    color: white;
+                                    font-size: 11px;
+                                    vertical-alignment: center;
+                                }
+                                TouchArea {
+                                    clicked => {
+                                        root.brush-is-isotropic = !root.brush-is-isotropic;
+                                        root.brush-isotropic-toggled(root.brush-is-isotropic);
+                                    }
+                                }
+                            }
+
+                            // SECTION 3: WET PAINT & COLOR SMUDGE
+                            Text {
+                                text: "WET PAINT & COLOR PICKUP";
+                                color: #88889a;
+                                font-size: 11px;
+                                font-weight: 700;
+                            }
+
+                            SliderBar {
+                                label: "Smudge Rate";
+                                value: root.brush-smudge-rate;
+                                min: 0.0;
+                                max: 1.0;
+                                suffix: "";
+                                changed(v) => { root.brush-smudge-rate = v; root.brush-smudge-rate-changed(v); }
+                            }
+
+                            SliderBar {
+                                label: "Color Rate";
+                                value: root.brush-color-rate;
+                                min: 0.0;
+                                max: 1.0;
+                                suffix: "";
+                                changed(v) => { root.brush-color-rate = v; root.brush-color-rate-changed(v); }
+                            }
+
+                            SliderBar {
+                                label: "Wet Edge Fringing";
+                                value: root.brush-wet-edge;
+                                min: 0.0;
+                                max: 1.0;
+                                suffix: "";
+                                changed(v) => { root.brush-wet-edge = v; root.brush-wet-edge-changed(v); }
+                            }
+
+                            SliderBar {
+                                label: "Paper Tooth Grain";
+                                value: root.brush-grain-depth;
+                                min: 0.0;
+                                max: 1.0;
+                                suffix: "";
+                                changed(v) => { root.brush-grain-depth = v; root.brush-grain-depth-changed(v); }
+                            }
+
+                            // SECTION 4: DYNAMICS & SENSOR RESPONSE CURVES
+                            Text {
+                                text: "DYNAMICS & BÉZIER RESPONSE";
+                                color: #88889a;
+                                font-size: 11px;
+                                font-weight: 700;
+                            }
+
+                            HorizontalLayout {
+                                spacing: 4px;
+                                height: 26px;
+
+                                Rectangle {
+                                    background: root.brush-curve-preset == "Linear" ? #284464 : #1c1c24;
+                                    border-radius: 4px;
+                                    Text { text: "Linear"; color: white; font-size: 10px; horizontal-alignment: center; vertical-alignment: center; }
+                                    TouchArea { clicked => { root.brush-curve-preset = "Linear"; root.brush-curve-preset-changed("Linear"); } }
+                                }
+                                Rectangle {
+                                    background: root.brush-curve-preset == "Ease In" ? #284464 : #1c1c24;
+                                    border-radius: 4px;
+                                    Text { text: "Ease In"; color: white; font-size: 10px; horizontal-alignment: center; vertical-alignment: center; }
+                                    TouchArea { clicked => { root.brush-curve-preset = "Ease In"; root.brush-curve-preset-changed("Ease In"); } }
+                                }
+                                Rectangle {
+                                    background: root.brush-curve-preset == "Ease Out" ? #284464 : #1c1c24;
+                                    border-radius: 4px;
+                                    Text { text: "Ease Out"; color: white; font-size: 10px; horizontal-alignment: center; vertical-alignment: center; }
+                                    TouchArea { clicked => { root.brush-curve-preset = "Ease Out"; root.brush-curve-preset-changed("Ease Out"); } }
+                                }
+                                Rectangle {
+                                    background: root.brush-curve-preset == "S-Curve" ? #284464 : #1c1c24;
+                                    border-radius: 4px;
+                                    Text { text: "S-Curve"; color: white; font-size: 10px; horizontal-alignment: center; vertical-alignment: center; }
+                                    TouchArea { clicked => { root.brush-curve-preset = "S-Curve"; root.brush-curve-preset-changed("S-Curve"); } }
+                                }
+                                Rectangle {
+                                    background: root.brush-curve-preset == "Inverted" ? #284464 : #1c1c24;
+                                    border-radius: 4px;
+                                    Text { text: "Invert"; color: white; font-size: 10px; horizontal-alignment: center; vertical-alignment: center; }
+                                    TouchArea { clicked => { root.brush-curve-preset = "Inverted"; root.brush-curve-preset-changed("Inverted"); } }
+                                }
+                            }
+
+                            // SECTION 5: AIRBRUSH & TIMING
+                            Text {
+                                text: "AIRBRUSH TIMING";
+                                color: #88889a;
+                                font-size: 11px;
+                                font-weight: 700;
+                            }
+
+                            Rectangle {
+                                height: 26px;
+                                background: root.brush-airbrush-enabled ? #1e4030 : #242430;
+                                border-radius: 4px;
+                                Text {
+                                    x: 8px;
+                                    text: root.brush-airbrush-enabled ? "Continuous Airbrush Spray: ACTIVE (50 dabs/s)" : "Airbrush Spray: INACTIVE (Distance Only)";
+                                    color: root.brush-airbrush-enabled ? #4ade80 : #9090a0;
+                                    font-size: 11px;
+                                    vertical-alignment: center;
+                                }
+                                TouchArea {
+                                    clicked => {
+                                        root.brush-airbrush-enabled = !root.brush-airbrush-enabled;
+                                        root.brush-airbrush-toggled(root.brush-airbrush-enabled);
+                                    }
+                                }
+                            }
                         }
                     }
                 }

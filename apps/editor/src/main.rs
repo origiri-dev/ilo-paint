@@ -12,11 +12,13 @@ use origiri_panes::edit::DividerDragBaseline;
 use origiri_panes::layout::{CellKind, LayoutMetrics, PaneRect, Rect, layout_tree};
 use origiri_panes::pane_tree::{PaneNode, PaneTree, SplitChild};
 use origiri_viewport::{ViewportBridge, VulkanContext};
-use laminis_brush::{BrushSettings, SmoothingMode, StrokeInput, StrokePipeline};
+use laminis_brush::presets::BrushPreset;
+use laminis_brush::{BezierCurve, DynamicSetting, SensorKind, SmoothingMode, StrokeInput, StrokePipeline};
 use laminis_canvas::Canvas;
+use laminis_canvas::layer::BlendMode;
 use laminis_core::{Material, Mesh, Texture, Transform};
 use laminis_scene::{Camera, Entity, GizmoMode, Scene};
-use laminis_tablet::{TabletEvent, TabletManager};
+use laminis_tablet::{StylusButton, TabletEvent, TabletManager};
 use laminis_viewport::Viewport;
 use slint::{ComponentHandle, ModelRc, VecModel};
 
@@ -32,13 +34,36 @@ enum CanvasEvent {
     Undo,
     Redo,
     ChangeSize { radius: f32 },
+    ChangeHardness { hardness: f32 },
+    ChangeSpacing { spacing: f32 },
+    ChangeAspectRatio { aspect_ratio: f32 },
+    ToggleIsotropic { is_isotropic: bool },
+    ChangeSmudgeRate { smudge_rate: f32 },
+    ChangeColorRate { color_rate: f32 },
+    ChangeWetEdge { wet_edge: f32 },
+    ChangeGrainDepth { grain_depth: f32 },
+    ChangeCurvePreset { preset_name: String },
+    ToggleAirbrush { enabled: bool },
     ChangeSmoother { mode: SmoothingMode },
+    ChangePreset { preset: BrushPreset },
+    ChangeColor { color: [f32; 4] },
+    Eyedropper { pos: Vec2 },
+    AddLayer,
+    RemoveLayer { index: usize },
+    SelectLayer { index: usize },
+    ToggleLayerVisibility { index: usize },
+    CycleLayerBlendMode { index: usize },
+    ChangeLayerOpacity { index: usize, opacity: f32 },
+    ToggleLiveSync { enabled: bool },
 }
 
 struct CanvasGpu {
     canvas: Canvas,
     bridge: ViewportBridge,
     pipeline: StrokePipeline,
+    current_color: [f32; 4],
+    current_preset: BrushPreset,
+    live_sync_enabled: bool,
     start_time: Instant,
     needs_redraw: bool,
     initialized: bool,
@@ -58,21 +83,12 @@ struct ViewportGpu {
     scene: Scene,
     camera: Camera,
     nodes: DemoNodes,
+    spin_cube_texture: Arc<Texture>,
     start: Instant,
-    /// Parallel to `outliner_model`'s rows -- row `i`'s entity, so a click
-    /// on row `i` in the Slint list can look up what to select.
     outliner_entities: Vec<Entity>,
     outliner_model: Rc<VecModel<OutlinerRow>>,
 }
 
-/// Rebuilds the outliner's rows (and the `outliner_entities` lookup beside
-/// them) from the scene's current state. Called right after whatever
-/// changed the selection (a viewport pick, an outliner click) -- *not*
-/// from inside `set_rendering_notifier`'s `BeforeRendering` callback, even
-/// though that would be simpler: mutating a Slint model from inside the
-/// renderer's own per-frame callback re-enters Skia's internals and
-/// panics ("RefCell already mutably borrowed"), confirmed by hitting that
-/// panic when this was first wired in there.
 fn sync_outliner(scene: &mut Scene, entities: &mut Vec<Entity>, model: &Rc<VecModel<OutlinerRow>>) {
     let rows = scene.outliner_rows();
     entities.clear();
@@ -86,9 +102,6 @@ fn sync_outliner(scene: &mut Scene, entities: &mut Vec<Entity>, model: &Rc<VecMo
     model.set_vec(display_rows);
 }
 
-/// Docking-pane layout state (`origiri-panes`), independent of the 3D/GPU
-/// state above -- panes don't need device access, just the window size and
-/// divider-drag input.
 struct PaneState {
     tree: PaneTree,
     viewport: Rect,
@@ -98,7 +111,6 @@ struct PaneState {
     divider_drag: Option<DividerDragBaseline>,
 }
 
-/// A split layout: 2D Canvas (60%) on the left, 3D Viewport and Outliner on the right.
 fn build_pane_tree() -> PaneNode {
     PaneNode::Split {
         id: Some(1),
@@ -132,7 +144,7 @@ fn build_pane_tree() -> PaneNode {
                             size: 0.40,
                             node: PaneNode::Pane {
                                 id: 5,
-                                title: "Outliner".into(),
+                                title: "Sidebar".into(),
                                 view_type: "sidebar".into(),
                                 props: serde_json::json!({}),
                             },
@@ -152,7 +164,7 @@ fn kind_str(kind: CellKind) -> &'static str {
         CellKind::DrawerRail => "drawer-rail",
         CellKind::Divider => "divider",
         CellKind::GroupFrame => "group-frame",
-        CellKind::Leaf => "leaf", // filtered out in relayout_panes -- never rendered
+        CellKind::Leaf => "leaf",
         CellKind::Header => "header",
     }
 }
@@ -176,11 +188,6 @@ fn to_cell(r: &PaneRect) -> PaneCell {
     }
 }
 
-/// Recomputes pane rects from the current tree/viewport size and pushes
-/// them into `cells_model` -- wholesale repopulation, not a diff (`orie`
-/// diffs to avoid flicker; dragging a divider is rare next to the
-/// continuous 3D animation loop already running, so this is simpler and
-/// the flicker cost is likely not even visible. Revisit if it is.)
 fn relayout_panes(state: &Rc<RefCell<PaneState>>, canvas_rect: &Rc<RefCell<Rect>>) {
     let st = state.borrow();
     let Some(root) = st.tree.root.as_ref() else { return };
@@ -198,27 +205,26 @@ fn relayout_panes(state: &Rc<RefCell<PaneState>>, canvas_rect: &Rc<RefCell<Rect>
     st.cells_model.set_vec(cells);
 }
 
-/// One independent spinning cube (a root with no parent) plus an empty
-/// "rig" root that itself spins, carrying two smaller cube children along
-/// with it -- demonstrating both multiple independent objects and real
-/// parent/child world-matrix propagation (the children visibly orbit the
-/// rig as it rotates, not just spin in place) -- plus one static node
-/// loaded from a glTF file, proving mesh file loading works.
-fn build_demo_scene() -> Result<(Scene, DemoNodes)> {
+fn build_demo_scene() -> Result<(Scene, DemoNodes, Arc<Texture>)> {
     let mut scene = Scene::new();
     let cube_mesh = Arc::new(Mesh::cube());
 
     let spin_cube = scene.spawn("spin-cube");
     scene.set_mesh(spin_cube, cube_mesh.clone());
     scene.set_transform(spin_cube, Transform::from_translation(Vec3::new(-2.5, 0.0, 0.0)));
-    // Overwrites the default Material `set_mesh` just inserted -- must
-    // come after it. Loaded from an actual image file (not a procedural
-    // pattern) as proof Texture::from_file works end-to-end.
-    let spin_cube_texture =
-        Texture::from_file(concat!(env!("CARGO_MANIFEST_DIR"), "/assets/texture.png"))?;
+
+    let mut initial_pixels = vec![240u8; 2048 * 2048 * 4];
+    for chunk in initial_pixels.chunks_exact_mut(4) {
+        chunk[3] = 255;
+    }
+    let spin_cube_texture = Arc::new(Texture {
+        width: 2048,
+        height: 2048,
+        pixels: initial_pixels,
+    });
     scene.set_material(
         spin_cube,
-        Material { texture: Some(Arc::new(spin_cube_texture)), ..Default::default() },
+        Material { texture: Some(spin_cube_texture.clone()), ..Default::default() },
     );
 
     let rig = scene.spawn("orbit-rig");
@@ -245,25 +251,18 @@ fn build_demo_scene() -> Result<(Scene, DemoNodes)> {
         },
     );
 
-    // Deliberately overlaps spin_cube's volume (same X, overlapping Y/Z) so
-    // correct near/far occlusion between the two is something to actually
-    // see, not just trust -- see the depth-buffer task's plan notes.
     let pyramid_mesh = Mesh::load_gltf(concat!(env!("CARGO_MANIFEST_DIR"), "/assets/pyramid.gltf"))?;
     let pyramid = scene.spawn("pyramid");
     scene.set_mesh(pyramid, Arc::new(pyramid_mesh));
     scene.set_transform(pyramid, Transform::from_translation(Vec3::new(-2.5, -0.5, 0.5)));
 
-    // orbiter_a/orbiter_b/pyramid don't need to be addressed by name again
-    // after this -- they're reachable through the scene itself (outliner,
-    // picking) now, not a fixed list `main.rs` has to keep in sync.
     let nodes = DemoNodes { spin_cube, rig };
-    Ok((scene, nodes))
+    Ok((scene, nodes, spin_cube_texture))
 }
 
-// Mouse-pixel-to-world sensitivity -- app-layer policy, not rafgra-core's concern.
-const ORBIT_SENSITIVITY: f32 = 0.01; // radians per pixel
-const PAN_SENSITIVITY: f32 = 0.002; // world units per pixel per unit of camera distance
-const ZOOM_SENSITIVITY: f32 = 0.01; // world units per scroll unit
+const ORBIT_SENSITIVITY: f32 = 0.01;
+const PAN_SENSITIVITY: f32 = 0.002;
+const ZOOM_SENSITIVITY: f32 = 0.01;
 
 fn main() -> Result<()> {
     slint::BackendSelector::new()
@@ -324,15 +323,20 @@ fn main() -> Result<()> {
                         let wx = pose.position.x;
                         let wy = pose.position.y;
                         if wx >= rect.x && wx <= rect.x + rect.w && wy >= rect.y && wy <= rect.y + rect.h {
-                            tablet_drawing = true;
                             let local_pos = Vec2::new(wx - rect.x, wy - rect.y);
-                            ev_guard.push(CanvasEvent::StrokeStart {
-                                pos: local_pos,
-                                pressure: pose.pressure,
-                                tilt: pose.tilt.unwrap_or(Vec2::ZERO),
-                                is_eraser: kind.is_eraser(),
-                            });
-                            needs_redraw = true;
+                            if mgr.active_tool().map_or(false, |t| t.barrel1_pressed) {
+                                ev_guard.push(CanvasEvent::Eyedropper { pos: local_pos });
+                                needs_redraw = true;
+                            } else {
+                                tablet_drawing = true;
+                                ev_guard.push(CanvasEvent::StrokeStart {
+                                    pos: local_pos,
+                                    pressure: pose.pressure,
+                                    tilt: pose.tilt.unwrap_or(Vec2::ZERO),
+                                    is_eraser: kind.is_eraser(),
+                                });
+                                needs_redraw = true;
+                            }
                         }
                     }
                     TabletEvent::Motion { pose, is_down, .. } => {
@@ -352,6 +356,17 @@ fn main() -> Result<()> {
                             let local_pos = Vec2::new(pose.position.x - rect.x, pose.position.y - rect.y);
                             ev_guard.push(CanvasEvent::StrokeEnd { pos: local_pos });
                             needs_redraw = true;
+                        }
+                    }
+                    TabletEvent::Button { button: StylusButton::Barrel1, pressed: true, .. } => {
+                        if let Some(pose) = mgr.last_pose() {
+                            let wx = pose.position.x;
+                            let wy = pose.position.y;
+                            if wx >= rect.x && wx <= rect.x + rect.w && wy >= rect.y && wy <= rect.y + rect.h {
+                                let local_pos = Vec2::new(wx - rect.x, wy - rect.y);
+                                ev_guard.push(CanvasEvent::Eyedropper { pos: local_pos });
+                                needs_redraw = true;
+                            }
                         }
                     }
                     TabletEvent::ProximityOut { .. } => {
@@ -399,7 +414,7 @@ fn main() -> Result<()> {
                     let viewport = unsafe { Viewport::new(&ctx) }?;
                     let mut bridge = ViewportBridge::new(960, 640);
                     bridge.ensure_texture(device)?;
-                    let (mut scene, nodes) = build_demo_scene()?;
+                    let (mut scene, nodes, spin_cube_texture) = build_demo_scene()?;
                     let outliner_model = Rc::new(VecModel::default());
                     let mut outliner_entities = Vec::new();
                     sync_outliner(&mut scene, &mut outliner_entities, &outliner_model);
@@ -409,6 +424,7 @@ fn main() -> Result<()> {
                         scene,
                         camera: Camera::default(),
                         nodes,
+                        spin_cube_texture,
                         start: Instant::now(),
                         outliner_entities,
                         outliner_model,
@@ -432,11 +448,16 @@ fn main() -> Result<()> {
                     let mut bridge = ViewportBridge::new(960, 640);
                     bridge.ensure_texture(device)?;
                     let canvas = Canvas::new(device, 2048, 2048, wgpu::TextureFormat::Rgba8Unorm);
-                    let pipeline = StrokePipeline::new(BrushSettings::default());
+                    let preset = BrushPreset::HardRound;
+                    let settings = preset.create_settings([0.12, 0.12, 0.15, 1.0], 16.0);
+                    let pipeline = StrokePipeline::new(settings);
                     Ok(CanvasGpu {
                         canvas,
                         bridge,
                         pipeline,
+                        current_color: [0.12, 0.12, 0.15, 1.0],
+                        current_preset: preset,
+                        live_sync_enabled: true,
                         start_time: Instant::now(),
                         needs_redraw: true,
                         initialized: false,
@@ -448,6 +469,16 @@ fn main() -> Result<()> {
                             if let Ok(image) = created.bridge.to_slint_image() {
                                 app.set_canvas_image(image);
                             }
+                            let rows: Vec<LayerRow> = created.canvas.layers.iter().enumerate().map(|(i, l)| LayerRow {
+                                id: l.id as i32,
+                                name: l.name.clone().into(),
+                                visible: l.visible,
+                                opacity: l.opacity,
+                                blend_mode: l.blend_mode.name().into(),
+                                active: i == created.canvas.active_layer_idx,
+                            }).collect();
+                            app.set_layer_rows(ModelRc::new(VecModel::from(rows)));
+                            app.set_active_layer_index(0);
                         }
                         *notifier_canvas.borrow_mut() = Some(created);
                     }
@@ -503,6 +534,7 @@ fn main() -> Result<()> {
                             label: Some("Canvas Command Encoder"),
                         });
                         let mut did_paint = false;
+                        let mut layers_changed = false;
 
                         for ev in events {
                             match ev {
@@ -517,17 +549,19 @@ fn main() -> Result<()> {
                                 }
                                 CanvasEvent::StrokeStart { pos, pressure, tilt, is_eraser } => {
                                     let mut settings = cg.pipeline.settings().clone();
-                                    if is_eraser {
+                                    if is_eraser || cg.current_preset == BrushPreset::Eraser {
                                         settings.color = [1.0, 1.0, 1.0, 1.0];
                                     } else {
-                                        settings.color = [0.12, 0.12, 0.15, 1.0];
+                                        settings.color = cg.current_color;
                                     }
                                     cg.pipeline.set_settings(settings);
 
                                     let canvas_pos = cg.canvas.transform.screen_to_canvas(pos);
                                     let input = StrokeInput::new(canvas_pos, pressure, cg.start_time.elapsed()).with_tilt(tilt);
                                     let dabs = cg.pipeline.start(input);
-                                    cg.canvas.render_dabs(device, queue, &mut encoder, &dabs);
+                                    let smudge_rate = cg.pipeline.settings().smudge_rate;
+                                    let color_rate = cg.pipeline.settings().color_rate;
+                                    cg.canvas.render_dabs_with_smudge(device, queue, &mut encoder, &dabs, smudge_rate, color_rate);
                                     cg.needs_redraw = true;
                                     did_paint = true;
                                 }
@@ -535,7 +569,9 @@ fn main() -> Result<()> {
                                     let canvas_pos = cg.canvas.transform.screen_to_canvas(pos);
                                     let input = StrokeInput::new(canvas_pos, pressure, cg.start_time.elapsed()).with_tilt(tilt);
                                     let dabs = cg.pipeline.push(input);
-                                    cg.canvas.render_dabs(device, queue, &mut encoder, &dabs);
+                                    let smudge_rate = cg.pipeline.settings().smudge_rate;
+                                    let color_rate = cg.pipeline.settings().color_rate;
+                                    cg.canvas.render_dabs_with_smudge(device, queue, &mut encoder, &dabs, smudge_rate, color_rate);
                                     cg.needs_redraw = true;
                                     did_paint = true;
                                 }
@@ -543,7 +579,9 @@ fn main() -> Result<()> {
                                     let canvas_pos = cg.canvas.transform.screen_to_canvas(pos);
                                     let input = StrokeInput::new(canvas_pos, 0.0, cg.start_time.elapsed());
                                     let dabs = cg.pipeline.finish(input);
-                                    cg.canvas.render_dabs(device, queue, &mut encoder, &dabs);
+                                    let smudge_rate = cg.pipeline.settings().smudge_rate;
+                                    let color_rate = cg.pipeline.settings().color_rate;
+                                    cg.canvas.render_dabs_with_smudge(device, queue, &mut encoder, &dabs, smudge_rate, color_rate);
                                     cg.canvas.commit_stroke(device, &mut encoder);
                                     cg.needs_redraw = true;
                                     did_paint = true;
@@ -572,12 +610,187 @@ fn main() -> Result<()> {
                                     s.radius = radius;
                                     cg.pipeline.set_settings(s);
                                 }
+                                CanvasEvent::ChangeHardness { hardness } => {
+                                    let mut s = cg.pipeline.settings().clone();
+                                    s.hardness = hardness;
+                                    cg.pipeline.set_settings(s);
+                                }
+                                CanvasEvent::ChangeSpacing { spacing } => {
+                                    let mut s = cg.pipeline.settings().clone();
+                                    s.spacing_ratio = spacing;
+                                    cg.pipeline.set_settings(s);
+                                }
+                                CanvasEvent::ChangeAspectRatio { aspect_ratio } => {
+                                    let mut s = cg.pipeline.settings().clone();
+                                    s.aspect_ratio = aspect_ratio;
+                                    cg.pipeline.set_settings(s);
+                                }
+                                CanvasEvent::ToggleIsotropic { is_isotropic } => {
+                                    let mut s = cg.pipeline.settings().clone();
+                                    s.is_isotropic = is_isotropic;
+                                    cg.pipeline.set_settings(s);
+                                }
+                                CanvasEvent::ChangeSmudgeRate { smudge_rate } => {
+                                    let mut s = cg.pipeline.settings().clone();
+                                    s.smudge_rate = smudge_rate;
+                                    cg.pipeline.set_settings(s);
+                                }
+                                CanvasEvent::ChangeColorRate { color_rate } => {
+                                    let mut s = cg.pipeline.settings().clone();
+                                    s.color_rate = color_rate;
+                                    cg.pipeline.set_settings(s);
+                                }
+                                CanvasEvent::ChangeWetEdge { wet_edge } => {
+                                    let mut s = cg.pipeline.settings().clone();
+                                    s.wet_edge = wet_edge;
+                                    cg.pipeline.set_settings(s);
+                                }
+                                CanvasEvent::ChangeGrainDepth { grain_depth } => {
+                                    let mut s = cg.pipeline.settings().clone();
+                                    s.grain_depth = grain_depth;
+                                    cg.pipeline.set_settings(s);
+                                }
+                                CanvasEvent::ChangeCurvePreset { preset_name } => {
+                                    let mut s = cg.pipeline.settings().clone();
+                                    let curve = match preset_name.as_str() {
+                                        "Ease In" => BezierCurve::ease_in(),
+                                        "Ease Out" => BezierCurve::ease_out(),
+                                        "S-Curve" => BezierCurve::smooth_s(),
+                                        "Inverted" => BezierCurve::inverted(),
+                                        _ => BezierCurve::linear(),
+                                    };
+                                    s.size_dynamic = Some(DynamicSetting::single(SensorKind::Pressure, curve, 0.1));
+                                    cg.pipeline.set_settings(s);
+                                }
+                                CanvasEvent::ToggleAirbrush { enabled } => {
+                                    let mut s = cg.pipeline.settings().clone();
+                                    s.airbrush_rate = if enabled { Some(50.0) } else { None };
+                                    cg.pipeline.set_settings(s);
+                                }
                                 CanvasEvent::ChangeSmoother { mode } => {
                                     let mut s = cg.pipeline.settings().clone();
                                     s.smoothing = mode;
                                     cg.pipeline.set_settings(s);
                                 }
+                                CanvasEvent::ChangePreset { preset } => {
+                                    cg.current_preset = preset;
+                                    let current_size = cg.pipeline.settings().radius;
+                                    let s = preset.create_settings(cg.current_color, current_size);
+                                    cg.pipeline.set_settings(s.clone());
+
+                                    let app_weak = notifier_app.clone();
+                                    let _ = slint::invoke_from_event_loop(move || {
+                                        if let Some(app) = app_weak.upgrade() {
+                                            app.set_brush_preset_name(preset.name().into());
+                                            app.set_brush_hardness(s.hardness);
+                                            app.set_brush_spacing(s.spacing_ratio);
+                                            app.set_brush_aspect_ratio(s.aspect_ratio);
+                                            app.set_brush_is_isotropic(s.is_isotropic);
+                                            app.set_brush_smudge_rate(s.smudge_rate);
+                                            app.set_brush_color_rate(s.color_rate);
+                                            app.set_brush_wet_edge(s.wet_edge);
+                                            app.set_brush_grain_depth(s.grain_depth);
+                                            app.set_brush_airbrush_enabled(s.airbrush_rate.is_some());
+                                        }
+                                    });
+                                }
+                                CanvasEvent::ChangeColor { color } => {
+                                    cg.current_color = color;
+                                    let mut s = cg.pipeline.settings().clone();
+                                    s.color = color;
+                                    cg.pipeline.set_settings(s);
+                                }
+                                CanvasEvent::Eyedropper { pos } => {
+                                    let canvas_pos = cg.canvas.transform.screen_to_canvas(pos);
+                                    let color = cg.canvas.sample_color_at(device, queue, canvas_pos);
+                                    cg.current_color = color;
+                                    let mut s = cg.pipeline.settings().clone();
+                                    s.color = color;
+                                    cg.pipeline.set_settings(s);
+
+                                    let app_weak = notifier_app.clone();
+                                    let slint_col = slint::Color::from_argb_f32(color[3], color[0], color[1], color[2]);
+                                    let _ = slint::invoke_from_event_loop(move || {
+                                        if let Some(app) = app_weak.upgrade() {
+                                            app.set_current_color(slint_col);
+                                        }
+                                    });
+                                }
+                                CanvasEvent::AddLayer => {
+                                    let name = format!("Layer {}", cg.canvas.layers.len() + 1);
+                                    cg.canvas.add_layer(device, &name);
+                                    cg.needs_redraw = true;
+                                    did_paint = true;
+                                    layers_changed = true;
+                                }
+                                CanvasEvent::RemoveLayer { index } => {
+                                    if cg.canvas.remove_layer(index) {
+                                        cg.needs_redraw = true;
+                                        did_paint = true;
+                                        layers_changed = true;
+                                    }
+                                }
+                                CanvasEvent::SelectLayer { index } => {
+                                    cg.canvas.select_layer(index);
+                                    cg.needs_redraw = true;
+                                    layers_changed = true;
+                                }
+                                CanvasEvent::ToggleLayerVisibility { index } => {
+                                    if let Some(l) = cg.canvas.layers.get_mut(index) {
+                                        l.visible = !l.visible;
+                                        cg.needs_redraw = true;
+                                        did_paint = true;
+                                        layers_changed = true;
+                                    }
+                                }
+                                CanvasEvent::CycleLayerBlendMode { index } => {
+                                    if let Some(l) = cg.canvas.layers.get_mut(index) {
+                                        let next = match l.blend_mode {
+                                            BlendMode::Normal => BlendMode::Multiply,
+                                            BlendMode::Multiply => BlendMode::Screen,
+                                            BlendMode::Screen => BlendMode::Add,
+                                            BlendMode::Add => BlendMode::Overlay,
+                                            BlendMode::Overlay => BlendMode::Normal,
+                                        };
+                                        l.blend_mode = next;
+                                        cg.needs_redraw = true;
+                                        did_paint = true;
+                                        layers_changed = true;
+                                    }
+                                }
+                                CanvasEvent::ChangeLayerOpacity { index, opacity } => {
+                                    cg.canvas.set_layer_opacity(index, opacity);
+                                    cg.needs_redraw = true;
+                                    did_paint = true;
+                                    layers_changed = true;
+                                }
+                                CanvasEvent::ToggleLiveSync { enabled } => {
+                                    cg.live_sync_enabled = enabled;
+                                    if enabled {
+                                        did_paint = true;
+                                        cg.needs_redraw = true;
+                                    }
+                                }
                             }
+                        }
+
+                        if layers_changed {
+                            let rows: Vec<LayerRow> = cg.canvas.layers.iter().enumerate().map(|(i, l)| LayerRow {
+                                id: l.id as i32,
+                                name: l.name.clone().into(),
+                                visible: l.visible,
+                                opacity: l.opacity,
+                                blend_mode: l.blend_mode.name().into(),
+                                active: i == cg.canvas.active_layer_idx,
+                            }).collect();
+                            let active_idx = cg.canvas.active_layer_idx as i32;
+                            let app_weak = notifier_app.clone();
+                            let _ = slint::invoke_from_event_loop(move || {
+                                if let Some(app) = app_weak.upgrade() {
+                                    app.set_layer_rows(ModelRc::new(VecModel::from(rows)));
+                                    app.set_active_layer_index(active_idx);
+                                }
+                            });
                         }
 
                         if cg.needs_redraw || did_paint {
@@ -591,6 +804,21 @@ fn main() -> Result<()> {
                                 if recreated || did_paint {
                                     if let (Some(app), Ok(image)) = (notifier_app.upgrade(), cg.bridge.to_slint_image()) {
                                         app.set_canvas_image(image);
+                                    }
+                                }
+
+                                if did_paint && cg.live_sync_enabled {
+                                    let preview_pixels = cg.canvas.export_preview_pixels(device, queue);
+                                    let mut vguard = notifier_gpu.borrow_mut();
+                                    if let Some(vg) = vguard.as_mut() {
+                                        unsafe {
+                                            let _ = vg.viewport.update_material_texture(
+                                                &vg.spin_cube_texture,
+                                                &preview_pixels,
+                                                cg.canvas.width,
+                                                cg.canvas.height,
+                                            );
+                                        }
                                     }
                                 }
                                 Ok(())
@@ -678,16 +906,6 @@ fn main() -> Result<()> {
                 return;
             }
             let ndc_x = (x as f32 / width as f32) * 2.0 - 1.0;
-            // Negated (not just the usual pixel->NDC mapping): there's a
-            // vertical flip somewhere between the Vulkan-rendered texture
-            // and its on-screen display (confirmed empirically -- without
-            // this, picking is vertically mirrored relative to the cursor;
-            // the demo pyramid's apex also renders pointing down instead
-            // of up, a separate, independent symptom of the same
-            // underlying flip -- see the plan notes for why that one isn't
-            // fixed here). Root cause not pinned down; likely the same
-            // thing the camera-controls task's orbit/pan sign flips were
-            // also silently compensating for.
             let ndc_y = 1.0 - 2.0 * (y as f32 / height as f32);
             let aspect = width as f32 / height as f32;
             let hit = g.scene.pick(&g.camera, ndc_x, ndc_y, aspect);
@@ -705,7 +923,7 @@ fn main() -> Result<()> {
             return false;
         }
         let ndc_x = (x as f32 / width as f32) * 2.0 - 1.0;
-        let ndc_y = 1.0 - 2.0 * (y as f32 / height as f32); // see on_viewport_clicked's note on this flip
+        let ndc_y = 1.0 - 2.0 * (y as f32 / height as f32);
         let aspect = width as f32 / height as f32;
         g.scene.try_begin_gizmo_drag(&g.camera, ndc_x, ndc_y, aspect)
     });
@@ -817,6 +1035,17 @@ fn main() -> Result<()> {
         }
     });
 
+    let ev_eyedropper = canvas_events.clone();
+    let app_weak = app.as_weak();
+    app.on_canvas_eyedropper(move |x, y| {
+        ev_eyedropper.borrow_mut().push(CanvasEvent::Eyedropper {
+            pos: Vec2::new(x, y),
+        });
+        if let Some(app) = app_weak.upgrade() {
+            app.window().request_redraw();
+        }
+    });
+
     let ev_pan = canvas_events.clone();
     let app_weak = app.as_weak();
     app.on_canvas_panned(move |dx, dy| {
@@ -878,6 +1107,170 @@ fn main() -> Result<()> {
             },
         };
         ev_smoother.borrow_mut().push(CanvasEvent::ChangeSmoother { mode });
+        if let Some(app) = app_weak.upgrade() {
+            app.window().request_redraw();
+        }
+    });
+
+    let ev_preset = canvas_events.clone();
+    let app_weak = app.as_weak();
+    app.on_preset_selected(move |name| {
+        let preset = match name.as_str() {
+            "Soft Airbrush" => BrushPreset::SoftAirbrush,
+            "Chalk / Pencil" | "Pencil" => BrushPreset::Pencil,
+            "Calligraphy Chisel" | "Calligraphy" => BrushPreset::Calligraphy,
+            "Watercolor Wet" | "Watercolor" => BrushPreset::Watercolor,
+            "Oil Paint Smudge" | "OilSmudge" => BrushPreset::OilSmudge,
+            "Eraser" => BrushPreset::Eraser,
+            _ => BrushPreset::HardRound,
+        };
+        ev_preset.borrow_mut().push(CanvasEvent::ChangePreset { preset });
+        if let Some(app) = app_weak.upgrade() {
+            app.window().request_redraw();
+        }
+    });
+
+    let ev = canvas_events.clone();
+    let app_weak = app.as_weak();
+    app.on_brush_hardness_changed(move |hardness| {
+        ev.borrow_mut().push(CanvasEvent::ChangeHardness { hardness });
+        if let Some(app) = app_weak.upgrade() { app.window().request_redraw(); }
+    });
+
+    let ev = canvas_events.clone();
+    let app_weak = app.as_weak();
+    app.on_brush_spacing_changed(move |spacing| {
+        ev.borrow_mut().push(CanvasEvent::ChangeSpacing { spacing });
+        if let Some(app) = app_weak.upgrade() { app.window().request_redraw(); }
+    });
+
+    let ev = canvas_events.clone();
+    let app_weak = app.as_weak();
+    app.on_brush_aspect_ratio_changed(move |aspect_ratio| {
+        ev.borrow_mut().push(CanvasEvent::ChangeAspectRatio { aspect_ratio });
+        if let Some(app) = app_weak.upgrade() { app.window().request_redraw(); }
+    });
+
+    let ev = canvas_events.clone();
+    let app_weak = app.as_weak();
+    app.on_brush_isotropic_toggled(move |is_isotropic| {
+        ev.borrow_mut().push(CanvasEvent::ToggleIsotropic { is_isotropic });
+        if let Some(app) = app_weak.upgrade() { app.window().request_redraw(); }
+    });
+
+    let ev = canvas_events.clone();
+    let app_weak = app.as_weak();
+    app.on_brush_smudge_rate_changed(move |smudge_rate| {
+        ev.borrow_mut().push(CanvasEvent::ChangeSmudgeRate { smudge_rate });
+        if let Some(app) = app_weak.upgrade() { app.window().request_redraw(); }
+    });
+
+    let ev = canvas_events.clone();
+    let app_weak = app.as_weak();
+    app.on_brush_color_rate_changed(move |color_rate| {
+        ev.borrow_mut().push(CanvasEvent::ChangeColorRate { color_rate });
+        if let Some(app) = app_weak.upgrade() { app.window().request_redraw(); }
+    });
+
+    let ev = canvas_events.clone();
+    let app_weak = app.as_weak();
+    app.on_brush_wet_edge_changed(move |wet_edge| {
+        ev.borrow_mut().push(CanvasEvent::ChangeWetEdge { wet_edge });
+        if let Some(app) = app_weak.upgrade() { app.window().request_redraw(); }
+    });
+
+    let ev = canvas_events.clone();
+    let app_weak = app.as_weak();
+    app.on_brush_grain_depth_changed(move |grain_depth| {
+        ev.borrow_mut().push(CanvasEvent::ChangeGrainDepth { grain_depth });
+        if let Some(app) = app_weak.upgrade() { app.window().request_redraw(); }
+    });
+
+    let ev = canvas_events.clone();
+    let app_weak = app.as_weak();
+    app.on_brush_curve_preset_changed(move |preset_name| {
+        ev.borrow_mut().push(CanvasEvent::ChangeCurvePreset { preset_name: preset_name.to_string() });
+        if let Some(app) = app_weak.upgrade() { app.window().request_redraw(); }
+    });
+
+    let ev = canvas_events.clone();
+    let app_weak = app.as_weak();
+    app.on_brush_airbrush_toggled(move |enabled| {
+        ev.borrow_mut().push(CanvasEvent::ToggleAirbrush { enabled });
+        if let Some(app) = app_weak.upgrade() { app.window().request_redraw(); }
+    });
+
+    let ev_color = canvas_events.clone();
+    let app_weak = app.as_weak();
+    app.on_color_selected(move |col| {
+        let r = col.red() as f32 / 255.0;
+        let g = col.green() as f32 / 255.0;
+        let b = col.blue() as f32 / 255.0;
+        let a = col.alpha() as f32 / 255.0;
+        ev_color.borrow_mut().push(CanvasEvent::ChangeColor { color: [r, g, b, a] });
+        if let Some(app) = app_weak.upgrade() {
+            app.window().request_redraw();
+        }
+    });
+
+    let ev_sync = canvas_events.clone();
+    let app_weak = app.as_weak();
+    app.on_live_sync_toggled(move |enabled| {
+        ev_sync.borrow_mut().push(CanvasEvent::ToggleLiveSync { enabled });
+        if let Some(app) = app_weak.upgrade() {
+            app.window().request_redraw();
+        }
+    });
+
+    let ev_layer_sel = canvas_events.clone();
+    let app_weak = app.as_weak();
+    app.on_layer_selected(move |idx| {
+        ev_layer_sel.borrow_mut().push(CanvasEvent::SelectLayer { index: idx as usize });
+        if let Some(app) = app_weak.upgrade() {
+            app.window().request_redraw();
+        }
+    });
+
+    let ev_layer_add = canvas_events.clone();
+    let app_weak = app.as_weak();
+    app.on_layer_add_requested(move || {
+        ev_layer_add.borrow_mut().push(CanvasEvent::AddLayer);
+        if let Some(app) = app_weak.upgrade() {
+            app.window().request_redraw();
+        }
+    });
+
+    let ev_layer_rem = canvas_events.clone();
+    let app_weak = app.as_weak();
+    app.on_layer_remove_requested(move |idx| {
+        ev_layer_rem.borrow_mut().push(CanvasEvent::RemoveLayer { index: idx as usize });
+        if let Some(app) = app_weak.upgrade() {
+            app.window().request_redraw();
+        }
+    });
+
+    let ev_layer_vis = canvas_events.clone();
+    let app_weak = app.as_weak();
+    app.on_layer_visibility_toggled(move |idx| {
+        ev_layer_vis.borrow_mut().push(CanvasEvent::ToggleLayerVisibility { index: idx as usize });
+        if let Some(app) = app_weak.upgrade() {
+            app.window().request_redraw();
+        }
+    });
+
+    let ev_layer_blend = canvas_events.clone();
+    let app_weak = app.as_weak();
+    app.on_layer_blend_mode_cycle(move |idx| {
+        ev_layer_blend.borrow_mut().push(CanvasEvent::CycleLayerBlendMode { index: idx as usize });
+        if let Some(app) = app_weak.upgrade() {
+            app.window().request_redraw();
+        }
+    });
+
+    let ev_layer_op = canvas_events.clone();
+    let app_weak = app.as_weak();
+    app.on_layer_opacity_changed(move |idx, op| {
+        ev_layer_op.borrow_mut().push(CanvasEvent::ChangeLayerOpacity { index: idx as usize, opacity: op });
         if let Some(app) = app_weak.upgrade() {
             app.window().request_redraw();
         }

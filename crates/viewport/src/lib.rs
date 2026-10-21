@@ -591,6 +591,163 @@ impl Viewport {
         }
     }
 
+    /// Dynamically updates the pixel data of an existing GPU material texture.
+    /// Re-uses existing image, memory, and descriptor set without reallocating.
+    ///
+    /// # Safety
+    /// Must be called with a valid `texture` and `ctx`/device still live.
+    pub unsafe fn update_material_texture(
+        &mut self,
+        texture: &Arc<Texture>,
+        pixels: &[u8],
+        width: u32,
+        height: u32,
+    ) -> Result<()> {
+        let key = Arc::as_ptr(texture) as usize;
+        if !self.material_textures.contains_key(&key) {
+            unsafe {
+                self.ensure_material_texture(texture);
+            }
+        }
+        let Some(gpu_tex) = self.material_textures.get(&key) else {
+            return Ok(());
+        };
+        let device = &self.ctx.ash_device;
+
+        let staging_info = vk::BufferCreateInfo::default()
+            .size(pixels.len() as u64)
+            .usage(vk::BufferUsageFlags::TRANSFER_SRC)
+            .sharing_mode(vk::SharingMode::EXCLUSIVE);
+        let staging_buffer = unsafe { device.create_buffer(&staging_info, None) }
+            .context("vkCreateBuffer (dynamic texture staging) failed")?;
+        let staging_reqs = unsafe { device.get_buffer_memory_requirements(staging_buffer) };
+        let staging_mem_type = find_memory_type_index(
+            &self.ctx.memory_properties,
+            staging_reqs.memory_type_bits,
+            vk::MemoryPropertyFlags::HOST_VISIBLE | vk::MemoryPropertyFlags::HOST_COHERENT,
+        )?;
+        let staging_memory = unsafe {
+            device.allocate_memory(
+                &vk::MemoryAllocateInfo::default()
+                    .allocation_size(staging_reqs.size)
+                    .memory_type_index(staging_mem_type),
+                None,
+            )
+        }
+        .context("vkAllocateMemory (dynamic texture staging) failed")?;
+        unsafe { device.bind_buffer_memory(staging_buffer, staging_memory, 0) }
+            .context("vkBindBufferMemory (dynamic texture staging) failed")?;
+
+        unsafe {
+            let ptr = device
+                .map_memory(staging_memory, 0, staging_reqs.size, vk::MemoryMapFlags::empty())
+                .context("vkMapMemory (dynamic texture staging) failed")?;
+            std::ptr::copy_nonoverlapping(pixels.as_ptr(), ptr.cast::<u8>(), pixels.len());
+            device.unmap_memory(staging_memory);
+        }
+
+        let alloc_info = vk::CommandBufferAllocateInfo::default()
+            .command_pool(self.command_pool)
+            .level(vk::CommandBufferLevel::PRIMARY)
+            .command_buffer_count(1);
+        let cmd = unsafe { device.allocate_command_buffers(&alloc_info) }?[0];
+        unsafe {
+            device.begin_command_buffer(
+                cmd,
+                &vk::CommandBufferBeginInfo::default().flags(vk::CommandBufferUsageFlags::ONE_TIME_SUBMIT),
+            )
+        }?;
+
+        let subresource_range = vk::ImageSubresourceRange {
+            aspect_mask: vk::ImageAspectFlags::COLOR,
+            base_mip_level: 0,
+            level_count: 1,
+            base_array_layer: 0,
+            layer_count: 1,
+        };
+
+        let to_dst = vk::ImageMemoryBarrier::default()
+            .old_layout(vk::ImageLayout::SHADER_READ_ONLY_OPTIMAL)
+            .new_layout(vk::ImageLayout::TRANSFER_DST_OPTIMAL)
+            .src_queue_family_index(vk::QUEUE_FAMILY_IGNORED)
+            .dst_queue_family_index(vk::QUEUE_FAMILY_IGNORED)
+            .image(gpu_tex.image)
+            .subresource_range(subresource_range)
+            .src_access_mask(vk::AccessFlags::SHADER_READ)
+            .dst_access_mask(vk::AccessFlags::TRANSFER_WRITE);
+
+        unsafe {
+            device.cmd_pipeline_barrier(
+                cmd,
+                vk::PipelineStageFlags::FRAGMENT_SHADER,
+                vk::PipelineStageFlags::TRANSFER,
+                vk::DependencyFlags::empty(),
+                &[],
+                &[],
+                &[to_dst],
+            );
+        }
+
+        let region = vk::BufferImageCopy::default()
+            .buffer_offset(0)
+            .buffer_row_length(0)
+            .buffer_image_height(0)
+            .image_subresource(vk::ImageSubresourceLayers {
+                aspect_mask: vk::ImageAspectFlags::COLOR,
+                mip_level: 0,
+                base_array_layer: 0,
+                layer_count: 1,
+            })
+            .image_offset(vk::Offset3D { x: 0, y: 0, z: 0 })
+            .image_extent(vk::Extent3D { width, height, depth: 1 });
+
+        unsafe {
+            device.cmd_copy_buffer_to_image(
+                cmd,
+                staging_buffer,
+                gpu_tex.image,
+                vk::ImageLayout::TRANSFER_DST_OPTIMAL,
+                &[region],
+            );
+        }
+
+        let to_shader_read = vk::ImageMemoryBarrier::default()
+            .old_layout(vk::ImageLayout::TRANSFER_DST_OPTIMAL)
+            .new_layout(vk::ImageLayout::SHADER_READ_ONLY_OPTIMAL)
+            .src_queue_family_index(vk::QUEUE_FAMILY_IGNORED)
+            .dst_queue_family_index(vk::QUEUE_FAMILY_IGNORED)
+            .image(gpu_tex.image)
+            .subresource_range(subresource_range)
+            .src_access_mask(vk::AccessFlags::TRANSFER_WRITE)
+            .dst_access_mask(vk::AccessFlags::SHADER_READ);
+
+        unsafe {
+            device.cmd_pipeline_barrier(
+                cmd,
+                vk::PipelineStageFlags::TRANSFER,
+                vk::PipelineStageFlags::FRAGMENT_SHADER,
+                vk::DependencyFlags::empty(),
+                &[],
+                &[],
+                &[to_shader_read],
+            );
+        }
+
+        unsafe { device.end_command_buffer(cmd) }?;
+        let fence = unsafe { device.create_fence(&vk::FenceCreateInfo::default(), None) }?;
+        let submit_info = vk::SubmitInfo::default().command_buffers(std::slice::from_ref(&cmd));
+        unsafe {
+            device.queue_submit(self.ctx.queue, &[submit_info], fence)?;
+            device.wait_for_fences(&[fence], true, u64::MAX)?;
+            device.destroy_fence(fence, None);
+            device.free_command_buffers(self.command_pool, &[cmd]);
+            device.destroy_buffer(staging_buffer, None);
+            device.free_memory(staging_memory, None);
+        }
+
+        Ok(())
+    }
+
     /// # Safety
     /// `device`/`queue` must be the same wgpu device/queue `ctx` was extracted
     /// from, and `texture` must be Vulkan-backed (true for anything created

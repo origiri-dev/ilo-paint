@@ -14,6 +14,7 @@ pub mod dab_pipeline;
 pub mod history;
 pub mod layer;
 pub mod scratch;
+pub mod smudge;
 pub mod transform;
 
 pub use canvas::Canvas;
@@ -22,4 +23,5 @@ pub use dab_pipeline::DabPipeline;
 pub use history::{DirtyAabb, HistoryManager};
 pub use layer::{BlendMode, Layer};
 pub use scratch::ScratchBuffer;
+pub use smudge::ColorSmudgeEngine;
 pub use transform::CanvasTransform;

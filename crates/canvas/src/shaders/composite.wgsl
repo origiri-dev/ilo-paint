@@ -8,14 +8,9 @@ struct CompositeUniforms {
 var<uniform> u_comp: CompositeUniforms;
 
 @group(0) @binding(1)
-var t_layer: texture_2d<f32>;
+var t_composite: texture_2d<f32>;
 @group(0) @binding(2)
-var s_layer: sampler;
-
-@group(0) @binding(3)
-var t_scratch: texture_2d<f32>;
-@group(0) @binding(4)
-var s_scratch: sampler;
+var s_composite: sampler;
 
 struct VertexOutput {
     @builtin(position) clip_pos: vec4<f32>,
@@ -51,20 +46,9 @@ fn fs_main(in: VertexOutput) -> @location(0) vec4<f32> {
     let check = (floor(pixel.x / check_size) + floor(pixel.y / check_size)) % 2.0;
     let bg_color = select(vec4<f32>(0.92, 0.92, 0.92, 1.0), vec4<f32>(1.0, 1.0, 1.0, 1.0), check == 0.0);
 
-    let layer_sample = textureSample(t_layer, s_layer, in.uv);
-    let scratch_sample = textureSample(t_scratch, s_scratch, in.uv);
+    let comp_sample = textureSample(t_composite, s_composite, in.uv);
 
-    // Normal blend: scratch over layer
-    let s_alpha = scratch_sample.a;
-    let l_alpha = layer_sample.a * (1.0 - s_alpha);
-    let out_alpha = s_alpha + l_alpha;
-
-    var rgb = vec3<f32>(0.0);
-    if (out_alpha > 1e-4) {
-        rgb = (scratch_sample.rgb * s_alpha + layer_sample.rgb * l_alpha) / out_alpha;
-    }
-
-    // Blend over checkerboard
-    let final_rgb = mix(bg_color.rgb, rgb, out_alpha);
+    // Alpha blend canvas composite over checkerboard
+    let final_rgb = mix(bg_color.rgb, comp_sample.rgb, comp_sample.a);
     return vec4<f32>(final_rgb, 1.0);
 }

@@ -35,6 +35,13 @@ impl Default for SplineInterpolator {
     }
 }
 
+/// A finely interpolated sub-step along the stroke spline.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct SplineSubStep {
+    pub start: StrokeInput,
+    pub end: StrokeInput,
+}
+
 impl SplineInterpolator {
     pub fn new() -> Self {
         Self {
@@ -47,6 +54,89 @@ impl SplineInterpolator {
     pub fn reset(&mut self) {
         self.history.clear();
         self.distance_residual = 0.0;
+    }
+
+    /// Pushes a new input point and generates fine sub-steps along the spline segment.
+    pub fn push_substeps(&mut self, input: StrokeInput) -> Vec<SplineSubStep> {
+        self.history.push(input);
+        if self.history.len() < 2 {
+            return Vec::new();
+        }
+
+        let (p0, p1, p2, p3) = match self.history.len() {
+            2 => {
+                let h0 = self.history[0];
+                let h1 = self.history[1];
+                (h0, h0, h1, h1)
+            }
+            3 => {
+                let h0 = self.history[0];
+                let h1 = self.history[1];
+                let h2 = self.history[2];
+                (h0, h1, h2, h2)
+            }
+            _ => {
+                let len = self.history.len();
+                (
+                    self.history[len - 4],
+                    self.history[len - 3],
+                    self.history[len - 2],
+                    self.history[len - 1],
+                )
+            }
+        };
+
+        let chord_length = (p2.pos - p1.pos).length();
+        let dt = if p2.timestamp >= p1.timestamp {
+            p2.timestamp - p1.timestamp
+        } else {
+            std::time::Duration::ZERO
+        };
+
+        if chord_length < 1e-4 {
+            // Stationary hold or negligible movement: emit 1 step with time delta for airbrush
+            return vec![SplineSubStep {
+                start: p1,
+                end: p2,
+            }];
+        }
+
+        let num_substeps = ((chord_length / 2.0).ceil() as usize).clamp(8, 64);
+        let mut steps = Vec::with_capacity(num_substeps);
+
+        for s in 1..=num_substeps {
+            let t0 = (s - 1) as f32 / num_substeps as f32;
+            let t1 = s as f32 / num_substeps as f32;
+
+            let pos0 = catmull_rom_2d(p0.pos, p1.pos, p2.pos, p3.pos, t0);
+            let pos1 = catmull_rom_2d(p0.pos, p1.pos, p2.pos, p3.pos, t1);
+
+            let press0 = p1.pressure + (p2.pressure - p1.pressure) * t0;
+            let press1 = p1.pressure + (p2.pressure - p1.pressure) * t1;
+
+            let tilt0 = p1.tilt.lerp(p2.tilt, t0);
+            let tilt1 = p1.tilt.lerp(p2.tilt, t1);
+
+            let time0 = p1.timestamp + dt.mul_f32(t0);
+            let time1 = p1.timestamp + dt.mul_f32(t1);
+
+            steps.push(SplineSubStep {
+                start: StrokeInput {
+                    pos: pos0,
+                    pressure: press0,
+                    tilt: tilt0,
+                    timestamp: time0,
+                },
+                end: StrokeInput {
+                    pos: pos1,
+                    pressure: press1,
+                    tilt: tilt1,
+                    timestamp: time1,
+                },
+            });
+        }
+
+        steps
     }
 
     /// Adds an input point and generates evenly-spaced dab points along the spline.
