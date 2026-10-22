@@ -11,6 +11,7 @@ path = "src/main.rs"
 laminis-brush = { workspace = true }
 laminis-canvas = { workspace = true }
 laminis-core = { workspace = true }
+laminis-project = { workspace = true }
 laminis-scene = { workspace = true }
 laminis-tablet = { workspace = true }
 laminis-viewport = { workspace = true }

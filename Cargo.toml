@@ -5,6 +5,7 @@ members = [
   "crates/brush",
   "crates/canvas",
   "crates/core",
+  "crates/project",
   "crates/scene",
   "crates/tablet",
   "crates/viewport",
@@ -20,6 +21,7 @@ rust-version = "1.85"
 laminis-brush = { path = "crates/brush" }
 laminis-canvas = { path = "crates/canvas" }
 laminis-core = { path = "crates/core" }
+laminis-project = { path = "crates/project" }
 laminis-scene = { path = "crates/scene" }
 laminis-tablet = { path = "crates/tablet" }
 laminis-viewport = { path = "crates/viewport" }
@@ -58,6 +60,7 @@ wgpu-hal = { version = "30", features = ["vulkan"] }
 wgpu-types = "30"
 mimalloc = { version = "0.1", default-features = false }
 bytemuck = { version = "1.21", features = ["derive"] }
+zip = { version = "2.2", default-features = false, features = ["deflate"] }
 
 [profile.dev.package."*"]
 opt-level = 3

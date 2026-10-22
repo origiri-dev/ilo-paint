@@ -55,6 +55,11 @@ enum CanvasEvent {
     CycleLayerBlendMode { index: usize },
     ChangeLayerOpacity { index: usize, opacity: f32 },
     ToggleLiveSync { enabled: bool },
+    SaveProject,
+    LoadProject,
+    ExportOra,
+    ExportGlb,
+    ExportPng,
 }
 
 struct CanvasGpu {
@@ -771,6 +776,117 @@ fn main() -> Result<()> {
                                         cg.needs_redraw = true;
                                     }
                                 }
+                                CanvasEvent::SaveProject => {
+                                    let _ = std::fs::create_dir_all("exports");
+                                    let mut status = "Save failed".to_string();
+                                    if let Ok(mut vp_guard) = notifier_gpu.try_borrow_mut() {
+                                        if let Some(vp) = vp_guard.as_mut() {
+                                            let canvas_doc = laminis_project::canvas_to_ora_document(&cg.canvas, device, queue);
+                                            let preview = cg.canvas.export_preview_pixels(device, queue);
+                                            let project = laminis_project::LaminisProject::build(
+                                                &vp.camera,
+                                                &mut vp.scene,
+                                                canvas_doc,
+                                                cg.canvas.active_layer_idx,
+                                                Some(preview),
+                                            );
+                                            if let Ok(()) = laminis_project::save_project_to_file("exports/project.laminis", &project) {
+                                                status = "Saved: exports/project.laminis".into();
+                                            }
+                                        }
+                                    }
+                                    let app_weak = notifier_app.clone();
+                                    let _ = slint::invoke_from_event_loop(move || {
+                                        if let Some(app) = app_weak.upgrade() {
+                                            app.set_status_message(status.into());
+                                        }
+                                    });
+                                }
+                                CanvasEvent::LoadProject => {
+                                    let mut status = "Load failed".to_string();
+                                    if let Ok(project) = laminis_project::load_project_from_file("exports/project.laminis") {
+                                        if let Ok(mut vp_guard) = notifier_gpu.try_borrow_mut() {
+                                            if let Some(vp) = vp_guard.as_mut() {
+                                                let (cam, _) = project.restore_scene(&mut vp.scene);
+                                                vp.camera = cam;
+                                                sync_outliner(&mut vp.scene, &mut vp.outliner_entities, &vp.outliner_model);
+                                            }
+                                        }
+                                        laminis_project::load_ora_into_canvas(&mut cg.canvas, &project.canvas_doc, device, queue);
+                                        cg.canvas.active_layer_idx = project.manifest.canvas.active_layer_idx.min(cg.canvas.layers.len() - 1);
+                                        layers_changed = true;
+                                        did_paint = true;
+                                        cg.needs_redraw = true;
+                                        status = "Loaded: exports/project.laminis".into();
+                                    }
+                                    let app_weak = notifier_app.clone();
+                                    let _ = slint::invoke_from_event_loop(move || {
+                                        if let Some(app) = app_weak.upgrade() {
+                                            app.set_status_message(status.into());
+                                        }
+                                    });
+                                }
+                                CanvasEvent::ExportOra => {
+                                    let _ = std::fs::create_dir_all("exports");
+                                    let mut status = "Export ORA failed".to_string();
+                                    let doc = laminis_project::canvas_to_ora_document(&cg.canvas, device, queue);
+                                    if let Ok(()) = laminis_project::save_ora("exports/canvas.ora", &doc) {
+                                        status = "Exported: exports/canvas.ora".into();
+                                    }
+                                    let app_weak = notifier_app.clone();
+                                    let _ = slint::invoke_from_event_loop(move || {
+                                        if let Some(app) = app_weak.upgrade() {
+                                            app.set_status_message(status.into());
+                                        }
+                                    });
+                                }
+                                CanvasEvent::ExportGlb => {
+                                    let _ = std::fs::create_dir_all("exports");
+                                    let mut status = "Export GLB failed".to_string();
+                                    let pixels = cg.canvas.export_preview_pixels(device, queue);
+                                    let cube_mesh = laminis_core::Mesh::cube();
+                                    let opts = laminis_project::GltfExportOptions {
+                                        mesh_name: "PaintedCube".into(),
+                                        material_name: "PaintedMaterial".into(),
+                                        metallic_factor: 0.1,
+                                        roughness_factor: 0.8,
+                                    };
+                                    if let Ok(()) = laminis_project::export_mesh_to_glb_file(
+                                        "exports/model.glb",
+                                        &cube_mesh,
+                                        Some((&pixels, cg.canvas.width, cg.canvas.height)),
+                                        &opts,
+                                    ) {
+                                        status = "Exported: exports/model.glb".into();
+                                    }
+                                    let app_weak = notifier_app.clone();
+                                    let _ = slint::invoke_from_event_loop(move || {
+                                        if let Some(app) = app_weak.upgrade() {
+                                            app.set_status_message(status.into());
+                                        }
+                                    });
+                                }
+                                CanvasEvent::ExportPng => {
+                                    let _ = std::fs::create_dir_all("exports");
+                                    let mut status = "Export PNG failed".to_string();
+                                    let pixels = cg.canvas.export_preview_pixels(device, queue);
+                                    let opts = laminis_project::ImageExportOptions::default();
+                                    if let Ok(()) = laminis_project::export_canvas_to_png_file(
+                                        "exports/canvas.png",
+                                        &pixels,
+                                        cg.canvas.width,
+                                        cg.canvas.height,
+                                        &opts,
+                                    ) {
+                                        status = "Exported: exports/canvas.png".into();
+                                    }
+                                    let app_weak = notifier_app.clone();
+                                    let _ = slint::invoke_from_event_loop(move || {
+                                        if let Some(app) = app_weak.upgrade() {
+                                            app.set_status_message(status.into());
+                                        }
+                                    });
+                                }
                             }
                         }
 
@@ -1274,6 +1390,42 @@ fn main() -> Result<()> {
         if let Some(app) = app_weak.upgrade() {
             app.window().request_redraw();
         }
+    });
+
+    // Project persistence & export callbacks
+    let ev_save = canvas_events.clone();
+    let app_weak = app.as_weak();
+    app.on_project_save_requested(move || {
+        ev_save.borrow_mut().push(CanvasEvent::SaveProject);
+        if let Some(app) = app_weak.upgrade() { app.window().request_redraw(); }
+    });
+
+    let ev_load = canvas_events.clone();
+    let app_weak = app.as_weak();
+    app.on_project_load_requested(move || {
+        ev_load.borrow_mut().push(CanvasEvent::LoadProject);
+        if let Some(app) = app_weak.upgrade() { app.window().request_redraw(); }
+    });
+
+    let ev_ora = canvas_events.clone();
+    let app_weak = app.as_weak();
+    app.on_export_ora_requested(move || {
+        ev_ora.borrow_mut().push(CanvasEvent::ExportOra);
+        if let Some(app) = app_weak.upgrade() { app.window().request_redraw(); }
+    });
+
+    let ev_glb = canvas_events.clone();
+    let app_weak = app.as_weak();
+    app.on_export_glb_requested(move || {
+        ev_glb.borrow_mut().push(CanvasEvent::ExportGlb);
+        if let Some(app) = app_weak.upgrade() { app.window().request_redraw(); }
+    });
+
+    let ev_png = canvas_events.clone();
+    let app_weak = app.as_weak();
+    app.on_export_png_requested(move || {
+        ev_png.borrow_mut().push(CanvasEvent::ExportPng);
+        if let Some(app) = app_weak.upgrade() { app.window().request_redraw(); }
     });
 
     app.run()?;

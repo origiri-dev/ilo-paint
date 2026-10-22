@@ -127,6 +127,13 @@ impl Scene {
         }
     }
 
+    /// Sets or changes the parent of an entity.
+    pub fn set_parent(&mut self, child: Entity, parent: Entity) {
+        if let Ok(mut e) = self.world.get_entity_mut(child) {
+            e.insert(ChildOf(parent));
+        }
+    }
+
     /// A renderable node needs a `Material` to be picked up by `renderables`
     /// -- if one hasn't been set yet, this gives it the default (white
     /// tint, i.e. render the mesh's own baked colors unchanged).
@@ -352,6 +359,38 @@ impl Scene {
         }
         best.map(|(entity, _)| entity)
     }
+
+    /// Clears all entities from the scene world, resetting selection.
+    pub fn clear(&mut self) {
+        self.world = World::new();
+        self.world.insert_resource(Selection::default());
+        self.gizmo_drag = None;
+    }
+
+    /// Takes a snapshot of all named entities in the scene for serialization.
+    pub fn snapshot_entities(&mut self) -> Vec<SceneEntitySnapshot> {
+        let mut query = self.world.query::<(
+            Entity,
+            &Name,
+            Option<&Transform>,
+            Option<&Material>,
+            Option<&MeshRef>,
+            Option<&ChildOf>,
+        )>();
+        query
+            .iter(&self.world)
+            .map(|(entity, name, transform, material, mesh_ref, child_of)| {
+                SceneEntitySnapshot {
+                    entity,
+                    name: name.0.clone(),
+                    parent: child_of.map(|c| c.0),
+                    transform: transform.copied().unwrap_or_default(),
+                    tint: material.map(|m| m.tint),
+                    has_mesh: mesh_ref.is_some(),
+                }
+            })
+            .collect()
+    }
 }
 
 /// Möller-Trumbore ray-triangle intersection, all in the same space.
@@ -382,4 +421,15 @@ pub(crate) fn ray_triangle(origin: Vec3, dir: Vec3, v0: Vec3, v1: Vec3, v2: Vec3
 }
 
 #[derive(Component)]
-struct Name(String);
+pub struct Name(pub String);
+
+/// Serializable snapshot of a scene entity.
+#[derive(Clone, Debug)]
+pub struct SceneEntitySnapshot {
+    pub entity: Entity,
+    pub name: String,
+    pub parent: Option<Entity>,
+    pub transform: Transform,
+    pub tint: Option<Vec3>,
+    pub has_mesh: bool,
+}

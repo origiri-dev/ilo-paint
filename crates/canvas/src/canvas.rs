@@ -462,4 +462,109 @@ impl Canvas {
         }
         vec![0; (self.width * self.height * 4) as usize]
     }
+
+    /// Reads raw RGBA8 pixels from an individual layer's texture.
+    pub fn read_layer_pixels(
+        &self,
+        layer_idx: usize,
+        device: &wgpu::Device,
+        queue: &wgpu::Queue,
+    ) -> Vec<u8> {
+        if layer_idx >= self.layers.len() {
+            return vec![0; (self.width * self.height * 4) as usize];
+        }
+        let layer = &self.layers[layer_idx];
+        let bytes_per_row = (self.width * 4 + 255) & !255;
+        let total_bytes = (bytes_per_row * self.height) as u64;
+
+        let staging_buf = device.create_buffer(&wgpu::BufferDescriptor {
+            label: Some("Layer Read Buffer"),
+            size: total_bytes,
+            usage: wgpu::BufferUsages::COPY_DST | wgpu::BufferUsages::MAP_READ,
+            mapped_at_creation: false,
+        });
+
+        let mut encoder = device.create_command_encoder(&wgpu::CommandEncoderDescriptor {
+            label: Some("Layer Read Encoder"),
+        });
+
+        encoder.copy_texture_to_buffer(
+            wgpu::TexelCopyTextureInfo {
+                texture: &layer.texture,
+                mip_level: 0,
+                origin: wgpu::Origin3d::ZERO,
+                aspect: wgpu::TextureAspect::All,
+            },
+            wgpu::TexelCopyBufferInfo {
+                buffer: &staging_buf,
+                layout: wgpu::TexelCopyBufferLayout {
+                    offset: 0,
+                    bytes_per_row: Some(bytes_per_row),
+                    rows_per_image: Some(self.height),
+                },
+            },
+            wgpu::Extent3d {
+                width: self.width,
+                height: self.height,
+                depth_or_array_layers: 1,
+            },
+        );
+
+        queue.submit(Some(encoder.finish()));
+
+        let slice = staging_buf.slice(..);
+        let (tx, rx) = std::sync::mpsc::channel();
+        slice.map_async(wgpu::MapMode::Read, move |res| {
+            let _ = tx.send(res);
+        });
+
+        device.poll(wgpu::PollType::wait_indefinitely()).ok();
+
+        if let Ok(Ok(())) = rx.recv() {
+            if let Ok(view) = slice.get_mapped_range() {
+                let tight_row_bytes = (self.width * 4) as usize;
+                let mut out = Vec::with_capacity(tight_row_bytes * self.height as usize);
+                for y in 0..self.height as usize {
+                    let row_start = y * bytes_per_row as usize;
+                    out.extend_from_slice(&view[row_start..row_start + tight_row_bytes]);
+                }
+                drop(view);
+                staging_buf.unmap();
+                return out;
+            }
+        }
+        vec![0; (self.width * self.height * 4) as usize]
+    }
+
+    /// Uploads raw RGBA8 pixels into an individual layer's texture.
+    pub fn write_layer_pixels(
+        &mut self,
+        layer_idx: usize,
+        queue: &wgpu::Queue,
+        rgba_data: &[u8],
+    ) {
+        if layer_idx >= self.layers.len() {
+            return;
+        }
+        let layer = &self.layers[layer_idx];
+        queue.write_texture(
+            wgpu::TexelCopyTextureInfo {
+                texture: &layer.texture,
+                mip_level: 0,
+                origin: wgpu::Origin3d::ZERO,
+                aspect: wgpu::TextureAspect::All,
+            },
+            rgba_data,
+            wgpu::TexelCopyBufferLayout {
+                offset: 0,
+                bytes_per_row: Some(self.width * 4),
+                rows_per_image: Some(self.height),
+            },
+            wgpu::Extent3d {
+                width: self.width,
+                height: self.height,
+                depth_or_array_layers: 1,
+            },
+        );
+    }
 }
