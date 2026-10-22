@@ -2,6 +2,16 @@
 default:
     @just --list
 
+#[ Application ]
+
+# Type-check UI shell and state without building Vulkan viewport or canvas shaders.
+check-fast:
+    cargo check -p laminis-shell-state -p laminis-editor-shell
+
+# Run unit tests in shell and state.
+test-fast:
+    cargo test -p laminis-shell-state -p laminis-editor-shell
+
 #[ Documentation ]
 
 # Generate and update all derived documentation across the workspace.

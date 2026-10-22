@@ -45,12 +45,14 @@ Laminis combines 3D scene creation with a high-performance, GPU-first 2D paintin
 
 ## Workspace Layout
 
-- `apps/editor` (`laminis-editor`) -- Desktop editor application shell built with Slint and Origiri Frameworks.
+- `apps/editor` (`laminis-editor`) -- Desktop application binary entrypoint.
+- `apps/editor-shell` (`laminis-editor-shell`) -- Slint desktop UI shell built with Origiri Frameworks.
 - `crates/brush` (`laminis-brush`) -- Krita-grade stroke pipeline, stabilizer, spline interpolator, and dynamics.
 - `crates/canvas` (`laminis-canvas`) -- GPU-first 2D canvas, dab instancing renderer, scratch buffer, layer stack, and GPU undo.
 - `crates/core` (`laminis-core`) -- Mesh/material/texture/transform data types and asset loading.
 - `crates/project` (`laminis-project`) -- Project persistence and export: OpenRaster (`.ora`), unified `.laminis` archive, glTF 2.0 / GLB 3D export, and flattened PNG image export.
 - `crates/scene` (`laminis-scene`) -- ECS scene graph, camera, and gizmo editing interaction.
+- `crates/shell-state` (`laminis-shell-state`) -- Pure Rust shell state, pane layout, and event definitions.
 - `crates/tablet` (`laminis-tablet`) -- Native pen tablet integration, pressure curves, tilt, and eraser support.
 - `crates/viewport` (`laminis-viewport`) -- Hardware-accelerated Vulkan offscreen renderer using `ash` and Slint bridge.
 

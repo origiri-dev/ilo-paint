@@ -2822,19 +2822,31 @@ dependencies = [
  "laminis-brush",
  "laminis-canvas",
  "laminis-core",
+ "laminis-editor-shell",
  "laminis-project",
  "laminis-scene",
+ "laminis-shell-state",
  "laminis-tablet",
  "laminis-viewport",
  "mimalloc",
  "origiri",
- "origiri-build",
  "origiri-panes",
  "origiri-viewport",
  "serde_json",
  "slint",
- "slint-build",
  "wgpu",
+]
+
+[[package]]
+name = "laminis-editor-shell"
+version = "0.1.0"
+dependencies = [
+ "laminis-shell-state",
+ "origiri",
+ "origiri-build",
+ "origiri-panes",
+ "slint",
+ "slint-build",
 ]
 
 [[package]]
@@ -2862,6 +2874,21 @@ dependencies = [
  "bevy_ecs",
  "glam 0.33.12",
  "laminis-core",
+]
+
+[[package]]
+name = "laminis-shell-state"
+version = "0.1.0"
+dependencies = [
+ "anyhow",
+ "glam 0.33.12",
+ "laminis-brush",
+ "laminis-canvas",
+ "laminis-core",
+ "laminis-scene",
+ "laminis-tablet",
+ "origiri-panes",
+ "serde_json",
 ]
 
 [[package]]

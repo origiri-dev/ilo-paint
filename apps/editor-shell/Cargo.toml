@@ -1,0 +1,21 @@
+[package]
+name = "laminis-editor-shell"
+description = "Slint UI shell for Laminis 3D/2D editor"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+build = "build.rs"
+
+[dependencies]
+laminis-shell-state = { workspace = true }
+
+#= Origiri Frameworks
+origiri = { workspace = true }
+origiri-panes = { workspace = true }
+
+#= Crates.io
+slint = { workspace = true }
+
+[build-dependencies]
+origiri-build = { workspace = true }
+slint-build = { workspace = true }

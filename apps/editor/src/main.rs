@@ -8,59 +8,21 @@ use std::time::Instant;
 
 use anyhow::Result;
 use glam::{Quat, Vec2, Vec3};
-use origiri_panes::edit::DividerDragBaseline;
-use origiri_panes::layout::{CellKind, LayoutMetrics, PaneRect, Rect, layout_tree};
-use origiri_panes::pane_tree::{PaneNode, PaneTree, SplitChild};
+use origiri_panes::layout::Rect;
 use origiri_viewport::{ViewportBridge, VulkanContext};
 use laminis_brush::presets::BrushPreset;
 use laminis_brush::{BezierCurve, DynamicSetting, SensorKind, SmoothingMode, StrokeInput, StrokePipeline};
 use laminis_canvas::Canvas;
 use laminis_canvas::layer::BlendMode;
 use laminis_core::{Material, Mesh, Texture, Transform};
+use laminis_editor_shell::{AppWindow, LayerRow, OutlinerRow, PaneCell, relayout_panes};
 use laminis_scene::{Camera, Entity, GizmoMode, Scene};
+use laminis_shell_state::{
+    CanvasEvent, PaneState, ORBIT_SENSITIVITY, PAN_SENSITIVITY, ZOOM_SENSITIVITY,
+};
 use laminis_tablet::{StylusButton, TabletEvent, TabletManager};
 use laminis_viewport::Viewport;
 use slint::{ComponentHandle, ModelRc, VecModel};
-
-slint::include_modules!();
-
-enum CanvasEvent {
-    Resize { width: u32, height: u32 },
-    StrokeStart { pos: Vec2, pressure: f32, tilt: Vec2, is_eraser: bool },
-    StrokeMove { pos: Vec2, pressure: f32, tilt: Vec2 },
-    StrokeEnd { pos: Vec2 },
-    Pan { delta: Vec2 },
-    Zoom { delta: f32 },
-    Undo,
-    Redo,
-    ChangeSize { radius: f32 },
-    ChangeHardness { hardness: f32 },
-    ChangeSpacing { spacing: f32 },
-    ChangeAspectRatio { aspect_ratio: f32 },
-    ToggleIsotropic { is_isotropic: bool },
-    ChangeSmudgeRate { smudge_rate: f32 },
-    ChangeColorRate { color_rate: f32 },
-    ChangeWetEdge { wet_edge: f32 },
-    ChangeGrainDepth { grain_depth: f32 },
-    ChangeCurvePreset { preset_name: String },
-    ToggleAirbrush { enabled: bool },
-    ChangeSmoother { mode: SmoothingMode },
-    ChangePreset { preset: BrushPreset },
-    ChangeColor { color: [f32; 4] },
-    Eyedropper { pos: Vec2 },
-    AddLayer,
-    RemoveLayer { index: usize },
-    SelectLayer { index: usize },
-    ToggleLayerVisibility { index: usize },
-    CycleLayerBlendMode { index: usize },
-    ChangeLayerOpacity { index: usize, opacity: f32 },
-    ToggleLiveSync { enabled: bool },
-    SaveProject,
-    LoadProject,
-    ExportOra,
-    ExportGlb,
-    ExportPng,
-}
 
 struct CanvasGpu {
     canvas: Canvas,
@@ -105,109 +67,6 @@ fn sync_outliner(scene: &mut Scene, entities: &mut Vec<Entity>, model: &Rc<VecMo
         })
         .collect();
     model.set_vec(display_rows);
-}
-
-struct PaneState {
-    tree: PaneTree,
-    viewport: Rect,
-    metrics: LayoutMetrics,
-    maximized_leaf_id: Option<i32>,
-    cells_model: Rc<VecModel<PaneCell>>,
-    divider_drag: Option<DividerDragBaseline>,
-}
-
-fn build_pane_tree() -> PaneNode {
-    PaneNode::Split {
-        id: Some(1),
-        orientation: "horizontal".into(),
-        children: vec![
-            SplitChild {
-                size: 0.60,
-                node: PaneNode::Pane {
-                    id: 2,
-                    title: "2D Canvas".into(),
-                    view_type: "canvas".into(),
-                    props: serde_json::json!({}),
-                },
-            },
-            SplitChild {
-                size: 0.40,
-                node: PaneNode::Split {
-                    id: Some(3),
-                    orientation: "vertical".into(),
-                    children: vec![
-                        SplitChild {
-                            size: 0.60,
-                            node: PaneNode::Pane {
-                                id: 4,
-                                title: "3D Viewport".into(),
-                                view_type: "viewport".into(),
-                                props: serde_json::json!({}),
-                            },
-                        },
-                        SplitChild {
-                            size: 0.40,
-                            node: PaneNode::Pane {
-                                id: 5,
-                                title: "Sidebar".into(),
-                                view_type: "sidebar".into(),
-                                props: serde_json::json!({}),
-                            },
-                        },
-                    ],
-                },
-            },
-        ],
-    }
-}
-
-fn kind_str(kind: CellKind) -> &'static str {
-    match kind {
-        CellKind::Content => "content",
-        CellKind::TabLabel => "tab-label",
-        CellKind::TabAdd => "tab-add",
-        CellKind::DrawerRail => "drawer-rail",
-        CellKind::Divider => "divider",
-        CellKind::GroupFrame => "group-frame",
-        CellKind::Leaf => "leaf",
-        CellKind::Header => "header",
-    }
-}
-
-fn to_cell(r: &PaneRect) -> PaneCell {
-    PaneCell {
-        x: r.rect.x,
-        y: r.rect.y,
-        width: r.rect.w,
-        height: r.rect.h,
-        z: r.z,
-        kind: kind_str(r.kind).into(),
-        id: r.id,
-        child_id: r.child_id,
-        index: r.index,
-        extra: r.extra,
-        view_type: r.view_type.clone().into(),
-        title: r.title.clone().into(),
-        active: r.active,
-        menus: ModelRc::default(),
-    }
-}
-
-fn relayout_panes(state: &Rc<RefCell<PaneState>>, canvas_rect: &Rc<RefCell<Rect>>) {
-    let st = state.borrow();
-    let Some(root) = st.tree.root.as_ref() else { return };
-    let rects = layout_tree(root, st.viewport, &st.metrics, None, st.maximized_leaf_id);
-    for r in &rects {
-        if r.kind == CellKind::Content && r.view_type == "canvas" {
-            *canvas_rect.borrow_mut() = r.rect;
-        }
-    }
-    let cells: Vec<PaneCell> = rects
-        .iter()
-        .filter(|r| r.kind != CellKind::Leaf)
-        .map(to_cell)
-        .collect();
-    st.cells_model.set_vec(cells);
 }
 
 fn build_demo_scene() -> Result<(Scene, DemoNodes, Arc<Texture>)> {
@@ -264,10 +123,6 @@ fn build_demo_scene() -> Result<(Scene, DemoNodes, Arc<Texture>)> {
     let nodes = DemoNodes { spin_cube, rig };
     Ok((scene, nodes, spin_cube_texture))
 }
-
-const ORBIT_SENSITIVITY: f32 = 0.01;
-const PAN_SENSITIVITY: f32 = 0.002;
-const ZOOM_SENSITIVITY: f32 = 0.01;
 
 fn main() -> Result<()> {
     slint::BackendSelector::new()
@@ -393,16 +248,10 @@ fn main() -> Result<()> {
         }
     });
 
-    let pane_state = Rc::new(RefCell::new(PaneState {
-        tree: PaneTree::new(Some(build_pane_tree())),
-        viewport: Rect { x: 0.0, y: 0.0, w: 960.0, h: 640.0 },
-        metrics: LayoutMetrics { grid_unit: 20.0 },
-        maximized_leaf_id: None,
-        cells_model: Rc::new(VecModel::default()),
-        divider_drag: None,
-    }));
-    app.set_pane_cells(ModelRc::from(pane_state.borrow().cells_model.clone()));
-    relayout_panes(&pane_state, &canvas_rect);
+    let cells_model: Rc<VecModel<PaneCell>> = Rc::new(VecModel::default());
+    let pane_state = Rc::new(RefCell::new(PaneState::new()));
+    app.set_pane_cells(ModelRc::from(cells_model.clone()));
+    relayout_panes(&pane_state, &canvas_rect, &cells_model);
 
     let notifier_gpu = gpu.clone();
     let notifier_canvas = canvas_gpu.clone();
@@ -987,9 +836,10 @@ fn main() -> Result<()> {
 
     let relayout_state = pane_state.clone();
     let relayout_canvas_rect = canvas_rect.clone();
+    let relayout_cells_model = cells_model.clone();
     app.on_relayout(move |w, h| {
         relayout_state.borrow_mut().viewport = Rect { x: 0.0, y: 0.0, w, h };
-        relayout_panes(&relayout_state, &relayout_canvas_rect);
+        relayout_panes(&relayout_state, &relayout_canvas_rect, &relayout_cells_model);
     });
 
     let resize_start_state = pane_state.clone();
@@ -1000,13 +850,14 @@ fn main() -> Result<()> {
 
     let resize_state = pane_state.clone();
     let resize_canvas_rect = canvas_rect.clone();
+    let resize_cells_model = cells_model.clone();
     app.on_resize_divider(move |_split_id, _index, extra, total_delta_px| {
         let mut st = resize_state.borrow_mut();
         if let Some(baseline) = st.divider_drag {
             st.tree.resize_pair(baseline, extra, total_delta_px);
         }
         drop(st);
-        relayout_panes(&resize_state, &resize_canvas_rect);
+        relayout_panes(&resize_state, &resize_canvas_rect, &resize_cells_model);
     });
 
     let resize_end_state = pane_state.clone();
