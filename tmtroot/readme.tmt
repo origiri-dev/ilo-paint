@@ -1,15 +1,13 @@
-@config(
-  export: {
-    type: commonmark,
-    path: "README.md"
-  }
+::id(doc-readme)
+::export(
+  type: commonmark
+  path: "README.md"
 )
-@meta{
-  id: doc-readme,
+::meta(
   lang: en
-}
+)
 
-${macro.generated_by(self.path)}
+$macro.generated_by(self::path)
 
 =[ Laminis ]
 
@@ -22,6 +20,7 @@ Laminis combines 3D scene creation with a high-performance, GPU-first 2D paintin
 ==[ Key Features ]
 
 === [ GPU-First Paint Engine ]
+
 -| Complete Krita-grade stroke pipeline with stabilizer, weighted smoothing, and sub-pixel spline interpolation.
 -| Multi-sensor cubic Bézier response curves (Pressure, Speed, Drawing Angle, Tilt Elevation, Azimuth, Distance, Time, Random Jitter).
 -| Isotropic circular spacing and anisotropic elliptic spacing with chisel orientation angle.
@@ -41,10 +40,12 @@ Laminis combines 3D scene creation with a high-performance, GPU-first 2D paintin
 -| Native graphic tablet integration (Wayland tablet-v2 / Windows Ink) with pressure calibration curves and tilt.
 
 === [ 2D Canvas & 3D Viewport Live Sync ]
+
 -| Real-time GPU projection of the 2D canvas composite texture directly onto 3D scene models.
 -| Sub-millisecond GPU texture updates reflecting brush strokes in full resolution with zero runtime allocation.
 
 === [ Project Persistence & Interoperability ]
+
 -| OpenRaster (`.ora`) standard archive: Full multi-layer interoperability with Krita, GIMP, and MyPaint (including blend modes, layer opacity, and composite thumbnails).
 -| Unified `.laminis` portable project archive: Preserves complete 3D scene graph, camera, hierarchy, transforms, and full 2D multi-layer canvas layers in a single package.
 -| 3D glTF 2.0 / GLB export: Exports 3D models with live-painted textures directly baked into PBR material standards.
@@ -76,11 +77,11 @@ Laminis combines 3D scene creation with a high-performance, GPU-first 2D paintin
 ===[ Run Editor ]
 
 ```bash
-cargo run -p laminis-editor
+`` cargo run -p laminis-editor
 ```
 
 ===[ Run Tests ]
 
 ```bash
-cargo test --workspace
+`` cargo test --workspace
 ```

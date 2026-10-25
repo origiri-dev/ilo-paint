@@ -3,10 +3,7 @@
   pkgs,
   mkShell,
   fenix,
-  tmtbook,
-  tomet,
-  tomet-lsp,
-  twrit,
+  tools,
   ...
 }:
 let
@@ -21,21 +18,21 @@ let
     ])
   ];
 in
-mkShell {
+mkShell rec {
   hardeningDisable = [ "fortify" ];
+
   buildInputs = with pkgs; [
     #= Develop
-    tomet
-    tomet-lsp
-    tmtbook
-    twrit
-    deno
+    tools
+    just
     #== Slint
     slint-lsp
     slint-viewer
+    slint-tr-extractor
     #== Build
     pkg-config
     cmake
+    ninja
     llvmPackages.libclang
     python3
     uv
@@ -45,13 +42,22 @@ mkShell {
     cargo-outdated
     cargo-nextest
     wasm-bindgen-cli
+    mold
+    stdenv.cc.cc.lib # Skia's prebuilt binary links against libstdc++
 
     #= Runtime
+    #== Wayland & Desktop
     wayland
     libxkbcommon
+    libinput
+    pipewire
+    alsa-lib
+    openssl
+    glib
     fontconfig
     freetype
-    stdenv.cc.cc.lib # Skia's prebuilt binary links against libstdc++
+    fcitx5
+
     #== Graphics
     libGL
     mesa
@@ -67,26 +73,35 @@ mkShell {
     + "-isystem ${pkgs.stdenv.cc.libc.dev}/include";
 
   PKG_CONFIG_PATH = lib.makeSearchPathOutput "dev" "lib/pkgconfig" [
+    pkgs.openssl
     pkgs.fontconfig
     pkgs.freetype
     pkgs.wayland
     pkgs.libxkbcommon
+    pkgs.alsa-lib
+    pkgs.fcitx5
   ];
 
   LD_LIBRARY_PATH =
     lib.makeLibraryPath [
+      pkgs.openssl
       pkgs.wayland
       pkgs.libxkbcommon
+      pkgs.pipewire
+      pkgs.alsa-lib
       pkgs.fontconfig
       pkgs.freetype
       pkgs.mesa
       pkgs.libGL
       pkgs.vulkan-loader
+      pkgs.fcitx5
       pkgs.stdenv.cc.cc.lib
     ]
     + ":/run/opengl-driver/lib";
 
+  VK_LAYER_PATH = "${pkgs.vulkan-validation-layers}/share/vulkan/explicit_layer.d";
+
   shellHook = ''
-    echo "🧪 Rust Rafgra"
+    echo "🍙 Origiri dev shell (Rust + Slint + Tomet)"
   '';
 }
