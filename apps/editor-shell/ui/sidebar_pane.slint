@@ -1,0 +1,466 @@
+import { Tokens, Ground } from "@origiri/tokens.slint";
+import {
+    ActionButton,
+    AdaptiveToggleGroup,
+    ButtonEmphasis,
+    IconButton,
+    PressableWash,
+    Section,
+    SectionLabel,
+    Separator,
+    TabBar,
+    ToggleSwitch,
+    ValueSlider,
+} from "@origiri/widgets.slint";
+import { Icon, TablerIcons } from "@origiri-icons/icons.slint";
+import { LayerRow, OutlinerRow } from "types.slint";
+
+component PresetRow inherits PressableWash {
+    in property <image> icon;
+    in property <string> label;
+
+    ground: Ground.surface;
+    focus-ring-inset: true;
+    height: Tokens.control-height;
+
+    HorizontalLayout {
+        padding-left: Tokens.spacing-medium;
+        padding-right: Tokens.spacing-medium;
+        spacing: Tokens.spacing-small;
+        alignment: start;
+
+        VerticalLayout {
+            alignment: center;
+            Icon {
+                source: root.icon;
+                colorize: root.selected ? Tokens.accent : Tokens.on(Ground.surface).text-secondary;
+                width: 15px;
+                height: 15px;
+            }
+        }
+
+        Text {
+            horizontal-stretch: 1;
+            text: root.label;
+            color: Tokens.text-primary;
+            font-size: Tokens.font-size-small;
+            font-weight: root.selected ? 600 : 400;
+            vertical-alignment: center;
+            overflow: elide;
+        }
+    }
+}
+
+export component SidebarPane inherits Rectangle {
+    // Sits on the pane's own `PaneGrounds` layer; paints no second background.
+    background: transparent;
+
+    in-out property <string> sidebar-tab: "layers";
+    in property <[LayerRow]> layer-rows: [];
+    in property <int> active-layer-index: 0;
+    in property <[OutlinerRow]> outliner-rows: [];
+
+    in-out property <string> brush-preset-name: "Ink Pen";
+    in-out property <float> brush-size: 16.0;
+    in-out property <float> brush-hardness: 0.8;
+    in-out property <float> brush-spacing: 0.12;
+    in-out property <float> brush-aspect-ratio: 1.0;
+    in-out property <bool> brush-is-isotropic: true;
+    in-out property <float> brush-smudge-rate: 0.0;
+    in-out property <float> brush-color-rate: 1.0;
+    in-out property <float> brush-wet-edge: 0.0;
+    in-out property <float> brush-grain-depth: 0.5;
+    in-out property <string> brush-curve-preset: "Linear";
+    in-out property <bool> brush-airbrush-enabled: false;
+
+    callback layer-selected(int);
+    callback layer-add-requested();
+    callback layer-remove-requested(int);
+    callback layer-visibility-toggled(int);
+    callback layer-blend-mode-cycle(int);
+    callback layer-opacity-changed(int, float);
+
+    callback outliner-row-clicked(int);
+
+    callback preset-selected(string);
+    callback brush-size-changed(float);
+    callback brush-hardness-changed(float);
+    callback brush-spacing-changed(float);
+    callback brush-aspect-ratio-changed(float);
+    callback brush-isotropic-toggled(bool);
+    callback brush-smudge-rate-changed(float);
+    callback brush-color-rate-changed(float);
+    callback brush-wet-edge-changed(float);
+    callback brush-grain-depth-changed(float);
+    callback brush-curve-preset-changed(string);
+    callback brush-airbrush-toggled(bool);
+
+    VerticalLayout {
+        alignment: stretch;
+        spacing: 0px;
+
+        TabBar {
+            ground: Ground.surface;
+            current-index: root.sidebar-tab == "outliner" ? 1 : root.sidebar-tab == "brush" ? 2 : 0;
+            tabs: [
+                { id: "layers", title: "Layers", icon: TablerIcons.stack-2, has-icon: true },
+                { id: "outliner", title: "Outliner", icon: TablerIcons.cube, has-icon: true },
+                { id: "brush", title: "Brush", icon: TablerIcons.brush, has-icon: true },
+            ];
+            tab-selected(_index, id) => {
+                root.sidebar-tab = id;
+            }
+        }
+
+        Separator {}
+
+        if root.sidebar-tab == "layers": VerticalLayout {
+            vertical-stretch: 1;
+            alignment: stretch;
+            spacing: 0px;
+
+            // Layer Actions Bar
+            HorizontalLayout {
+                padding: Tokens.spacing-small;
+                spacing: Tokens.spacing-small;
+                alignment: start;
+
+                ActionButton {
+                    text: "+ Layer";
+                    emphasis: ButtonEmphasis.primary;
+                    clicked => { root.layer-add-requested(); }
+                }
+
+                ActionButton {
+                    text: "Delete";
+                    emphasis: ButtonEmphasis.destructive;
+                    clicked => { root.layer-remove-requested(root.active-layer-index); }
+                }
+            }
+
+            Separator {}
+
+            Flickable {
+                vertical-stretch: 1;
+                content-height: layers-list.preferred-height;
+
+                layers-list := VerticalLayout {
+                    width: parent.width;
+                    padding: Tokens.spacing-small;
+                    spacing: Tokens.spacing-small / 2;
+                    alignment: start;
+
+                    for row[i] in root.layer-rows: PressableWash {
+                        ground: Ground.surface;
+                        selected: row.active;
+                        focus-ring-inset: true;
+                        height: max(Tokens.control-height + 4px, 34px);
+                        clicked => { root.layer-selected(i); }
+
+                        HorizontalLayout {
+                            padding-left: Tokens.spacing-small;
+                            padding-right: Tokens.spacing-small;
+                            spacing: Tokens.spacing-small;
+                            alignment: start;
+
+                            VerticalLayout {
+                                alignment: center;
+                                IconButton {
+                                    ground: Ground.surface;
+                                    size: Tokens.target-min;
+                                    icon: row.visible ? TablerIcons.eye : TablerIcons.eye-off;
+                                    icon-size: 14px;
+                                    selected: row.visible;
+                                    accessible-label: row.visible ? "Hide layer" : "Show layer";
+                                    clicked => { root.layer-visibility-toggled(i); }
+                                }
+                            }
+
+                            Text {
+                                horizontal-stretch: 1;
+                                text: row.name;
+                                color: Tokens.text-primary;
+                                font-size: Tokens.font-size-small;
+                                font-weight: row.active ? 600 : 400;
+                                vertical-alignment: center;
+                                overflow: elide;
+                            }
+
+                            VerticalLayout {
+                                alignment: center;
+                                ActionButton {
+                                    text: row.blend_mode;
+                                    clicked => { root.layer-blend-mode-cycle(i); }
+                                }
+                            }
+
+                            VerticalLayout {
+                                alignment: center;
+                                ActionButton {
+                                    text: Math.round(row.opacity * 100) + "%";
+                                    clicked => {
+                                        if (row.opacity > 0.8) {
+                                            root.layer-opacity-changed(i, 0.75);
+                                        } else if (row.opacity > 0.6) {
+                                            root.layer-opacity-changed(i, 0.50);
+                                        } else if (row.opacity > 0.3) {
+                                            root.layer-opacity-changed(i, 0.25);
+                                        } else {
+                                            root.layer-opacity-changed(i, 1.0);
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+
+        if root.sidebar-tab == "outliner": Flickable {
+            vertical-stretch: 1;
+            content-height: outliner-list.preferred-height;
+
+            outliner-list := VerticalLayout {
+                width: parent.width;
+                padding: Tokens.spacing-small;
+                spacing: Tokens.spacing-small / 2;
+                alignment: start;
+
+                for row[i] in root.outliner-rows: PressableWash {
+                    ground: Ground.surface;
+                    selected: row.selected;
+                    focus-ring-inset: true;
+                    height: Tokens.control-height;
+                    clicked => { root.outliner-row-clicked(i); }
+
+                    HorizontalLayout {
+                        padding-left: Tokens.spacing-medium;
+                        padding-right: Tokens.spacing-medium;
+                        spacing: Tokens.spacing-small;
+                        alignment: start;
+
+                        VerticalLayout {
+                            alignment: center;
+                            Icon {
+                                source: TablerIcons.cube;
+                                colorize: row.selected ? Tokens.accent : Tokens.on(Ground.surface).text-secondary;
+                                width: 14px;
+                                height: 14px;
+                            }
+                        }
+
+                        Text {
+                            horizontal-stretch: 1;
+                            text: row.name;
+                            color: Tokens.text-primary;
+                            font-size: Tokens.font-size-normal;
+                            font-weight: row.selected ? 600 : 400;
+                            vertical-alignment: center;
+                            overflow: elide;
+                        }
+                    }
+                }
+            }
+        }
+
+        if root.sidebar-tab == "brush": Flickable {
+            vertical-stretch: 1;
+            content-height: brush-content.preferred-height;
+
+            brush-content := VerticalLayout {
+                width: parent.width;
+                padding: Tokens.spacing-small;
+                spacing: Tokens.spacing-small;
+                alignment: start;
+
+                Section {
+                    title: "Brush Presets";
+                    compact: true;
+                    collapsible: true;
+
+                    VerticalLayout {
+                        spacing: Tokens.spacing-small / 2;
+
+                        PresetRow {
+                            icon: TablerIcons.fountain;
+                            label: "Ink Pen (Inking & Lineart)";
+                            selected: root.brush-preset-name == "Ink Pen" || root.brush-preset-name == "Hard Round";
+                            clicked => { root.preset-selected("Ink Pen"); }
+                        }
+                        PresetRow {
+                            icon: TablerIcons.spray;
+                            label: "Soft Airbrush (Continuous Spray)";
+                            selected: root.brush-preset-name == "Soft Airbrush";
+                            clicked => { root.preset-selected("Soft Airbrush"); }
+                        }
+                        PresetRow {
+                            icon: TablerIcons.pencil;
+                            label: "Chalk / Pencil (Paper Tooth)";
+                            selected: root.brush-preset-name == "Chalk / Pencil" || root.brush-preset-name == "Pencil";
+                            clicked => { root.preset-selected("Chalk / Pencil"); }
+                        }
+                        PresetRow {
+                            icon: TablerIcons.writing;
+                            label: "Calligraphy Chisel (Elliptic)";
+                            selected: root.brush-preset-name == "Calligraphy Chisel" || root.brush-preset-name == "Calligraphy";
+                            clicked => { root.preset-selected("Calligraphy Chisel"); }
+                        }
+                        PresetRow {
+                            icon: TablerIcons.droplet;
+                            label: "Watercolor Wet (Wet Edge)";
+                            selected: root.brush-preset-name == "Watercolor Wet";
+                            clicked => { root.preset-selected("Watercolor Wet"); }
+                        }
+                        PresetRow {
+                            icon: TablerIcons.palette;
+                            label: "Oil Paint Smudge (Color Pickup)";
+                            selected: root.brush-preset-name == "Oil Paint Smudge";
+                            clicked => { root.preset-selected("Oil Paint Smudge"); }
+                        }
+                        PresetRow {
+                            icon: TablerIcons.eraser;
+                            label: "Eraser";
+                            selected: root.brush-preset-name == "Eraser";
+                            clicked => { root.preset-selected("Eraser"); }
+                        }
+                    }
+                }
+
+                Section {
+                    title: "Tip Geometry";
+                    compact: true;
+                    collapsible: true;
+
+                    ValueSlider {
+                        label: "Radius (px)";
+                        value <=> root.brush-size;
+                        minimum: 2.0;
+                        maximum: 120.0;
+                        step: 1.0;
+                        decimals: 0;
+                        value-changed(v) => { root.brush-size-changed(v); }
+                    }
+
+                    ValueSlider {
+                        label: "Hardness";
+                        value <=> root.brush-hardness;
+                        minimum: 0.0;
+                        maximum: 1.0;
+                        step: 0.05;
+                        decimals: 2;
+                        value-changed(v) => { root.brush-hardness-changed(v); }
+                    }
+
+                    ValueSlider {
+                        label: "Spacing";
+                        value <=> root.brush-spacing;
+                        minimum: 0.02;
+                        maximum: 0.40;
+                        step: 0.01;
+                        decimals: 2;
+                        value-changed(v) => { root.brush-spacing-changed(v); }
+                    }
+
+                    ValueSlider {
+                        label: "Aspect Ratio";
+                        value <=> root.brush-aspect-ratio;
+                        minimum: 1.0;
+                        maximum: 4.0;
+                        step: 0.1;
+                        decimals: 2;
+                        value-changed(v) => { root.brush-aspect-ratio-changed(v); }
+                    }
+
+                    ToggleSwitch {
+                        ground: Ground.surface;
+                        text: root.brush-is-isotropic ? "Circular (Isotropic) Spacing" : "Elliptic (Anisotropic) Spacing";
+                        checked <=> root.brush-is-isotropic;
+                        toggled(v) => { root.brush-isotropic-toggled(v); }
+                    }
+                }
+
+                Section {
+                    title: "Wet Paint & Color Pickup";
+                    compact: true;
+                    collapsible: true;
+
+                    ValueSlider {
+                        label: "Smudge Rate";
+                        value <=> root.brush-smudge-rate;
+                        minimum: 0.0;
+                        maximum: 1.0;
+                        step: 0.05;
+                        decimals: 2;
+                        value-changed(v) => { root.brush-smudge-rate-changed(v); }
+                    }
+
+                    ValueSlider {
+                        label: "Color Rate";
+                        value <=> root.brush-color-rate;
+                        minimum: 0.0;
+                        maximum: 1.0;
+                        step: 0.05;
+                        decimals: 2;
+                        value-changed(v) => { root.brush-color-rate-changed(v); }
+                    }
+
+                    ValueSlider {
+                        label: "Wet Edge Fringing";
+                        value <=> root.brush-wet-edge;
+                        minimum: 0.0;
+                        maximum: 1.0;
+                        step: 0.05;
+                        decimals: 2;
+                        value-changed(v) => { root.brush-wet-edge-changed(v); }
+                    }
+
+                    ValueSlider {
+                        label: "Paper Tooth Grain";
+                        value <=> root.brush-grain-depth;
+                        minimum: 0.0;
+                        maximum: 1.0;
+                        step: 0.05;
+                        decimals: 2;
+                        value-changed(v) => { root.brush-grain-depth-changed(v); }
+                    }
+                }
+
+                Section {
+                    title: "Dynamics & Bézier Response";
+                    compact: true;
+                    collapsible: true;
+
+                    AdaptiveToggleGroup {
+                        width: 100%;
+                        items: [
+                            { id: "Linear", label: "Linear" },
+                            { id: "Ease In", label: "Ease In" },
+                            { id: "Ease Out", label: "Ease Out" },
+                            { id: "S-Curve", label: "S-Curve" },
+                            { id: "Inverted", label: "Invert" },
+                        ];
+                        selected-id <=> root.brush-curve-preset;
+                        selected(id) => { root.brush-curve-preset-changed(id); }
+                    }
+                }
+
+                Section {
+                    title: "Airbrush Timing";
+                    compact: true;
+                    collapsible: true;
+                    has-switch: true;
+                    switch-checked <=> root.brush-airbrush-enabled;
+                    switch-toggled(v) => { root.brush-airbrush-toggled(v); }
+
+                    SectionLabel {
+                        secondary: true;
+                        text: root.brush-airbrush-enabled
+                            ? "Continuous Airbrush Spray: ACTIVE (50 dabs/s)"
+                            : "Airbrush Spray: INACTIVE (Distance Only)";
+                    }
+                }
+            }
+        }
+    }
+}

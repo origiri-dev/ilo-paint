@@ -132,6 +132,8 @@ fn main() -> Result<()> {
         .select()?;
 
     let app = AppWindow::new()?;
+    laminis_editor_shell::theme::apply_native(&app);
+    let _theme_watch = laminis_editor_shell::theme::watch_native(&app);
     let gpu: Rc<RefCell<Option<ViewportGpu>>> = Rc::new(RefCell::new(None));
     let canvas_gpu: Rc<RefCell<Option<CanvasGpu>>> = Rc::new(RefCell::new(None));
     let canvas_events: Rc<RefCell<Vec<CanvasEvent>>> = Rc::new(RefCell::new(Vec::new()));
@@ -266,8 +268,7 @@ fn main() -> Result<()> {
                 let result = (|| -> Result<ViewportGpu> {
                     let ctx = unsafe { VulkanContext::from_wgpu(device, queue) }?;
                     let viewport = unsafe { Viewport::new(&ctx) }?;
-                    let mut bridge = ViewportBridge::new(960, 640);
-                    bridge.ensure_texture(device)?;
+                    let bridge = ViewportBridge::new(960, 640);
                     let (mut scene, nodes, spin_cube_texture) = build_demo_scene()?;
                     let outliner_model = Rc::new(VecModel::default());
                     let mut outliner_entities = Vec::new();
@@ -287,9 +288,6 @@ fn main() -> Result<()> {
                 match result {
                     Ok(created) => {
                         if let Some(app) = notifier_app.upgrade() {
-                            if let Ok(image) = created.bridge.to_slint_image() {
-                                app.set_viewport_image(image);
-                            }
                             app.set_outliner_rows(ModelRc::from(created.outliner_model.clone()));
                         }
                         *notifier_gpu.borrow_mut() = Some(created);
@@ -299,8 +297,7 @@ fn main() -> Result<()> {
 
                 // Initialize 2D Canvas engine
                 let canvas_result = (|| -> Result<CanvasGpu> {
-                    let mut bridge = ViewportBridge::new(960, 640);
-                    bridge.ensure_texture(device)?;
+                    let bridge = ViewportBridge::new(960, 640);
                     let canvas = Canvas::new(device, 2048, 2048, wgpu::TextureFormat::Rgba8Unorm);
                     let preset = BrushPreset::HardRound;
                     let settings = preset.create_settings([0.12, 0.12, 0.15, 1.0], 16.0);
@@ -320,9 +317,6 @@ fn main() -> Result<()> {
                 match canvas_result {
                     Ok(created) => {
                         if let Some(app) = notifier_app.upgrade() {
-                            if let Ok(image) = created.bridge.to_slint_image() {
-                                app.set_canvas_image(image);
-                            }
                             let rows: Vec<LayerRow> = created.canvas.layers.iter().enumerate().map(|(i, l)| LayerRow {
                                 id: l.id as i32,
                                 name: l.name.clone().into(),
@@ -355,25 +349,23 @@ fn main() -> Result<()> {
                         }
                         g.scene.update();
 
-                        let frame = (|| -> Result<bool> {
+                        let frame = (|| -> Result<Option<slint::Image>> {
                             let (width, height) = (g.bridge.width(), g.bridge.height());
-                            let (texture, recreated) = g.bridge.ensure_texture(device)?;
+                            let frame = g.bridge.begin_frame(device);
                             unsafe {
                                 g.viewport.render_to_texture(
-                                    device, queue, texture, width, height, &mut g.scene, &g.camera,
+                                    device, queue, frame.texture(), width, height, &mut g.scene, &g.camera,
                                 )
                             }?;
-                            Ok(recreated)
+                            frame.finish()
                         })();
                         match frame {
-                            Ok(true) => {
-                                if let (Some(app), Ok(image)) =
-                                    (notifier_app.upgrade(), g.bridge.to_slint_image())
-                                {
+                            Ok(Some(image)) => {
+                                if let Some(app) = notifier_app.upgrade() {
                                     app.set_viewport_image(image);
                                 }
                             }
-                            Ok(false) => {}
+                            Ok(None) => {}
                             Err(err) => eprintln!("laminis: frame render failed: {err:#}"),
                         }
                     }
@@ -761,13 +753,11 @@ fn main() -> Result<()> {
                         if cg.needs_redraw || did_paint {
                             cg.needs_redraw = false;
                             let res: Result<()> = (|| {
-                                let (tex, recreated) = cg.bridge.ensure_texture(device)?;
-                                let view = tex.create_view(&wgpu::TextureViewDescriptor::default());
+                                let frame = cg.bridge.begin_frame(device);
+                                let view = frame.view();
                                 cg.canvas.composite(device, queue, &mut encoder, &view);
-                                queue.submit([encoder.finish()]);
-
-                                if recreated || did_paint {
-                                    if let (Some(app), Ok(image)) = (notifier_app.upgrade(), cg.bridge.to_slint_image()) {
+                                if let Some(image) = frame.submit(encoder, queue)? {
+                                    if let Some(app) = notifier_app.upgrade() {
                                         app.set_canvas_image(image);
                                     }
                                 }

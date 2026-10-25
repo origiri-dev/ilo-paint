@@ -1,0 +1,332 @@
+import { Tokens, Ground } from "@origiri/tokens.slint";
+import {
+    ActionButton,
+    Badge,
+    ButtonEmphasis,
+    ColorSwatchRow,
+    Raised,
+    ToggleButton,
+    VerticalSeparator,
+} from "@origiri/widgets.slint";
+import { TablerIcons } from "@origiri-icons/icons.slint";
+
+export component CanvasPane inherits FocusScope {
+    in property <image> canvas-image;
+    in-out property <float> brush-size: 16.0;
+    in-out property <string> brush-preset-name: "Ink Pen";
+    in-out property <string> brush-smoother-name: "Stabilizer";
+    in property <string> tablet-info: "Tablet: Ready";
+    in-out property <bool> live-sync-enabled: true;
+    in-out property <color> current-color: #000000;
+    in property <[color]> palette: [];
+    in property <string> status-message: "Ready";
+
+    callback canvas-resized(length, length);
+    callback canvas-stroke-start(length, length, float);
+    callback canvas-stroke-move(length, length, float);
+    callback canvas-stroke-end(length, length);
+    callback canvas-panned(length, length);
+    callback canvas-zoomed(length);
+    callback canvas-undo();
+    callback canvas-redo();
+    callback canvas-eyedropper(length, length);
+    callback brush-size-changed(float);
+    callback brush-smoother-changed(string);
+    callback preset-selected(string);
+    callback live-sync-toggled(bool);
+    callback color-selected(color);
+
+    callback project-save-requested();
+    callback project-load-requested();
+    callback export-ora-requested();
+    callback export-glb-requested();
+    callback export-png-requested();
+
+    init => { self.focus(); }
+
+    key-pressed(event) => {
+        if (event.modifiers.control && (event.text == "z" || event.text == "Z")) {
+            if (event.modifiers.shift) {
+                root.canvas-redo();
+            } else {
+                root.canvas-undo();
+            }
+            accept
+        } else if (event.modifiers.control && (event.text == "y" || event.text == "Y")) {
+            root.canvas-redo();
+            accept
+        } else if (event.modifiers.control && (event.text == "s" || event.text == "S")) {
+            if (event.modifiers.shift) {
+                root.export-ora-requested();
+            } else {
+                root.project-save-requested();
+            }
+            accept
+        } else if (event.modifiers.control && (event.text == "o" || event.text == "O")) {
+            root.project-load-requested();
+            accept
+        } else if (event.modifiers.control && (event.text == "e" || event.text == "E")) {
+            if (event.modifiers.shift) {
+                root.export-glb-requested();
+            } else {
+                root.export-png-requested();
+            }
+            accept
+        } else if (event.text == "[") {
+            root.brush-size = Math.max(2.0, root.brush-size - 4.0);
+            root.brush-size-changed(root.brush-size);
+            accept
+        } else if (event.text == "]") {
+            root.brush-size = Math.min(200.0, root.brush-size + 4.0);
+            root.brush-size-changed(root.brush-size);
+            accept
+        } else {
+            reject
+        }
+    }
+
+    canvas-cell := Rectangle {
+        width: 100%;
+        height: 100%;
+
+        init => { root.canvas-resized(self.width, self.height); }
+        changed width => { root.canvas-resized(self.width, self.height); }
+        changed height => { root.canvas-resized(self.width, self.height); }
+
+        Image {
+            source: root.canvas-image;
+            width: 100%;
+            height: 100%;
+        }
+
+        // Drawing surface input layer sits beneath the floating HUDs so HUD
+        // controls receive clicks directly.
+        TouchArea {
+            width: 100%;
+            height: 100%;
+
+            property <bool> drawing: false;
+            property <bool> panning: false;
+            property <length> last-x;
+            property <length> last-y;
+
+            pointer-event(event) => {
+                if (event.kind == PointerEventKind.down) {
+                    last-x = self.mouse-x;
+                    last-y = self.mouse-y;
+                    if (event.modifiers.alt && event.button == PointerEventButton.left) {
+                        root.canvas-eyedropper(self.mouse-x, self.mouse-y);
+                    } else if (event.button == PointerEventButton.left) {
+                        drawing = true;
+                        root.canvas-stroke-start(self.mouse-x, self.mouse-y, 1.0);
+                    } else if (event.button == PointerEventButton.middle || event.button == PointerEventButton.right) {
+                        panning = true;
+                    }
+                } else if (event.kind == PointerEventKind.up || event.kind == PointerEventKind.cancel) {
+                    if (drawing) {
+                        drawing = false;
+                        root.canvas-stroke-end(self.mouse-x, self.mouse-y);
+                    }
+                    panning = false;
+                }
+            }
+
+            moved => {
+                if (drawing) {
+                    root.canvas-stroke-move(self.mouse-x, self.mouse-y, 1.0);
+                } else if (panning) {
+                    root.canvas-panned(self.mouse-x - last-x, self.mouse-y - last-y);
+                }
+                last-x = self.mouse-x;
+                last-y = self.mouse-y;
+            }
+
+            scroll-event(event) => {
+                root.canvas-zoomed(event.delta-y);
+                accept
+            }
+        }
+
+        // Top-left Brush HUD
+        brush-hud := Raised {
+            x: Tokens.spacing-medium;
+            y: Tokens.spacing-medium;
+            width: min(brush-hud-row.preferred-width, max(0px, parent.width - Tokens.spacing-medium * 2));
+            height: brush-hud-row.preferred-height;
+            clip: true;
+
+            brush-hud-row := HorizontalLayout {
+                padding: Tokens.spacing-small;
+                spacing: Tokens.spacing-small;
+                alignment: start;
+
+                // Active Color Swatch
+                VerticalLayout {
+                    alignment: center;
+                    Rectangle {
+                        width: 22px;
+                        height: 22px;
+                        border-radius: 11px;
+                        background: root.current-color;
+                        border-width: 2px;
+                        border-color: Tokens.on(Ground.raised).border-hover;
+                    }
+                }
+
+                ActionButton {
+                    text: root.brush-preset-name;
+                    clicked => {
+                        if (root.brush-preset-name == "Ink Pen" || root.brush-preset-name == "Hard Round") {
+                            root.brush-preset-name = "Soft Airbrush";
+                        } else if (root.brush-preset-name == "Soft Airbrush") {
+                            root.brush-preset-name = "Chalk / Pencil";
+                        } else if (root.brush-preset-name == "Chalk / Pencil" || root.brush-preset-name == "Pencil") {
+                            root.brush-preset-name = "Calligraphy Chisel";
+                        } else if (root.brush-preset-name == "Calligraphy Chisel" || root.brush-preset-name == "Calligraphy") {
+                            root.brush-preset-name = "Watercolor Wet";
+                        } else if (root.brush-preset-name == "Watercolor Wet") {
+                            root.brush-preset-name = "Oil Paint Smudge";
+                        } else if (root.brush-preset-name == "Oil Paint Smudge") {
+                            root.brush-preset-name = "Eraser";
+                        } else {
+                            root.brush-preset-name = "Ink Pen";
+                        }
+                        root.preset-selected(root.brush-preset-name);
+                    }
+                }
+
+                Text {
+                    text: "Size " + Math.round(root.brush-size);
+                    color: Tokens.text-primary;
+                    font-size: Tokens.font-size-small;
+                    vertical-alignment: center;
+                }
+
+                VerticalSeparator {}
+
+                ActionButton {
+                    text: root.brush-smoother-name;
+                    clicked => {
+                        if (root.brush-smoother-name == "Stabilizer") {
+                            root.brush-smoother-name = "Weighted";
+                        } else if (root.brush-smoother-name == "Weighted") {
+                            root.brush-smoother-name = "None";
+                        } else {
+                            root.brush-smoother-name = "Stabilizer";
+                        }
+                        root.brush-smoother-changed(root.brush-smoother-name);
+                    }
+                }
+
+                VerticalSeparator {}
+
+                VerticalLayout {
+                    alignment: center;
+                    Badge {
+                        text: root.tablet-info;
+                        variant: root.tablet-info == "Tablet: Native" ? "success" : "neutral";
+                    }
+                }
+
+                VerticalSeparator {}
+
+                ToggleButton {
+                    text: "3D Sync";
+                    icon: TablerIcons.refresh;
+                    checked <=> root.live-sync-enabled;
+                    toggled(v) => { root.live-sync-toggled(v); }
+                }
+            }
+        }
+
+        // Swatches Bar directly underneath the Brush HUD
+        swatches-hud := Raised {
+            x: Tokens.spacing-medium;
+            y: brush-hud.y + brush-hud.height + Tokens.spacing-small;
+            width: min(swatches-layout.preferred-width, max(0px, parent.width - Tokens.spacing-medium * 2));
+            height: swatches-layout.preferred-height;
+
+            swatches-layout := HorizontalLayout {
+                padding: Tokens.spacing-small;
+
+                ColorSwatchRow {
+                    ground: Ground.raised;
+                    swatches: root.palette;
+                    selected-color: root.current-color;
+                    columns: 12;
+                    picked(i) => {
+                        root.current-color = root.palette[i];
+                        root.color-selected(root.palette[i]);
+                    }
+                }
+            }
+        }
+
+        // Top-right Project Save & Export HUD
+        file-hud := Raised {
+            x: max(Tokens.spacing-medium, parent.width - self.width - Tokens.spacing-medium);
+            y: Tokens.spacing-medium;
+            width: min(file-hud-row.preferred-width, max(0px, parent.width - Tokens.spacing-medium * 2));
+            height: file-hud-row.preferred-height;
+            clip: true;
+
+            file-hud-row := HorizontalLayout {
+                padding: Tokens.spacing-small;
+                spacing: Tokens.spacing-small;
+                alignment: start;
+
+                ActionButton {
+                    text: "Save";
+                    emphasis: ButtonEmphasis.primary;
+                    clicked => { root.project-save-requested(); }
+                }
+
+                ActionButton {
+                    text: "Open";
+                    clicked => { root.project-load-requested(); }
+                }
+
+                VerticalSeparator {}
+
+                ActionButton {
+                    text: "ORA";
+                    clicked => { root.export-ora-requested(); }
+                }
+
+                ActionButton {
+                    text: "GLB";
+                    clicked => { root.export-glb-requested(); }
+                }
+
+                ActionButton {
+                    text: "PNG";
+                    clicked => { root.export-png-requested(); }
+                }
+            }
+        }
+
+        // Status banner below File HUD
+        status-hud := Raised {
+            x: max(Tokens.spacing-medium, parent.width - self.width - Tokens.spacing-medium);
+            y: file-hud.y + file-hud.height + Tokens.spacing-small;
+            width: min(max(file-hud.width, status-row.preferred-width), max(0px, parent.width - Tokens.spacing-medium * 2));
+            height: status-row.preferred-height;
+
+            status-row := HorizontalLayout {
+                padding-left: Tokens.spacing-medium;
+                padding-right: Tokens.spacing-medium;
+                padding-top: Tokens.spacing-small;
+                padding-bottom: Tokens.spacing-small;
+
+                Text {
+                    text: root.status-message;
+                    color: Tokens.on(Ground.raised).text-secondary;
+                    font-size: Tokens.font-size-small;
+                    vertical-alignment: center;
+                    horizontal-alignment: center;
+                    overflow: elide;
+                }
+            }
+        }
+    }
+}

@@ -1,76 +1,13 @@
-import { PaneHost, PaneCell } from "@origiri/widgets.slint";
+import { PaneHost, PaneGrounds, PaneCell } from "@origiri/widgets.slint";
+import { Tokens } from "@origiri/tokens.slint";
 
-struct OutlinerRow {
-    name: string,
-    selected: bool,
-}
+import { OutlinerRow, LayerRow } from "types.slint";
+import { CanvasPane } from "canvas_pane.slint";
+import { ViewportPane } from "viewport_pane.slint";
+import { SidebarPane } from "sidebar_pane.slint";
 
-struct LayerRow {
-    id: int,
-    name: string,
-    visible: bool,
-    opacity: float,
-    blend_mode: string,
-    active: bool,
-}
-
-component SliderBar inherits Rectangle {
-    in-out property <float> value: 0.5;
-    in property <float> min: 0.0;
-    in property <float> max: 1.0;
-    in property <string> label: "";
-    in property <string> suffix: "";
-    callback changed(float);
-
-    height: 28px;
-    background: #181820;
-    border-radius: 4px;
-    border-width: 1px;
-    border-color: #2a2a36;
-
-    track := Rectangle {
-        x: 2px;
-        y: 2px;
-        width: parent.width - 4px;
-        height: parent.height - 4px;
-        clip: true;
-
-        fill := Rectangle {
-            x: 0px;
-            y: 0px;
-            width: (parent.width * ((root.value - root.min) / Math.max(0.001, root.max - root.min))).clamp(0px, parent.width);
-            height: 100%;
-            background: #233b55;
-            border-radius: 2px;
-        }
-
-        Text {
-            x: 8px;
-            text: root.label + ": " + (Math.round(root.value * 100.0) / 100.0) + root.suffix;
-            color: #d0d0e0;
-            font-size: 11px;
-            vertical-alignment: center;
-            height: 100%;
-        }
-
-        TouchArea {
-            width: 100%;
-            height: 100%;
-            moved => {
-                if (self.pressed) {
-                    let ratio = (self.mouse-x / self.width).clamp(0.0, 1.0);
-                    root.value = root.min + ratio * (root.max - root.min);
-                    root.changed(root.value);
-                }
-            }
-            clicked => {
-                let ratio = (self.mouse-x / self.width).clamp(0.0, 1.0);
-                root.value = root.min + ratio * (root.max - root.min);
-                root.changed(root.value);
-            }
-        }
-    }
-}
+export { Tokens } from "@origiri/tokens.slint";
+export { OutlinerRow, LayerRow } from "types.slint";
 
 export component AppWindow inherits Window {
     title: "Laminis";
@@ -78,6 +15,7 @@ export component AppWindow inherits Window {
     preferred-height: 640px;
     min-width: 480px;
     min-height: 320px;
+    background: Tokens.window-background;
 
     in-out property <image> viewport-image;
     in-out property <image> canvas-image;
@@ -158,7 +96,6 @@ export component AppWindow inherits Window {
     callback gizmo-mode-requested(string);
     callback outliner-row-clicked(int);
 
-    // Project persistence & export callbacks
     callback project-save-requested();
     callback project-load-requested();
     callback export-ora-requested();
@@ -168,7 +105,13 @@ export component AppWindow inherits Window {
     pane-area := Rectangle {
         width: 100%;
         height: 100%;
-        background: black;
+        background: Tokens.window-background;
+
+        PaneGrounds {
+            width: 100%;
+            height: 100%;
+            cells: root.pane-cells;
+        }
 
         for cell in root.pane-cells: Rectangle {
             x: cell.x;
@@ -177,1163 +120,95 @@ export component AppWindow inherits Window {
             height: cell.height;
             clip: true;
 
-            if cell.kind == "content" && cell.view-type == "canvas": FocusScope {
+            if cell.kind == "content" && cell.view-type == "canvas": CanvasPane {
                 width: 100%;
                 height: 100%;
+                canvas-image: root.canvas-image;
+                brush-size <=> root.brush-size;
+                brush-preset-name <=> root.brush-preset-name;
+                brush-smoother-name <=> root.brush-smoother-name;
+                tablet-info: root.tablet-info;
+                live-sync-enabled <=> root.live-sync-enabled;
+                current-color <=> root.current-color;
+                palette: root.palette;
+                status-message: root.status-message;
 
-                init => { self.focus(); }
-                key-pressed(event) => {
-                    if (event.modifiers.control && (event.text == "z" || event.text == "Z")) {
-                        if (event.modifiers.shift) {
-                            root.canvas-redo();
-                        } else {
-                            root.canvas-undo();
-                        }
-                        accept
-                    } else if (event.modifiers.control && (event.text == "y" || event.text == "Y")) {
-                        root.canvas-redo();
-                        accept
-                    } else if (event.modifiers.control && (event.text == "s" || event.text == "S")) {
-                        if (event.modifiers.shift) {
-                            root.export-ora-requested();
-                        } else {
-                            root.project-save-requested();
-                        }
-                        accept
-                    } else if (event.modifiers.control && (event.text == "o" || event.text == "O")) {
-                        root.project-load-requested();
-                        accept
-                    } else if (event.modifiers.control && (event.text == "e" || event.text == "E")) {
-                        if (event.modifiers.shift) {
-                            root.export-glb-requested();
-                        } else {
-                            root.export-png-requested();
-                        }
-                        accept
-                    } else if (event.text == "[") {
-                        root.brush-size = Math.max(2.0, root.brush-size - 4.0);
-                        root.brush-size-changed(root.brush-size);
-                        accept
-                    } else if (event.text == "]") {
-                        root.brush-size = Math.min(200.0, root.brush-size + 4.0);
-                        root.brush-size-changed(root.brush-size);
-                        accept
-                    } else {
-                        reject
-                    }
-                }
-
-                canvas-cell := Rectangle {
-                    width: 100%;
-                    height: 100%;
-
-                    init => { root.canvas-resized(self.width, self.height); }
-                    changed width => { root.canvas-resized(self.width, self.height); }
-                    changed height => { root.canvas-resized(self.width, self.height); }
-
-                    Image {
-                        source: root.canvas-image;
-                        width: 100%;
-                        height: 100%;
-                    }
-
-                    // Brush overlay HUD at top left
-                    Rectangle {
-                        x: 12px;
-                        y: 12px;
-                        height: 40px;
-                        width: 630px;
-                        background: #1c1c24f2;
-                        border-radius: 8px;
-                        border-width: 1px;
-                        border-color: #383848;
-
-                        HorizontalLayout {
-                            padding-left: 10px;
-                            padding-right: 10px;
-                            spacing: 8px;
-                            alignment: center;
-
-                            // Active Color Swatch circle
-                            Rectangle {
-                                width: 24px;
-                                height: 24px;
-                                border-radius: 12px;
-                                background: root.current-color;
-                                border-width: 2px;
-                                border-color: white;
-                                y: 8px;
-                            }
-
-                            // Preset selector badge
-                            Rectangle {
-                                height: 26px;
-                                width: 110px;
-                                background: #282836;
-                                border-radius: 4px;
-                                y: 7px;
-
-                                Text {
-                                    text: root.brush-preset-name;
-                                    color: #ffcc66;
-                                    font-weight: 600;
-                                    vertical-alignment: center;
-                                    horizontal-alignment: center;
-                                    width: 100%;
-                                    height: 100%;
-                                }
-
-                                TouchArea {
-                                    width: 100%;
-                                    height: 100%;
-                                    clicked => {
-                                        if (root.brush-preset-name == "Ink Pen" || root.brush-preset-name == "Hard Round") {
-                                            root.brush-preset-name = "Soft Airbrush";
-                                        } else if (root.brush-preset-name == "Soft Airbrush") {
-                                            root.brush-preset-name = "Chalk / Pencil";
-                                        } else if (root.brush-preset-name == "Chalk / Pencil" || root.brush-preset-name == "Pencil") {
-                                            root.brush-preset-name = "Calligraphy Chisel";
-                                        } else if (root.brush-preset-name == "Calligraphy Chisel" || root.brush-preset-name == "Calligraphy") {
-                                            root.brush-preset-name = "Watercolor Wet";
-                                        } else if (root.brush-preset-name == "Watercolor Wet") {
-                                            root.brush-preset-name = "Oil Paint Smudge";
-                                        } else if (root.brush-preset-name == "Oil Paint Smudge") {
-                                            root.brush-preset-name = "Eraser";
-                                        } else {
-                                            root.brush-preset-name = "Ink Pen";
-                                        }
-                                        root.preset-selected(root.brush-preset-name);
-                                    }
-                                }
-                            }
-
-                            Text {
-                                text: "Size: " + Math.round(root.brush-size);
-                                color: white;
-                                vertical-alignment: center;
-                            }
-
-                            Text {
-                                text: "|";
-                                color: #555566;
-                                vertical-alignment: center;
-                            }
-
-                            // Smoother badge
-                            Rectangle {
-                                height: 26px;
-                                width: 80px;
-                                background: #282836;
-                                border-radius: 4px;
-                                y: 7px;
-
-                                Text {
-                                    text: root.brush-smoother-name;
-                                    color: #60b0ff;
-                                    vertical-alignment: center;
-                                    horizontal-alignment: center;
-                                    width: 100%;
-                                    height: 100%;
-                                }
-
-                                TouchArea {
-                                    width: 100%;
-                                    height: 100%;
-                                    clicked => {
-                                        if (root.brush-smoother-name == "Stabilizer") {
-                                            root.brush-smoother-name = "Weighted";
-                                        } else if (root.brush-smoother-name == "Weighted") {
-                                            root.brush-smoother-name = "None";
-                                        } else {
-                                            root.brush-smoother-name = "Stabilizer";
-                                        }
-                                        root.brush-smoother-changed(root.brush-smoother-name);
-                                    }
-                                }
-                            }
-
-                            Text {
-                                text: "|";
-                                color: #555566;
-                                vertical-alignment: center;
-                            }
-
-                            Text {
-                                text: root.tablet-info;
-                                color: #70d8a0;
-                                vertical-alignment: center;
-                            }
-
-                            Text {
-                                text: "|";
-                                color: #555566;
-                                vertical-alignment: center;
-                            }
-
-                            // 3D Live Sync toggle button
-                            Rectangle {
-                                height: 26px;
-                                width: 100px;
-                                background: root.live-sync-enabled ? #1a442a : #382424;
-                                border-radius: 4px;
-                                border-width: 1px;
-                                border-color: root.live-sync-enabled ? #38aa58 : #883a3a;
-                                y: 7px;
-
-                                Text {
-                                    text: root.live-sync-enabled ? "3D Sync: ON" : "3D Sync: OFF";
-                                    color: root.live-sync-enabled ? #50f080 : #f07070;
-                                    font-weight: 600;
-                                    vertical-alignment: center;
-                                    horizontal-alignment: center;
-                                    width: 100%;
-                                    height: 100%;
-                                }
-
-                                TouchArea {
-                                    width: 100%;
-                                    height: 100%;
-                                    clicked => {
-                                        root.live-sync-enabled = !root.live-sync-enabled;
-                                        root.live-sync-toggled(root.live-sync-enabled);
-                                    }
-                                }
-                            }
-                        }
-                    }
-
-                    // Project Save & Export HUD at top right
-                    Rectangle {
-                        x: parent.width - 340px;
-                        y: 12px;
-                        height: 40px;
-                        width: 328px;
-                        background: #1c1c24f2;
-                        border-radius: 8px;
-                        border-width: 1px;
-                        border-color: #383848;
-
-                        HorizontalLayout {
-                            padding-left: 8px;
-                            padding-right: 8px;
-                            spacing: 6px;
-                            alignment: center;
-
-                            // Save .laminis
-                            Rectangle {
-                                height: 26px;
-                                width: 62px;
-                                background: #233b55;
-                                border-radius: 4px;
-                                border-width: 1px;
-                                border-color: #3b5f88;
-                                y: 7px;
-
-                                Text {
-                                    text: "Save";
-                                    color: #9cdcfe;
-                                    font-weight: 600;
-                                    font-size: 11px;
-                                    vertical-alignment: center;
-                                    horizontal-alignment: center;
-                                    width: 100%;
-                                    height: 100%;
-                                }
-
-                                TouchArea {
-                                    width: 100%;
-                                    height: 100%;
-                                    clicked => { root.project-save-requested(); }
-                                }
-                            }
-
-                            // Open .laminis
-                            Rectangle {
-                                height: 26px;
-                                width: 62px;
-                                background: #233b55;
-                                border-radius: 4px;
-                                border-width: 1px;
-                                border-color: #3b5f88;
-                                y: 7px;
-
-                                Text {
-                                    text: "Open";
-                                    color: #9cdcfe;
-                                    font-weight: 600;
-                                    font-size: 11px;
-                                    vertical-alignment: center;
-                                    horizontal-alignment: center;
-                                    width: 100%;
-                                    height: 100%;
-                                }
-
-                                TouchArea {
-                                    width: 100%;
-                                    height: 100%;
-                                    clicked => { root.project-load-requested(); }
-                                }
-                            }
-
-                            // Export .ora
-                            Rectangle {
-                                height: 26px;
-                                width: 54px;
-                                background: #3b2848;
-                                border-radius: 4px;
-                                border-width: 1px;
-                                border-color: #6a4882;
-                                y: 7px;
-
-                                Text {
-                                    text: "ORA";
-                                    color: #d8a0f8;
-                                    font-weight: 600;
-                                    font-size: 11px;
-                                    vertical-alignment: center;
-                                    horizontal-alignment: center;
-                                    width: 100%;
-                                    height: 100%;
-                                }
-
-                                TouchArea {
-                                    width: 100%;
-                                    height: 100%;
-                                    clicked => { root.export-ora-requested(); }
-                                }
-                            }
-
-                            // Export GLB
-                            Rectangle {
-                                height: 26px;
-                                width: 54px;
-                                background: #284432;
-                                border-radius: 4px;
-                                border-width: 1px;
-                                border-color: #487858;
-                                y: 7px;
-
-                                Text {
-                                    text: "GLB";
-                                    color: #88e0a8;
-                                    font-weight: 600;
-                                    font-size: 11px;
-                                    vertical-alignment: center;
-                                    horizontal-alignment: center;
-                                    width: 100%;
-                                    height: 100%;
-                                }
-
-                                TouchArea {
-                                    width: 100%;
-                                    height: 100%;
-                                    clicked => { root.export-glb-requested(); }
-                                }
-                            }
-
-                            // Export PNG
-                            Rectangle {
-                                height: 26px;
-                                width: 54px;
-                                background: #483820;
-                                border-radius: 4px;
-                                border-width: 1px;
-                                border-color: #7a6035;
-                                y: 7px;
-
-                                Text {
-                                    text: "PNG";
-                                    color: #ffc870;
-                                    font-weight: 600;
-                                    font-size: 11px;
-                                    vertical-alignment: center;
-                                    horizontal-alignment: center;
-                                    width: 100%;
-                                    height: 100%;
-                                }
-
-                                TouchArea {
-                                    width: 100%;
-                                    height: 100%;
-                                    clicked => { root.export-png-requested(); }
-                                }
-                            }
-                        }
-                    }
-
-                    // Status banner below File HUD
-                    Rectangle {
-                        x: parent.width - 340px;
-                        y: 58px;
-                        height: 26px;
-                        width: 328px;
-                        background: #181822e6;
-                        border-radius: 6px;
-                        border-width: 1px;
-                        border-color: #303040;
-
-                        Text {
-                            text: root.status-message;
-                            color: #a0c0e0;
-                            font-size: 11px;
-                            vertical-alignment: center;
-                            horizontal-alignment: center;
-                            width: 100%;
-                            height: 100%;
-                        }
-                    }
-
-                    // Swatches bar (directly underneath HUD)
-                    Rectangle {
-                        x: 12px;
-                        y: 58px;
-                        height: 30px;
-                        width: 290px;
-                        background: #1c1c24e6;
-                        border-radius: 6px;
-                        border-width: 1px;
-                        border-color: #383848;
-
-                        HorizontalLayout {
-                            padding-left: 6px;
-                            padding-right: 6px;
-                            spacing: 4px;
-                            alignment: center;
-
-                            for sw in root.palette: Rectangle {
-                                width: 18px;
-                                height: 18px;
-                                border-radius: 3px;
-                                background: sw;
-                                border-width: 1px;
-                                border-color: #555566;
-                                y: 6px;
-
-                                TouchArea {
-                                    width: 100%;
-                                    height: 100%;
-                                    clicked => {
-                                        root.current-color = sw;
-                                        root.color-selected(sw);
-                                    }
-                                }
-                            }
-                        }
-                    }
-
-                    TouchArea {
-                        width: 100%;
-                        height: 100%;
-
-                        property <bool> drawing: false;
-                        property <bool> panning: false;
-                        property <length> last-x;
-                        property <length> last-y;
-
-                        pointer-event(event) => {
-                            if (event.kind == PointerEventKind.down) {
-                                last-x = self.mouse-x;
-                                last-y = self.mouse-y;
-                                if (event.modifiers.alt && event.button == PointerEventButton.left) {
-                                    root.canvas-eyedropper(self.mouse-x, self.mouse-y);
-                                } else if (event.button == PointerEventButton.left) {
-                                    drawing = true;
-                                    root.canvas-stroke-start(self.mouse-x, self.mouse-y, 1.0);
-                                } else if (event.button == PointerEventButton.middle || event.button == PointerEventButton.right) {
-                                    panning = true;
-                                }
-                            } else if (event.kind == PointerEventKind.up || event.kind == PointerEventKind.cancel) {
-                                if (drawing) {
-                                    drawing = false;
-                                    root.canvas-stroke-end(self.mouse-x, self.mouse-y);
-                                }
-                                panning = false;
-                            }
-                        }
-
-                        moved => {
-                            if (drawing) {
-                                root.canvas-stroke-move(self.mouse-x, self.mouse-y, 1.0);
-                            } else if (panning) {
-                                root.canvas-panned(self.mouse-x - last-x, self.mouse-y - last-y);
-                            }
-                            last-x = self.mouse-x;
-                            last-y = self.mouse-y;
-                        }
-
-                        scroll-event(event) => {
-                            root.canvas-zoomed(event.delta-y);
-                            accept
-                        }
-                    }
-                }
+                canvas-resized(w, h) => { root.canvas-resized(w, h); }
+                canvas-stroke-start(x, y, p) => { root.canvas-stroke-start(x, y, p); }
+                canvas-stroke-move(x, y, p) => { root.canvas-stroke-move(x, y, p); }
+                canvas-stroke-end(x, y) => { root.canvas-stroke-end(x, y); }
+                canvas-panned(dx, dy) => { root.canvas-panned(dx, dy); }
+                canvas-zoomed(d) => { root.canvas-zoomed(d); }
+                canvas-undo => { root.canvas-undo(); }
+                canvas-redo => { root.canvas-redo(); }
+                canvas-eyedropper(x, y) => { root.canvas-eyedropper(x, y); }
+                brush-size-changed(v) => { root.brush-size-changed(v); }
+                brush-smoother-changed(m) => { root.brush-smoother-changed(m); }
+                preset-selected(p) => { root.preset-selected(p); }
+                live-sync-toggled(e) => { root.live-sync-toggled(e); }
+                color-selected(c) => { root.color-selected(c); }
+                project-save-requested => { root.project-save-requested(); }
+                project-load-requested => { root.project-load-requested(); }
+                export-ora-requested => { root.export-ora-requested(); }
+                export-glb-requested => { root.export-glb-requested(); }
+                export-png-requested => { root.export-png-requested(); }
             }
 
-            if cell.kind == "content" && cell.view-type == "viewport": FocusScope {
+            if cell.kind == "content" && cell.view-type == "viewport": ViewportPane {
                 width: 100%;
                 height: 100%;
+                viewport-image: root.viewport-image;
 
-                init => { self.focus(); }
-                key-pressed(event) => {
-                    if (event.text == "g" || event.text == "G") {
-                        root.gizmo-mode-requested("translate");
-                    } else if (event.text == "r" || event.text == "R") {
-                        root.gizmo-mode-requested("rotate");
-                    } else if (event.text == "s" || event.text == "S") {
-                        root.gizmo-mode-requested("scale");
-                    }
-                    accept
-                }
-
-                viewport-cell := Rectangle {
-                    width: 100%;
-                    height: 100%;
-
-                    init => { root.viewport-resized(self.width, self.height); }
-                    changed width => { root.viewport-resized(self.width, self.height); }
-                    changed height => { root.viewport-resized(self.width, self.height); }
-
-                    property <bool> ripple-active: false;
-                    property <length> ripple-x: 0px;
-                    property <length> ripple-y: 0px;
-                    property <float> ripple-progress: 0.0;
-
-                    ripple-timer := Timer {
-                        interval: 16ms;
-                        running: viewport-cell.ripple-active;
-                        triggered => {
-                            viewport-cell.ripple-progress += 0.08;
-                            if (viewport-cell.ripple-progress >= 1.0) {
-                                viewport-cell.ripple-active = false;
-                            }
-                        }
-                    }
-
-                    Image {
-                        source: root.viewport-image;
-                        width: 100%;
-                        height: 100%;
-                    }
-
-                    if viewport-cell.ripple-active: Rectangle {
-                        x: viewport-cell.ripple-x - self.width / 2;
-                        y: viewport-cell.ripple-y - self.height / 2;
-                        width: 16px + 48px * viewport-cell.ripple-progress;
-                        height: self.width;
-                        border-radius: self.width / 2;
-                        border-width: 2px;
-                        border-color: #60b0ff;
-                        opacity: 1.0 - viewport-cell.ripple-progress;
-                        background: transparent;
-                    }
-
-                    TouchArea {
-                        width: 100%;
-                        height: 100%;
-
-                        property <bool> orbiting: false;
-                        property <bool> panning: false;
-                        property <bool> gizmo-dragging: false;
-                        property <length> last-x;
-                        property <length> last-y;
-
-                        pointer-event(event) => {
-                            if (event.kind == PointerEventKind.down) {
-                                last-x = self.mouse-x;
-                                last-y = self.mouse-y;
-                                if (event.button == PointerEventButton.left) {
-                                    if (root.viewport-pressed(self.mouse-x, self.mouse-y)) {
-                                        gizmo-dragging = true;
-                                    } else {
-                                        orbiting = true;
-                                    }
-                                } else if (event.button == PointerEventButton.right) {
-                                    panning = true;
-                                }
-                            } else if (event.kind == PointerEventKind.up || event.kind == PointerEventKind.cancel) {
-                                if (gizmo-dragging) {
-                                    root.viewport-released();
-                                } else if (event.kind == PointerEventKind.up && orbiting
-                                    && self.mouse-x - self.pressed-x > -4px && self.mouse-x - self.pressed-x < 4px
-                                    && self.mouse-y - self.pressed-y > -4px && self.mouse-y - self.pressed-y < 4px) {
-                                    viewport-cell.ripple-x = self.mouse-x;
-                                    viewport-cell.ripple-y = self.mouse-y;
-                                    viewport-cell.ripple-progress = 0;
-                                    viewport-cell.ripple-active = true;
-                                    root.viewport-clicked(self.mouse-x, self.mouse-y);
-                                }
-                                orbiting = false;
-                                panning = false;
-                                gizmo-dragging = false;
-                            }
-                        }
-
-                        moved => {
-                            if (gizmo-dragging) {
-                                root.viewport-dragged(self.mouse-x, self.mouse-y);
-                            } else if (orbiting) {
-                                root.viewport-orbited(self.mouse-x - last-x, self.mouse-y - last-y);
-                            } else if (panning) {
-                                root.viewport-panned(self.mouse-x - last-x, self.mouse-y - last-y);
-                            }
-                            last-x = self.mouse-x;
-                            last-y = self.mouse-y;
-                        }
-
-                        scroll-event(event) => {
-                            root.viewport-zoomed(event.delta-y);
-                            accept
-                        }
-                    }
-                }
+                viewport-resized(w, h) => { root.viewport-resized(w, h); }
+                viewport-orbited(dx, dy) => { root.viewport-orbited(dx, dy); }
+                viewport-panned(dx, dy) => { root.viewport-panned(dx, dy); }
+                viewport-zoomed(d) => { root.viewport-zoomed(d); }
+                viewport-clicked(x, y) => { root.viewport-clicked(x, y); }
+                viewport-pressed(x, y) => { root.viewport-pressed(x, y) }
+                viewport-dragged(x, y) => { root.viewport-dragged(x, y); }
+                viewport-released => { root.viewport-released(); }
+                gizmo-mode-requested(m) => { root.gizmo-mode-requested(m); }
             }
 
-            if cell.kind == "content" && cell.view-type == "sidebar": Rectangle {
+            if cell.kind == "content" && cell.view-type == "sidebar": SidebarPane {
                 width: 100%;
                 height: 100%;
-                background: #18181e;
+                sidebar-tab <=> root.sidebar-tab;
+                layer-rows: root.layer-rows;
+                active-layer-index: root.active-layer-index;
+                outliner-rows: root.outliner-rows;
+                brush-preset-name <=> root.brush-preset-name;
+                brush-size <=> root.brush-size;
+                brush-hardness <=> root.brush-hardness;
+                brush-spacing <=> root.brush-spacing;
+                brush-aspect-ratio <=> root.brush-aspect-ratio;
+                brush-is-isotropic <=> root.brush-is-isotropic;
+                brush-smudge-rate <=> root.brush-smudge-rate;
+                brush-color-rate <=> root.brush-color-rate;
+                brush-wet-edge <=> root.brush-wet-edge;
+                brush-grain-depth <=> root.brush-grain-depth;
+                brush-curve-preset <=> root.brush-curve-preset;
+                brush-airbrush-enabled <=> root.brush-airbrush-enabled;
 
-                VerticalLayout {
-                    alignment: stretch;
-                    spacing: 0px;
-
-                    // Tabs Header: [Layers] [3D Outliner]
-                    Rectangle {
-                        height: 36px;
-                        background: #131317;
-
-                        HorizontalLayout {
-                            padding-left: 4px;
-                            padding-right: 4px;
-                            spacing: 4px;
-
-                            Rectangle {
-                                background: root.sidebar-tab == "layers" ? #23232c : transparent;
-                                border-radius: 4px;
-                                height: 28px;
-                                y: 4px;
-
-                                Text {
-                                    text: "Layers";
-                                    color: root.sidebar-tab == "layers" ? white : #888898;
-                                    font-weight: root.sidebar-tab == "layers" ? 600 : 400;
-                                    horizontal-alignment: center;
-                                    vertical-alignment: center;
-                                    width: 100%;
-                                    height: 100%;
-                                }
-
-                                TouchArea {
-                                    width: 100%;
-                                    height: 100%;
-                                    clicked => { root.sidebar-tab = "layers"; }
-                                }
-                            }
-
-                            Rectangle {
-                                background: root.sidebar-tab == "outliner" ? #23232c : transparent;
-                                border-radius: 4px;
-                                height: 28px;
-                                y: 4px;
-
-                                Text {
-                                    text: "3D Outliner";
-                                    color: root.sidebar-tab == "outliner" ? white : #888898;
-                                    font-weight: root.sidebar-tab == "outliner" ? 600 : 400;
-                                    horizontal-alignment: center;
-                                    vertical-alignment: center;
-                                    width: 100%;
-                                    height: 100%;
-                                }
-
-                                TouchArea {
-                                    width: 100%;
-                                    height: 100%;
-                                    clicked => { root.sidebar-tab = "outliner"; }
-                                }
-                            }
-
-                            Rectangle {
-                                background: root.sidebar-tab == "brush" ? #23232c : transparent;
-                                border-radius: 4px;
-                                height: 28px;
-                                y: 4px;
-
-                                Text {
-                                    text: "Brush Studio";
-                                    color: root.sidebar-tab == "brush" ? white : #888898;
-                                    font-weight: root.sidebar-tab == "brush" ? 600 : 400;
-                                    horizontal-alignment: center;
-                                    vertical-alignment: center;
-                                    width: 100%;
-                                    height: 100%;
-                                }
-
-                                TouchArea {
-                                    width: 100%;
-                                    height: 100%;
-                                    clicked => { root.sidebar-tab = "brush"; }
-                                }
-                            }
-                        }
-                    }
-
-                    // Content based on tab
-                    if root.sidebar-tab == "layers": VerticalLayout {
-                        alignment: stretch;
-
-                        // Layer Actions Bar (+ Add, - Remove)
-                        Rectangle {
-                            height: 32px;
-                            background: #1c1c24;
-
-                            HorizontalLayout {
-                                padding-left: 8px;
-                                padding-right: 8px;
-                                spacing: 8px;
-                                alignment: start;
-
-                                Rectangle {
-                                    width: 60px;
-                                    height: 24px;
-                                    background: #2a2a38;
-                                    border-radius: 4px;
-                                    y: 4px;
-
-                                    Text {
-                                        text: "+ Layer";
-                                        color: white;
-                                        horizontal-alignment: center;
-                                        vertical-alignment: center;
-                                        width: 100%;
-                                        height: 100%;
-                                        font-size: 11px;
-                                    }
-
-                                    TouchArea {
-                                        width: 100%;
-                                        height: 100%;
-                                        clicked => { root.layer-add-requested(); }
-                                    }
-                                }
-
-                                Rectangle {
-                                    width: 60px;
-                                    height: 24px;
-                                    background: #2a2a38;
-                                    border-radius: 4px;
-                                    y: 4px;
-
-                                    Text {
-                                        text: "- Delete";
-                                        color: #ff8888;
-                                        horizontal-alignment: center;
-                                        vertical-alignment: center;
-                                        width: 100%;
-                                        height: 100%;
-                                        font-size: 11px;
-                                    }
-
-                                    TouchArea {
-                                        width: 100%;
-                                        height: 100%;
-                                        clicked => { root.layer-remove-requested(root.active-layer-index); }
-                                    }
-                                }
-                            }
-                        }
-
-                        // Layer Rows
-                        VerticalLayout {
-                            alignment: start;
-                            spacing: 2px;
-                            padding-top: 4px;
-
-                            for row[i] in root.layer-rows: Rectangle {
-                                height: 34px;
-                                background: row.active ? #2a3a54 : #202028;
-                                border-radius: 4px;
-
-                                HorizontalLayout {
-                                    padding-left: 8px;
-                                    padding-right: 8px;
-                                    spacing: 8px;
-                                    alignment: center;
-
-                                    // Eye visibility toggle
-                                    Rectangle {
-                                        width: 22px;
-                                        height: 22px;
-                                        background: row.visible ? #344860 : #1a1a20;
-                                        border-radius: 3px;
-
-                                        Text {
-                                            text: row.visible ? "👁" : "─";
-                                            color: row.visible ? white : #666677;
-                                            horizontal-alignment: center;
-                                            vertical-alignment: center;
-                                            width: 100%;
-                                            height: 100%;
-                                            font-size: 11px;
-                                        }
-
-                                        TouchArea {
-                                            width: 100%;
-                                            height: 100%;
-                                            clicked => { root.layer-visibility-toggled(i); }
-                                        }
-                                    }
-
-                                    Text {
-                                        text: row.name;
-                                        color: white;
-                                        font-weight: row.active ? 600 : 400;
-                                        vertical-alignment: center;
-                                        horizontal-alignment: start;
-                                        width: 80px;
-                                    }
-
-                                    // Blend Mode Badge (clickable cycle)
-                                    Rectangle {
-                                        width: 70px;
-                                        height: 20px;
-                                        background: #181820;
-                                        border-radius: 3px;
-
-                                        Text {
-                                            text: row.blend_mode;
-                                            color: #90c8ff;
-                                            font-size: 10px;
-                                            horizontal-alignment: center;
-                                            vertical-alignment: center;
-                                            width: 100%;
-                                            height: 100%;
-                                        }
-
-                                        TouchArea {
-                                            width: 100%;
-                                            height: 100%;
-                                            clicked => { root.layer-blend-mode-cycle(i); }
-                                        }
-                                    }
-
-                                    // Opacity Badge
-                                    Rectangle {
-                                        width: 44px;
-                                        height: 20px;
-                                        background: #181820;
-                                        border-radius: 3px;
-
-                                        Text {
-                                            text: Math.round(row.opacity * 100) + "%";
-                                            color: #c0c0d0;
-                                            font-size: 10px;
-                                            horizontal-alignment: center;
-                                            vertical-alignment: center;
-                                            width: 100%;
-                                            height: 100%;
-                                        }
-
-                                        TouchArea {
-                                            width: 100%;
-                                            height: 100%;
-                                            clicked => {
-                                                if (row.opacity > 0.8) {
-                                                    root.layer-opacity-changed(i, 0.75);
-                                                } else if (row.opacity > 0.6) {
-                                                    root.layer-opacity-changed(i, 0.50);
-                                                } else if (row.opacity > 0.3) {
-                                                    root.layer-opacity-changed(i, 0.25);
-                                                } else {
-                                                    root.layer-opacity-changed(i, 1.0);
-                                                }
-                                            }
-                                        }
-                                    }
-                                }
-
-                                TouchArea {
-                                    width: 100%;
-                                    height: 100%;
-                                    clicked => { root.layer-selected(i); }
-                                }
-                            }
-                        }
-                    }
-
-                    if root.sidebar-tab == "outliner": VerticalLayout {
-                        alignment: start;
-                        padding-top: 4px;
-
-                        for row[i] in root.outliner-rows: Rectangle {
-                            height: 28px;
-                            background: row.selected ? #3a5a7a : transparent;
-
-                            Text {
-                                text: row.name;
-                                color: white;
-                                vertical-alignment: center;
-                                x: 8px;
-                            }
-
-                            TouchArea {
-                                width: 100%;
-                                height: 100%;
-                                clicked => { root.outliner-row-clicked(i); }
-                            }
-                        }
-                    }
-
-                    if root.sidebar-tab == "brush": Flickable {
-                        content-height: 820px;
-
-                        VerticalLayout {
-                            padding: 8px;
-                            spacing: 8px;
-                            alignment: start;
-
-                            // SECTION 1: PRESETS
-                            Text {
-                                text: "BRUSH PRESETS";
-                                color: #88889a;
-                                font-size: 11px;
-                                font-weight: 700;
-                            }
-
-                            VerticalLayout {
-                                spacing: 3px;
-
-                                Rectangle {
-                                    height: 26px;
-                                    background: (root.brush-preset-name == "Ink Pen" || root.brush-preset-name == "Hard Round") ? #284464 : #1c1c24;
-                                    border-radius: 4px;
-                                    Text { x: 8px; text: "🖋️  Ink Pen (Inking & Lineart)"; color: white; vertical-alignment: center; font-size: 11px; }
-                                    TouchArea { clicked => { root.preset-selected("Ink Pen"); } }
-                                }
-                                Rectangle {
-                                    height: 26px;
-                                    background: root.brush-preset-name == "Soft Airbrush" ? #284464 : #1c1c24;
-                                    border-radius: 4px;
-                                    Text { x: 8px; text: "💨  Soft Airbrush (Continuous Spray)"; color: white; vertical-alignment: center; font-size: 11px; }
-                                    TouchArea { clicked => { root.preset-selected("Soft Airbrush"); } }
-                                }
-                                Rectangle {
-                                    height: 26px;
-                                    background: (root.brush-preset-name == "Chalk / Pencil" || root.brush-preset-name == "Pencil") ? #284464 : #1c1c24;
-                                    border-radius: 4px;
-                                    Text { x: 8px; text: "✏️  Chalk / Pencil (Paper Tooth)"; color: white; vertical-alignment: center; font-size: 11px; }
-                                    TouchArea { clicked => { root.preset-selected("Chalk / Pencil"); } }
-                                }
-                                Rectangle {
-                                    height: 26px;
-                                    background: (root.brush-preset-name == "Calligraphy Chisel" || root.brush-preset-name == "Calligraphy") ? #284464 : #1c1c24;
-                                    border-radius: 4px;
-                                    Text { x: 8px; text: "✒️  Calligraphy Chisel (Elliptic)"; color: white; vertical-alignment: center; font-size: 11px; }
-                                    TouchArea { clicked => { root.preset-selected("Calligraphy Chisel"); } }
-                                }
-                                Rectangle {
-                                    height: 26px;
-                                    background: root.brush-preset-name == "Watercolor Wet" ? #284464 : #1c1c24;
-                                    border-radius: 4px;
-                                    Text { x: 8px; text: "💧  Watercolor Wet (Wet Edge Fringing)"; color: white; vertical-alignment: center; font-size: 11px; }
-                                    TouchArea { clicked => { root.preset-selected("Watercolor Wet"); } }
-                                }
-                                Rectangle {
-                                    height: 26px;
-                                    background: root.brush-preset-name == "Oil Paint Smudge" ? #284464 : #1c1c24;
-                                    border-radius: 4px;
-                                    Text { x: 8px; text: "🎨  Oil Paint Smudge (Color Pickup)"; color: white; vertical-alignment: center; font-size: 11px; }
-                                    TouchArea { clicked => { root.preset-selected("Oil Paint Smudge"); } }
-                                }
-                                Rectangle {
-                                    height: 26px;
-                                    background: root.brush-preset-name == "Eraser" ? #284464 : #1c1c24;
-                                    border-radius: 4px;
-                                    Text { x: 8px; text: "🧹  Eraser"; color: white; vertical-alignment: center; font-size: 11px; }
-                                    TouchArea { clicked => { root.preset-selected("Eraser"); } }
-                                }
-                            }
-
-                            // SECTION 2: TIP GEOMETRY
-                            Text {
-                                text: "TIP GEOMETRY";
-                                color: #88889a;
-                                font-size: 11px;
-                                font-weight: 700;
-                            }
-
-                            SliderBar {
-                                label: "Radius";
-                                value: root.brush-size;
-                                min: 2.0;
-                                max: 120.0;
-                                suffix: " px";
-                                changed(v) => { root.brush-size = v; root.brush-size-changed(v); }
-                            }
-
-                            SliderBar {
-                                label: "Hardness";
-                                value: root.brush-hardness;
-                                min: 0.0;
-                                max: 1.0;
-                                suffix: "";
-                                changed(v) => { root.brush-hardness = v; root.brush-hardness-changed(v); }
-                            }
-
-                            SliderBar {
-                                label: "Spacing";
-                                value: root.brush-spacing;
-                                min: 0.02;
-                                max: 0.40;
-                                suffix: "";
-                                changed(v) => { root.brush-spacing = v; root.brush-spacing-changed(v); }
-                            }
-
-                            SliderBar {
-                                label: "Aspect Ratio";
-                                value: root.brush-aspect-ratio;
-                                min: 1.0;
-                                max: 4.0;
-                                suffix: "x";
-                                changed(v) => { root.brush-aspect-ratio = v; root.brush-aspect-ratio-changed(v); }
-                            }
-
-                            Rectangle {
-                                height: 26px;
-                                background: root.brush-is-isotropic ? #223348 : #382c40;
-                                border-radius: 4px;
-                                Text {
-                                    x: 8px;
-                                    text: root.brush-is-isotropic ? "Spacing: Circular (Isotropic)" : "Spacing: Elliptic (Anisotropic)";
-                                    color: white;
-                                    font-size: 11px;
-                                    vertical-alignment: center;
-                                }
-                                TouchArea {
-                                    clicked => {
-                                        root.brush-is-isotropic = !root.brush-is-isotropic;
-                                        root.brush-isotropic-toggled(root.brush-is-isotropic);
-                                    }
-                                }
-                            }
-
-                            // SECTION 3: WET PAINT & COLOR SMUDGE
-                            Text {
-                                text: "WET PAINT & COLOR PICKUP";
-                                color: #88889a;
-                                font-size: 11px;
-                                font-weight: 700;
-                            }
-
-                            SliderBar {
-                                label: "Smudge Rate";
-                                value: root.brush-smudge-rate;
-                                min: 0.0;
-                                max: 1.0;
-                                suffix: "";
-                                changed(v) => { root.brush-smudge-rate = v; root.brush-smudge-rate-changed(v); }
-                            }
-
-                            SliderBar {
-                                label: "Color Rate";
-                                value: root.brush-color-rate;
-                                min: 0.0;
-                                max: 1.0;
-                                suffix: "";
-                                changed(v) => { root.brush-color-rate = v; root.brush-color-rate-changed(v); }
-                            }
-
-                            SliderBar {
-                                label: "Wet Edge Fringing";
-                                value: root.brush-wet-edge;
-                                min: 0.0;
-                                max: 1.0;
-                                suffix: "";
-                                changed(v) => { root.brush-wet-edge = v; root.brush-wet-edge-changed(v); }
-                            }
-
-                            SliderBar {
-                                label: "Paper Tooth Grain";
-                                value: root.brush-grain-depth;
-                                min: 0.0;
-                                max: 1.0;
-                                suffix: "";
-                                changed(v) => { root.brush-grain-depth = v; root.brush-grain-depth-changed(v); }
-                            }
-
-                            // SECTION 4: DYNAMICS & SENSOR RESPONSE CURVES
-                            Text {
-                                text: "DYNAMICS & BÉZIER RESPONSE";
-                                color: #88889a;
-                                font-size: 11px;
-                                font-weight: 700;
-                            }
-
-                            HorizontalLayout {
-                                spacing: 4px;
-                                height: 26px;
-
-                                Rectangle {
-                                    background: root.brush-curve-preset == "Linear" ? #284464 : #1c1c24;
-                                    border-radius: 4px;
-                                    Text { text: "Linear"; color: white; font-size: 10px; horizontal-alignment: center; vertical-alignment: center; }
-                                    TouchArea { clicked => { root.brush-curve-preset = "Linear"; root.brush-curve-preset-changed("Linear"); } }
-                                }
-                                Rectangle {
-                                    background: root.brush-curve-preset == "Ease In" ? #284464 : #1c1c24;
-                                    border-radius: 4px;
-                                    Text { text: "Ease In"; color: white; font-size: 10px; horizontal-alignment: center; vertical-alignment: center; }
-                                    TouchArea { clicked => { root.brush-curve-preset = "Ease In"; root.brush-curve-preset-changed("Ease In"); } }
-                                }
-                                Rectangle {
-                                    background: root.brush-curve-preset == "Ease Out" ? #284464 : #1c1c24;
-                                    border-radius: 4px;
-                                    Text { text: "Ease Out"; color: white; font-size: 10px; horizontal-alignment: center; vertical-alignment: center; }
-                                    TouchArea { clicked => { root.brush-curve-preset = "Ease Out"; root.brush-curve-preset-changed("Ease Out"); } }
-                                }
-                                Rectangle {
-                                    background: root.brush-curve-preset == "S-Curve" ? #284464 : #1c1c24;
-                                    border-radius: 4px;
-                                    Text { text: "S-Curve"; color: white; font-size: 10px; horizontal-alignment: center; vertical-alignment: center; }
-                                    TouchArea { clicked => { root.brush-curve-preset = "S-Curve"; root.brush-curve-preset-changed("S-Curve"); } }
-                                }
-                                Rectangle {
-                                    background: root.brush-curve-preset == "Inverted" ? #284464 : #1c1c24;
-                                    border-radius: 4px;
-                                    Text { text: "Invert"; color: white; font-size: 10px; horizontal-alignment: center; vertical-alignment: center; }
-                                    TouchArea { clicked => { root.brush-curve-preset = "Inverted"; root.brush-curve-preset-changed("Inverted"); } }
-                                }
-                            }
-
-                            // SECTION 5: AIRBRUSH & TIMING
-                            Text {
-                                text: "AIRBRUSH TIMING";
-                                color: #88889a;
-                                font-size: 11px;
-                                font-weight: 700;
-                            }
-
-                            Rectangle {
-                                height: 26px;
-                                background: root.brush-airbrush-enabled ? #1e4030 : #242430;
-                                border-radius: 4px;
-                                Text {
-                                    x: 8px;
-                                    text: root.brush-airbrush-enabled ? "Continuous Airbrush Spray: ACTIVE (50 dabs/s)" : "Airbrush Spray: INACTIVE (Distance Only)";
-                                    color: root.brush-airbrush-enabled ? #4ade80 : #9090a0;
-                                    font-size: 11px;
-                                    vertical-alignment: center;
-                                }
-                                TouchArea {
-                                    clicked => {
-                                        root.brush-airbrush-enabled = !root.brush-airbrush-enabled;
-                                        root.brush-airbrush-toggled(root.brush-airbrush-enabled);
-                                    }
-                                }
-                            }
-                        }
-                    }
-                }
+                layer-selected(i) => { root.layer-selected(i); }
+                layer-add-requested => { root.layer-add-requested(); }
+                layer-remove-requested(i) => { root.layer-remove-requested(i); }
+                layer-visibility-toggled(i) => { root.layer-visibility-toggled(i); }
+                layer-blend-mode-cycle(i) => { root.layer-blend-mode-cycle(i); }
+                layer-opacity-changed(i, v) => { root.layer-opacity-changed(i, v); }
+                outliner-row-clicked(i) => { root.outliner-row-clicked(i); }
+                preset-selected(p) => { root.preset-selected(p); }
+                brush-size-changed(v) => { root.brush-size-changed(v); }
+                brush-hardness-changed(v) => { root.brush-hardness-changed(v); }
+                brush-spacing-changed(v) => { root.brush-spacing-changed(v); }
+                brush-aspect-ratio-changed(v) => { root.brush-aspect-ratio-changed(v); }
+                brush-isotropic-toggled(v) => { root.brush-isotropic-toggled(v); }
+                brush-smudge-rate-changed(v) => { root.brush-smudge-rate-changed(v); }
+                brush-color-rate-changed(v) => { root.brush-color-rate-changed(v); }
+                brush-wet-edge-changed(v) => { root.brush-wet-edge-changed(v); }
+                brush-grain-depth-changed(v) => { root.brush-grain-depth-changed(v); }
+                brush-curve-preset-changed(p) => { root.brush-curve-preset-changed(p); }
+                brush-airbrush-toggled(v) => { root.brush-airbrush-toggled(v); }
             }
         }
 

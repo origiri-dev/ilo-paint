@@ -1,5 +1,7 @@
 //! Slint UI shell component and bindings for Laminis editor.
 
+pub mod theme;
+
 use std::cell::RefCell;
 use std::rc::Rc;
 
