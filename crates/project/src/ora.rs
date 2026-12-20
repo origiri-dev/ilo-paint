@@ -163,7 +163,7 @@ pub fn load_ora<P: AsRef<Path>>(path: P) -> Result<OraDocument> {
 
 /// Converts live GPU `Canvas` layer stack into an in-memory `OraDocument`.
 pub fn canvas_to_ora_document(
-    canvas: &laminis_canvas::Canvas,
+    canvas: &mut laminis_canvas::Canvas,
     device: &wgpu::Device,
     queue: &wgpu::Queue,
 ) -> OraDocument {
@@ -220,7 +220,7 @@ pub fn load_ora_into_canvas(
             canvas.layers[i].opacity = ora_layer.opacity;
             canvas.layers[i].visible = ora_layer.visible;
             canvas.layers[i].blend_mode = ora_layer.blend_mode;
-            canvas.write_layer_pixels(i, queue, &ora_layer.rgba_pixels);
+            canvas.write_layer_pixels(i, device, queue, &ora_layer.rgba_pixels);
         }
     }
     canvas.active_layer_idx = 0;

@@ -35,6 +35,9 @@ export component AppWindow inherits Window {
     in-out property <[LayerRow]> layer-rows: [];
     in-out property <int> active-layer-index: 0;
     in-out property <color> current-color: #000000;
+    in-out property <bool> transparent-color-active: false;
+    in-out property <bool> canvas-flipped-x: false;
+    in-out property <string> background-mode-name: "White";
     in-out property <string> brush-preset-name: "Ink Pen";
     in-out property <string> sidebar-tab: "layers";
     in-out property <string> status-message: "Ready";
@@ -53,8 +56,17 @@ export component AppWindow inherits Window {
     callback canvas-stroke-start(length, length, float);
     callback canvas-stroke-move(length, length, float);
     callback canvas-stroke-end(length, length);
+    callback canvas-cursor-moved(length, length);
+    callback canvas-cursor-left();
     callback canvas-panned(length, length);
     callback canvas-zoomed(length);
+    callback canvas-rotated(float);
+    callback canvas-rotation-reset();
+    callback canvas-flip-x-toggled();
+    callback canvas-fit-requested();
+    callback canvas-zoom-100-requested();
+    callback canvas-background-cycled();
+    callback transparent-color-toggled();
     callback canvas-undo();
     callback canvas-redo();
     callback canvas-eyedropper(length, length);
@@ -112,6 +124,9 @@ export component AppWindow inherits Window {
                 brush-smoother-name <=> root.brush-smoother-name;
                 tablet-info: root.tablet-info;
                 current-color <=> root.current-color;
+                transparent-color-active <=> root.transparent-color-active;
+                canvas-flipped-x <=> root.canvas-flipped-x;
+                background-mode-name: root.background-mode-name;
                 palette: root.palette;
                 status-message: root.status-message;
 
@@ -119,8 +134,17 @@ export component AppWindow inherits Window {
                 canvas-stroke-start(x, y, p) => { root.canvas-stroke-start(x, y, p); }
                 canvas-stroke-move(x, y, p) => { root.canvas-stroke-move(x, y, p); }
                 canvas-stroke-end(x, y) => { root.canvas-stroke-end(x, y); }
+                canvas-cursor-moved(x, y) => { root.canvas-cursor-moved(x, y); }
+                canvas-cursor-left => { root.canvas-cursor-left(); }
                 canvas-panned(dx, dy) => { root.canvas-panned(dx, dy); }
                 canvas-zoomed(d) => { root.canvas-zoomed(d); }
+                canvas-rotated(r) => { root.canvas-rotated(r); }
+                canvas-rotation-reset => { root.canvas-rotation-reset(); }
+                canvas-flip-x-toggled => { root.canvas-flip-x-toggled(); }
+                canvas-fit-requested => { root.canvas-fit-requested(); }
+                canvas-zoom-100-requested => { root.canvas-zoom-100-requested(); }
+                canvas-background-cycled => { root.canvas-background-cycled(); }
+                transparent-color-toggled => { root.transparent-color-toggled(); }
                 canvas-undo => { root.canvas-undo(); }
                 canvas-redo => { root.canvas-redo(); }
                 canvas-eyedropper(x, y) => { root.canvas-eyedropper(x, y); }

@@ -5,8 +5,10 @@ import {
     ButtonEmphasis,
     ColorSwatchRow,
     Raised,
+    ToggleButton,
     VerticalSeparator,
 } from "@origiri/widgets.slint";
+import { TablerIcons } from "@origiri-icons/icons.slint";
 
 export component CanvasPane inherits FocusScope {
     in property <image> canvas-image;
@@ -15,6 +17,9 @@ export component CanvasPane inherits FocusScope {
     in-out property <string> brush-smoother-name: "Stabilizer";
     in property <string> tablet-info: "Tablet: Ready";
     in-out property <color> current-color: #000000;
+    in-out property <bool> transparent-color-active: false;
+    in-out property <bool> canvas-flipped-x: false;
+    in property <string> background-mode-name: "White";
     in property <[color]> palette: [];
     in property <string> status-message: "Ready";
 
@@ -22,8 +27,17 @@ export component CanvasPane inherits FocusScope {
     callback canvas-stroke-start(length, length, float);
     callback canvas-stroke-move(length, length, float);
     callback canvas-stroke-end(length, length);
+    callback canvas-cursor-moved(length, length);
+    callback canvas-cursor-left();
     callback canvas-panned(length, length);
     callback canvas-zoomed(length);
+    callback canvas-rotated(float);
+    callback canvas-rotation-reset();
+    callback canvas-flip-x-toggled();
+    callback canvas-fit-requested();
+    callback canvas-zoom-100-requested();
+    callback canvas-background-cycled();
+    callback transparent-color-toggled();
     callback canvas-undo();
     callback canvas-redo();
     callback canvas-eyedropper(length, length);
@@ -63,6 +77,22 @@ export component CanvasPane inherits FocusScope {
         } else if (event.modifiers.control && (event.text == "e" || event.text == "E")) {
             root.export-png-requested();
             accept
+        } else if (event.text == "c" || event.text == "C") {
+            root.transparent-color-toggled();
+            accept
+        } else if (event.text == "h" || event.text == "H") {
+            root.canvas-flip-x-toggled();
+            accept
+        } else if (event.text == "0") {
+            if (event.modifiers.shift) {
+                root.canvas-rotation-reset();
+            } else {
+                root.canvas-fit-requested();
+            }
+            accept
+        } else if (event.text == "1") {
+            root.canvas-zoom-100-requested();
+            accept
         } else if (event.text == "[") {
             root.brush-size = Math.max(2.0, root.brush-size - 4.0);
             root.brush-size-changed(root.brush-size);
@@ -92,7 +122,7 @@ export component CanvasPane inherits FocusScope {
 
         // Drawing surface input layer sits beneath the floating HUDs so HUD
         // controls receive clicks directly.
-        TouchArea {
+        canvas-touch := TouchArea {
             width: 100%;
             height: 100%;
 
@@ -100,6 +130,12 @@ export component CanvasPane inherits FocusScope {
             property <bool> panning: false;
             property <length> last-x;
             property <length> last-y;
+
+            changed has-hover => {
+                if (!self.has-hover) {
+                    root.canvas-cursor-left();
+                }
+            }
 
             pointer-event(event) => {
                 if (event.kind == PointerEventKind.down) {
@@ -123,6 +159,7 @@ export component CanvasPane inherits FocusScope {
             }
 
             moved => {
+                root.canvas-cursor-moved(self.mouse-x, self.mouse-y);
                 if (drawing) {
                     root.canvas-stroke-move(self.mouse-x, self.mouse-y, 1.0);
                 } else if (panning) {
@@ -133,7 +170,11 @@ export component CanvasPane inherits FocusScope {
             }
 
             scroll-event(event) => {
-                root.canvas-zoomed(event.delta-y);
+                if (event.modifiers.shift) {
+                    root.canvas-rotated(event.delta-y > 0px ? 0.2617994 : -0.2617994);
+                } else {
+                    root.canvas-zoomed(event.delta-y);
+                }
                 accept
             }
         }
@@ -158,10 +199,17 @@ export component CanvasPane inherits FocusScope {
                         width: 22px;
                         height: 22px;
                         border-radius: 11px;
-                        background: root.current-color;
+                        background: root.transparent-color-active ? transparent : root.current-color;
                         border-width: 2px;
-                        border-color: Tokens.on(Ground.raised).border-hover;
+                        border-color: root.transparent-color-active ? Tokens.accent : Tokens.on(Ground.raised).border-hover;
                     }
+                }
+
+                ToggleButton {
+                    text: "Erase (C)";
+                    icon: TablerIcons.eraser;
+                    checked: root.transparent-color-active;
+                    toggled(_v) => { root.transparent-color-toggled(); }
                 }
 
                 ActionButton {
@@ -207,6 +255,19 @@ export component CanvasPane inherits FocusScope {
                         }
                         root.brush-smoother-changed(root.brush-smoother-name);
                     }
+                }
+
+                VerticalSeparator {}
+
+                ToggleButton {
+                    text: "Flip (H)";
+                    checked: root.canvas-flipped-x;
+                    toggled(_v) => { root.canvas-flip-x-toggled(); }
+                }
+
+                ActionButton {
+                    text: "BG: " + root.background-mode-name;
+                    clicked => { root.canvas-background-cycled(); }
                 }
 
                 VerticalSeparator {}

@@ -10,8 +10,8 @@ use anyhow::Result;
 use glam::Vec2;
 use laminis_brush::presets::BrushPreset;
 use laminis_brush::{BezierCurve, DynamicSetting, SensorKind, SmoothingMode, StrokeInput, StrokePipeline};
-use laminis_canvas::Canvas;
 use laminis_canvas::layer::BlendMode;
+use laminis_canvas::{Canvas, CanvasBackground, StrokeBlendMode};
 use laminis_editor_shell::{AppWindow, LayerRow, PaneCell, relayout_panes};
 use laminis_shell_state::{AppPaths, CanvasEvent, PaneState};
 use laminis_tablet::{StylusButton, TabletEvent, TabletManager};
@@ -25,9 +25,19 @@ struct CanvasGpu {
     pipeline: StrokePipeline,
     current_color: [f32; 4],
     current_preset: BrushPreset,
+    transparent_color: bool,
     start_time: Instant,
     needs_redraw: bool,
     initialized: bool,
+}
+
+impl CanvasGpu {
+    fn sync_cursor_metrics(&mut self) {
+        let s = self.pipeline.settings();
+        self.canvas.cursor.radius_px = (s.radius * self.canvas.transform.zoom).max(2.0);
+        self.canvas.cursor.aspect_ratio = s.aspect_ratio;
+        self.canvas.cursor.rotation = self.canvas.transform.rotation;
+    }
 }
 
 fn build_layer_rows(canvas: &Canvas) -> Vec<LayerRow> {
@@ -114,6 +124,7 @@ fn main() -> Result<()> {
                         let wy = pose.position.y;
                         if wx >= rect.x && wx <= rect.x + rect.w && wy >= rect.y && wy <= rect.y + rect.h {
                             let local_pos = Vec2::new(wx - rect.x, wy - rect.y);
+                            ev_guard.push(CanvasEvent::CursorMove { pos: local_pos });
                             if mgr.active_tool().is_some_and(|t| t.barrel1_pressed) {
                                 ev_guard.push(CanvasEvent::Eyedropper { pos: local_pos });
                                 needs_redraw = true;
@@ -130,14 +141,19 @@ fn main() -> Result<()> {
                         }
                     }
                     TabletEvent::Motion { pose, is_down, .. } => {
-                        if tablet_drawing && is_down {
-                            let local_pos = Vec2::new(pose.position.x - rect.x, pose.position.y - rect.y);
-                            ev_guard.push(CanvasEvent::StrokeMove {
-                                pos: local_pos,
-                                pressure: pose.pressure,
-                                tilt: pose.tilt.unwrap_or(Vec2::ZERO),
-                            });
+                        let wx = pose.position.x;
+                        let wy = pose.position.y;
+                        if wx >= rect.x && wx <= rect.x + rect.w && wy >= rect.y && wy <= rect.y + rect.h {
+                            let local_pos = Vec2::new(wx - rect.x, wy - rect.y);
+                            ev_guard.push(CanvasEvent::CursorMove { pos: local_pos });
                             needs_redraw = true;
+                            if tablet_drawing && is_down {
+                                ev_guard.push(CanvasEvent::StrokeMove {
+                                    pos: local_pos,
+                                    pressure: pose.pressure,
+                                    tilt: pose.tilt.unwrap_or(Vec2::ZERO),
+                                });
+                            }
                         }
                     }
                     TabletEvent::Up { pose, .. } => {
@@ -160,10 +176,11 @@ fn main() -> Result<()> {
                         }
                     }
                     TabletEvent::ProximityOut { .. } => {
+                        ev_guard.push(CanvasEvent::CursorLeave);
+                        needs_redraw = true;
                         if tablet_drawing {
                             tablet_drawing = false;
                             ev_guard.push(CanvasEvent::StrokeEnd { pos: Vec2::ZERO });
-                            needs_redraw = true;
                         }
                     }
                     _ => {}
@@ -197,19 +214,22 @@ fn main() -> Result<()> {
                 let preset = BrushPreset::HardRound;
                 let settings = preset.create_settings([0.12, 0.12, 0.15, 1.0], 16.0);
                 let pipeline = StrokePipeline::new(settings);
-                let created = CanvasGpu {
+                let mut created = CanvasGpu {
                     canvas,
                     bridge,
                     pipeline,
                     current_color: [0.12, 0.12, 0.15, 1.0],
                     current_preset: preset,
+                    transparent_color: false,
                     start_time: Instant::now(),
                     needs_redraw: true,
                     initialized: false,
                 };
+                created.sync_cursor_metrics();
                 if let Some(app) = notifier_app.upgrade() {
                     app.set_layer_rows(ModelRc::new(VecModel::from(build_layer_rows(&created.canvas))));
                     app.set_active_layer_index(0);
+                    app.set_background_mode_name(created.canvas.background.name().into());
                     app.window().request_redraw();
                 }
                 *notifier_canvas.borrow_mut() = Some(created);
@@ -233,11 +253,34 @@ fn main() -> Result<()> {
                                     cg.canvas.transform.fit_to_viewport();
                                     cg.initialized = true;
                                 }
+                                cg.sync_cursor_metrics();
                                 cg.needs_redraw = true;
                             }
+                            CanvasEvent::CursorMove { pos } => {
+                                cg.canvas.cursor.screen_pos = pos;
+                                cg.canvas.cursor.visible = true;
+                                cg.sync_cursor_metrics();
+                                cg.needs_redraw = true;
+                            }
+                            CanvasEvent::CursorLeave => {
+                                if cg.canvas.cursor.visible {
+                                    cg.canvas.cursor.visible = false;
+                                    cg.needs_redraw = true;
+                                }
+                            }
                             CanvasEvent::StrokeStart { pos, pressure, tilt, is_eraser } => {
+                                let erase = is_eraser
+                                    || cg.current_preset == BrushPreset::Eraser
+                                    || cg.transparent_color;
+                                cg.canvas.begin_stroke(if erase {
+                                    StrokeBlendMode::Erase
+                                } else {
+                                    StrokeBlendMode::Normal
+                                });
+
                                 let mut settings = cg.pipeline.settings().clone();
-                                if is_eraser || cg.current_preset == BrushPreset::Eraser {
+                                if erase {
+                                    // Eraser uses alpha mask in Destination-Out mode
                                     settings.color = [1.0, 1.0, 1.0, 1.0];
                                 } else {
                                     settings.color = cg.current_color;
@@ -281,22 +324,83 @@ fn main() -> Result<()> {
                             CanvasEvent::Zoom { delta } => {
                                 let factor = if delta > 0.0 { 1.15 } else { 0.85 };
                                 cg.canvas.transform.zoom = (cg.canvas.transform.zoom * factor).clamp(0.02, 50.0);
+                                cg.sync_cursor_metrics();
                                 cg.needs_redraw = true;
+                            }
+                            CanvasEvent::Rotate { delta_rad } => {
+                                cg.canvas.transform.rotate_by(delta_rad);
+                                cg.sync_cursor_metrics();
+                                cg.needs_redraw = true;
+                            }
+                            CanvasEvent::ResetRotation => {
+                                cg.canvas.transform.reset_rotation();
+                                cg.sync_cursor_metrics();
+                                cg.needs_redraw = true;
+                            }
+                            CanvasEvent::ToggleFlipX => {
+                                cg.canvas.transform.toggle_flip_x();
+                                let flipped = cg.canvas.transform.flip_x;
+                                let app_weak = notifier_app.clone();
+                                let _ = slint::invoke_from_event_loop(move || {
+                                    if let Some(app) = app_weak.upgrade() {
+                                        app.set_canvas_flipped_x(flipped);
+                                    }
+                                });
+                                cg.needs_redraw = true;
+                            }
+                            CanvasEvent::FitToViewport => {
+                                cg.canvas.transform.fit_to_viewport();
+                                cg.sync_cursor_metrics();
+                                cg.needs_redraw = true;
+                            }
+                            CanvasEvent::ResetZoom100 => {
+                                cg.canvas.transform.reset_zoom_100();
+                                cg.sync_cursor_metrics();
+                                cg.needs_redraw = true;
+                            }
+                            CanvasEvent::CycleBackground => {
+                                cg.canvas.background = match cg.canvas.background {
+                                    CanvasBackground::White => CanvasBackground::Checkerboard,
+                                    CanvasBackground::Checkerboard => CanvasBackground::Solid([0.16, 0.16, 0.18, 1.0]),
+                                    CanvasBackground::Solid(_) => CanvasBackground::White,
+                                };
+                                let bg_name = cg.canvas.background.name();
+                                let app_weak = notifier_app.clone();
+                                let _ = slint::invoke_from_event_loop(move || {
+                                    if let Some(app) = app_weak.upgrade() {
+                                        app.set_background_mode_name(bg_name.into());
+                                    }
+                                });
+                                cg.needs_redraw = true;
+                            }
+                            CanvasEvent::ToggleTransparentColor => {
+                                cg.transparent_color = !cg.transparent_color;
+                                let active = cg.transparent_color;
+                                let app_weak = notifier_app.clone();
+                                let _ = slint::invoke_from_event_loop(move || {
+                                    if let Some(app) = app_weak.upgrade() {
+                                        app.set_transparent_color_active(active);
+                                    }
+                                });
                             }
                             CanvasEvent::Undo => {
-                                cg.canvas.undo(device, &mut encoder);
-                                cg.needs_redraw = true;
-                                did_paint = true;
+                                if cg.canvas.undo() {
+                                    cg.needs_redraw = true;
+                                    did_paint = true;
+                                }
                             }
                             CanvasEvent::Redo => {
-                                cg.canvas.redo(device, &mut encoder);
-                                cg.needs_redraw = true;
-                                did_paint = true;
+                                if cg.canvas.redo() {
+                                    cg.needs_redraw = true;
+                                    did_paint = true;
+                                }
                             }
                             CanvasEvent::ChangeSize { radius } => {
                                 let mut s = cg.pipeline.settings().clone();
                                 s.radius = radius;
                                 cg.pipeline.set_settings(s);
+                                cg.sync_cursor_metrics();
+                                cg.needs_redraw = true;
                             }
                             CanvasEvent::ChangeHardness { hardness } => {
                                 let mut s = cg.pipeline.settings().clone();
@@ -312,6 +416,8 @@ fn main() -> Result<()> {
                                 let mut s = cg.pipeline.settings().clone();
                                 s.aspect_ratio = aspect_ratio;
                                 cg.pipeline.set_settings(s);
+                                cg.sync_cursor_metrics();
+                                cg.needs_redraw = true;
                             }
                             CanvasEvent::ToggleIsotropic { is_isotropic } => {
                                 let mut s = cg.pipeline.settings().clone();
@@ -365,6 +471,7 @@ fn main() -> Result<()> {
                                 let current_size = cg.pipeline.settings().radius;
                                 let s = preset.create_settings(cg.current_color, current_size);
                                 cg.pipeline.set_settings(s.clone());
+                                cg.sync_cursor_metrics();
 
                                 let app_weak = notifier_app.clone();
                                 let _ = slint::invoke_from_event_loop(move || {
@@ -384,14 +491,23 @@ fn main() -> Result<()> {
                             }
                             CanvasEvent::ChangeColor { color } => {
                                 cg.current_color = color;
+                                cg.transparent_color = false;
                                 let mut s = cg.pipeline.settings().clone();
                                 s.color = color;
                                 cg.pipeline.set_settings(s);
+
+                                let app_weak = notifier_app.clone();
+                                let _ = slint::invoke_from_event_loop(move || {
+                                    if let Some(app) = app_weak.upgrade() {
+                                        app.set_transparent_color_active(false);
+                                    }
+                                });
                             }
                             CanvasEvent::Eyedropper { pos } => {
                                 let canvas_pos = cg.canvas.transform.screen_to_canvas(pos);
                                 let color = cg.canvas.sample_color_at(device, queue, canvas_pos);
                                 cg.current_color = color;
+                                cg.transparent_color = false;
                                 let mut s = cg.pipeline.settings().clone();
                                 s.color = color;
                                 cg.pipeline.set_settings(s);
@@ -401,6 +517,7 @@ fn main() -> Result<()> {
                                 let _ = slint::invoke_from_event_loop(move || {
                                     if let Some(app) = app_weak.upgrade() {
                                         app.set_current_color(slint_col);
+                                        app.set_transparent_color_active(false);
                                     }
                                 });
                             }
@@ -424,23 +541,23 @@ fn main() -> Result<()> {
                                 layers_changed = true;
                             }
                             CanvasEvent::ToggleLayerVisibility { index } => {
-                                if let Some(l) = cg.canvas.layers.get_mut(index) {
-                                    l.visible = !l.visible;
+                                if let Some(vis) = cg.canvas.layers.get(index).map(|l| !l.visible) {
+                                    cg.canvas.set_layer_visibility(index, vis);
                                     cg.needs_redraw = true;
                                     did_paint = true;
                                     layers_changed = true;
                                 }
                             }
                             CanvasEvent::CycleLayerBlendMode { index } => {
-                                if let Some(l) = cg.canvas.layers.get_mut(index) {
-                                    let next = match l.blend_mode {
+                                if let Some(cur) = cg.canvas.layers.get(index).map(|l| l.blend_mode) {
+                                    let next = match cur {
                                         BlendMode::Normal => BlendMode::Multiply,
                                         BlendMode::Multiply => BlendMode::Screen,
                                         BlendMode::Screen => BlendMode::Add,
                                         BlendMode::Add => BlendMode::Overlay,
                                         BlendMode::Overlay => BlendMode::Normal,
                                     };
-                                    l.blend_mode = next;
+                                    cg.canvas.set_layer_blend_mode(index, next);
                                     cg.needs_redraw = true;
                                     did_paint = true;
                                     layers_changed = true;
@@ -455,7 +572,7 @@ fn main() -> Result<()> {
                             CanvasEvent::SaveProject => {
                                 let _ = std::fs::create_dir_all("exports");
                                 let mut status = "Save failed".to_string();
-                                let canvas_doc = laminis_project::canvas_to_ora_document(&cg.canvas, device, queue);
+                                let canvas_doc = laminis_project::canvas_to_ora_document(&mut cg.canvas, device, queue);
                                 let preview = cg.canvas.export_preview_pixels(device, queue);
                                 let project = laminis_project::LaminisProject::build_2d(
                                     canvas_doc,
@@ -493,7 +610,7 @@ fn main() -> Result<()> {
                             CanvasEvent::ExportOra => {
                                 let _ = std::fs::create_dir_all("exports");
                                 let mut status = "Export ORA failed".to_string();
-                                let doc = laminis_project::canvas_to_ora_document(&cg.canvas, device, queue);
+                                let doc = laminis_project::canvas_to_ora_document(&mut cg.canvas, device, queue);
                                 if let Ok(()) = laminis_project::save_ora("exports/canvas.ora", &doc) {
                                     status = "Exported: exports/canvas.ora".into();
                                 }
@@ -611,6 +728,24 @@ fn main() -> Result<()> {
         }
     });
 
+    let ev_cur = canvas_events.clone();
+    let app_weak = app.as_weak();
+    app.on_canvas_cursor_moved(move |x, y| {
+        ev_cur.borrow_mut().push(CanvasEvent::CursorMove { pos: Vec2::new(x, y) });
+        if let Some(app) = app_weak.upgrade() {
+            app.window().request_redraw();
+        }
+    });
+
+    let ev_leave = canvas_events.clone();
+    let app_weak = app.as_weak();
+    app.on_canvas_cursor_left(move || {
+        ev_leave.borrow_mut().push(CanvasEvent::CursorLeave);
+        if let Some(app) = app_weak.upgrade() {
+            app.window().request_redraw();
+        }
+    });
+
     let ev_start = canvas_events.clone();
     let app_weak = app.as_weak();
     let tablet_start = tablet_manager.clone();
@@ -687,6 +822,69 @@ fn main() -> Result<()> {
     let app_weak = app.as_weak();
     app.on_canvas_zoomed(move |delta| {
         ev_zoom.borrow_mut().push(CanvasEvent::Zoom { delta });
+        if let Some(app) = app_weak.upgrade() {
+            app.window().request_redraw();
+        }
+    });
+
+    let ev_rot = canvas_events.clone();
+    let app_weak = app.as_weak();
+    app.on_canvas_rotated(move |delta_rad| {
+        ev_rot.borrow_mut().push(CanvasEvent::Rotate { delta_rad });
+        if let Some(app) = app_weak.upgrade() {
+            app.window().request_redraw();
+        }
+    });
+
+    let ev_rot_reset = canvas_events.clone();
+    let app_weak = app.as_weak();
+    app.on_canvas_rotation_reset(move || {
+        ev_rot_reset.borrow_mut().push(CanvasEvent::ResetRotation);
+        if let Some(app) = app_weak.upgrade() {
+            app.window().request_redraw();
+        }
+    });
+
+    let ev_flip = canvas_events.clone();
+    let app_weak = app.as_weak();
+    app.on_canvas_flip_x_toggled(move || {
+        ev_flip.borrow_mut().push(CanvasEvent::ToggleFlipX);
+        if let Some(app) = app_weak.upgrade() {
+            app.window().request_redraw();
+        }
+    });
+
+    let ev_fit = canvas_events.clone();
+    let app_weak = app.as_weak();
+    app.on_canvas_fit_requested(move || {
+        ev_fit.borrow_mut().push(CanvasEvent::FitToViewport);
+        if let Some(app) = app_weak.upgrade() {
+            app.window().request_redraw();
+        }
+    });
+
+    let ev_z100 = canvas_events.clone();
+    let app_weak = app.as_weak();
+    app.on_canvas_zoom_100_requested(move || {
+        ev_z100.borrow_mut().push(CanvasEvent::ResetZoom100);
+        if let Some(app) = app_weak.upgrade() {
+            app.window().request_redraw();
+        }
+    });
+
+    let ev_bg = canvas_events.clone();
+    let app_weak = app.as_weak();
+    app.on_canvas_background_cycled(move || {
+        ev_bg.borrow_mut().push(CanvasEvent::CycleBackground);
+        if let Some(app) = app_weak.upgrade() {
+            app.window().request_redraw();
+        }
+    });
+
+    let ev_trans = canvas_events.clone();
+    let app_weak = app.as_weak();
+    app.on_transparent_color_toggled(move || {
+        ev_trans.borrow_mut().push(CanvasEvent::ToggleTransparentColor);
         if let Some(app) = app_weak.upgrade() {
             app.window().request_redraw();
         }

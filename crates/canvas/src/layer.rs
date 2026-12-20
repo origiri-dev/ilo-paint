@@ -1,15 +1,6 @@
-use bytemuck::{Pod, Zeroable};
-use wgpu::util::DeviceExt;
+//! Sparse-tile raster layer definition and blend modes.
 
-/// Uniforms passed to the GPU when blending a layer into the composite texture.
-#[repr(C)]
-#[derive(Clone, Copy, Debug, Pod, Zeroable)]
-pub struct LayerUniforms {
-    pub opacity: f32,
-    pub blend_mode: u32,
-    pub has_scratch: u32,
-    pub _pad: f32,
-}
+use crate::tile::{SparseTileGrid, TilePool};
 
 /// Layer blend modes for composite rendering.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Default)]
@@ -82,88 +73,34 @@ pub struct LayerMetadata {
     pub blend_mode: BlendMode,
 }
 
-/// A single image layer in the canvas stack backed by a GPU texture.
+/// A single raster layer backed by sparse `256 × 256` `Rgba16Float` GPU tiles.
+///
+/// Unpainted tiles occupy zero GPU memory.
 pub struct Layer {
     pub id: u32,
     pub name: String,
     pub visible: bool,
     pub opacity: f32,
     pub blend_mode: BlendMode,
-    pub texture: wgpu::Texture,
-    pub texture_view: wgpu::TextureView,
-    pub uniform_buffer: wgpu::Buffer,
+    pub tiles: SparseTileGrid,
 }
 
 impl Layer {
-    pub fn new(
-        device: &wgpu::Device,
-        id: u32,
-        name: String,
-        width: u32,
-        height: u32,
-        format: wgpu::TextureFormat,
-    ) -> Self {
-        let texture = device.create_texture(&wgpu::TextureDescriptor {
-            label: Some(&format!("Layer Texture {id}")),
-            size: wgpu::Extent3d {
-                width,
-                height,
-                depth_or_array_layers: 1,
-            },
-            mip_level_count: 1,
-            sample_count: 1,
-            dimension: wgpu::TextureDimension::D2,
-            format,
-            usage: wgpu::TextureUsages::TEXTURE_BINDING
-                | wgpu::TextureUsages::RENDER_ATTACHMENT
-                | wgpu::TextureUsages::COPY_SRC
-                | wgpu::TextureUsages::COPY_DST,
-            view_formats: &[],
-        });
-        let texture_view = texture.create_view(&wgpu::TextureViewDescriptor::default());
-
-        let uniforms = LayerUniforms {
-            opacity: 1.0,
-            blend_mode: BlendMode::Normal.to_u32(),
-            has_scratch: 0,
-            _pad: 0.0,
-        };
-        let uniform_buffer = device.create_buffer_init(&wgpu::util::BufferInitDescriptor {
-            label: Some(&format!("Layer Uniform Buffer {id}")),
-            contents: bytemuck::bytes_of(&uniforms),
-            usage: wgpu::BufferUsages::UNIFORM | wgpu::BufferUsages::COPY_DST,
-        });
-
+    /// Creates an empty sparse layer (allocates zero GPU tiles initially).
+    pub fn new(id: u32, name: String) -> Self {
         Self {
             id,
             name,
             visible: true,
             opacity: 1.0,
             blend_mode: BlendMode::Normal,
-            texture,
-            texture_view,
-            uniform_buffer,
+            tiles: SparseTileGrid::new(),
         }
     }
 
-    /// Clears layer to transparent zero pixels.
-    pub fn clear(&self, encoder: &mut wgpu::CommandEncoder) {
-        let _rpass = encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
-            label: Some(&format!("Clear Layer {}", self.id)),
-            color_attachments: &[Some(wgpu::RenderPassColorAttachment {
-                view: &self.texture_view,
-                resolve_target: None,
-                depth_slice: None,
-                ops: wgpu::Operations {
-                    load: wgpu::LoadOp::Clear(wgpu::Color::TRANSPARENT),
-                    store: wgpu::StoreOp::Store,
-                },
-            })],
-            depth_stencil_attachment: None,
-            timestamp_writes: None,
-            occlusion_query_set: None,
-            multiview_mask: None,
-        });
+    /// Clears all tiles in this layer, returning uniquely owned ones to `pool`.
+    pub fn clear(&mut self, pool: &mut TilePool) {
+        self.tiles.clear_into_pool(pool);
     }
 
     pub fn metadata(&self) -> LayerMetadata {
@@ -191,4 +128,3 @@ mod tests {
         }
     }
 }
-
