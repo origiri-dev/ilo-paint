@@ -18,8 +18,8 @@ use laminis_canvas::layer::{
     BlendMode, is_hidden_by_collapsed_ancestor, layer_depth,
 };
 use laminis_canvas::{
-    Canvas, CanvasBackground, FillReference, FillSettings, SelectionMode, StrokeBlendMode,
-    TransformParams,
+    Canvas, CanvasBackground, FillReference, FillSettings, FilterKind, FilterParams, SelectionMode,
+    StrokeBlendMode, TransformParams,
 };
 use laminis_editor_shell::{
     AppWindow, BrushRow, DocumentTab, LayerRow, PaneCell, ShortcutRow, relayout_panes,
@@ -33,6 +33,57 @@ use origiri_viewport::ViewportBridge;
 use slint::{ComponentHandle, ModelRc, VecModel};
 
 const NAV_THUMB_SIZE: u32 = 192;
+
+fn filter_params_to_ui(p: FilterParams) -> (f32, f32, f32) {
+    match p.kind {
+        FilterKind::HueSaturation => (p.p0, p.p1 * 100.0, p.p2 * 100.0),
+        FilterKind::BrightnessContrast => (p.p0 * 100.0, p.p1 * 100.0, 0.0),
+        FilterKind::Levels => (p.p0 * 100.0, p.p1 * 100.0, p.p2),
+        FilterKind::GaussianBlur => (p.p0, 0.0, 0.0),
+        FilterKind::Sharpen => (p.p0, p.p1 * 100.0, 0.0),
+        FilterKind::Invert | FilterKind::Grayscale => (0.0, 0.0, 0.0),
+    }
+}
+
+fn filter_params_from_ui(kind: FilterKind, u0: f32, u1: f32, u2: f32) -> FilterParams {
+    match kind {
+        FilterKind::HueSaturation => FilterParams {
+            kind,
+            p0: u0.clamp(-180.0, 180.0),
+            p1: (u1 / 100.0).clamp(-1.0, 1.0),
+            p2: (u2 / 100.0).clamp(-1.0, 1.0),
+        },
+        FilterKind::BrightnessContrast => FilterParams {
+            kind,
+            p0: (u0 / 100.0).clamp(-1.0, 1.0),
+            p1: (u1 / 100.0).clamp(-1.0, 1.0),
+            p2: 0.0,
+        },
+        FilterKind::Levels => {
+            let b = (u0 / 100.0).clamp(0.0, 0.95);
+            let w = (u1 / 100.0).clamp(b + 0.02, 1.0);
+            FilterParams {
+                kind,
+                p0: b,
+                p1: w,
+                p2: u2.clamp(0.2, 4.0),
+            }
+        }
+        FilterKind::GaussianBlur => FilterParams {
+            kind,
+            p0: u0.clamp(0.0, 24.0),
+            p1: 0.0,
+            p2: 0.0,
+        },
+        FilterKind::Sharpen => FilterParams {
+            kind,
+            p0: u0.clamp(0.5, 8.0),
+            p1: (u1 / 100.0).clamp(0.0, 3.0),
+            p2: 0.0,
+        },
+        FilterKind::Invert | FilterKind::Grayscale => FilterParams::default_for(kind),
+    }
+}
 
 struct DocumentTabEntry {
     id: u32,
@@ -161,6 +212,7 @@ impl CanvasGpu {
         self.sync_view_metrics(app_weak);
         self.sync_selection_ui(app_weak);
         self.sync_transform_ui(app_weak);
+        self.sync_filter_ui(app_weak);
 
         let w = self.canvas.width as i32;
         let h = self.canvas.height as i32;
@@ -395,6 +447,26 @@ impl CanvasGpu {
                 app.set_transform_ty(p.ty);
                 app.set_transform_scale_pct(p.scale_x.abs() * 100.0);
                 app.set_transform_rot_deg(p.rotation.to_degrees());
+            }
+        });
+    }
+
+    fn sync_filter_ui(&self, app_weak: &slint::Weak<AppWindow>) {
+        let active = self.canvas.active_filter_params();
+        let app_weak = app_weak.clone();
+        let _ = slint::invoke_from_event_loop(move || {
+            if let Some(app) = app_weak.upgrade() {
+                if let Some(params) = active {
+                    let (u0, u1, u2) = filter_params_to_ui(params);
+                    app.set_filter_kind(params.kind.as_str().into());
+                    app.set_filter_title(params.kind.title().into());
+                    app.set_filter_p0(u0);
+                    app.set_filter_p1(u1);
+                    app.set_filter_p2(u2);
+                    app.set_filter_open(true);
+                } else {
+                    app.set_filter_open(false);
+                }
             }
         });
     }
@@ -1022,6 +1094,9 @@ fn main() -> Result<()> {
                                 }
                             }
                             CanvasEvent::StrokeStart { pos, pressure, tilt, is_eraser } => {
+                                if cg.canvas.is_filtering() {
+                                    continue;
+                                }
                                 let erase = is_eraser
                                     || cg.active_brush_is_eraser()
                                     || cg.color_slot == ActiveColorSlot::Transparent;
@@ -1049,6 +1124,9 @@ fn main() -> Result<()> {
                                 did_paint = true;
                             }
                             CanvasEvent::StrokeMove { pos, pressure, tilt } => {
+                                if cg.canvas.is_filtering() {
+                                    continue;
+                                }
                                 let canvas_pos = cg.canvas.transform.screen_to_canvas(pos);
                                 let input = StrokeInput::new(canvas_pos, pressure, cg.start_time.elapsed()).with_tilt(tilt);
                                 let dabs = cg.pipeline.push(input);
@@ -1059,6 +1137,9 @@ fn main() -> Result<()> {
                                 did_paint = true;
                             }
                             CanvasEvent::StrokeEnd { pos } => {
+                                if cg.canvas.is_filtering() {
+                                    continue;
+                                }
                                 let canvas_pos = cg.canvas.transform.screen_to_canvas(pos);
                                 let input = StrokeInput::new(canvas_pos, 0.0, cg.start_time.elapsed());
                                 let dabs = cg.pipeline.finish(input);
@@ -1662,6 +1743,82 @@ fn main() -> Result<()> {
                                     cg.needs_redraw = true;
                                     cg.nav_dirty = true;
                                     set_status(&notifier_app, "Transform cancelled");
+                                }
+                            }
+                            CanvasEvent::BeginFilter { kind } => {
+                                if let Some(fk) = FilterKind::from_str_id(&kind) {
+                                    if cg.canvas.is_filtering() {
+                                        cg.canvas.cancel_filter();
+                                    }
+                                    if cg.canvas.begin_filter(device, queue, fk) {
+                                        cg.sync_filter_ui(&notifier_app);
+                                        cg.canvas.cursor.visible = false;
+                                        cg.needs_redraw = true;
+                                        cg.nav_dirty = true;
+                                        set_status(
+                                            &notifier_app,
+                                            &format!(
+                                                "Filter preview: {} (Enter=Apply, Esc=Cancel)",
+                                                fk.title()
+                                            ),
+                                        );
+                                    } else {
+                                        cg.sync_filter_ui(&notifier_app);
+                                        set_status(
+                                            &notifier_app,
+                                            "Cannot filter active layer (empty, locked, or transform active)",
+                                        );
+                                    }
+                                }
+                            }
+                            CanvasEvent::UpdateFilter { kind, p0, p1, p2 } => {
+                                if let Some(fk) = FilterKind::from_str_id(&kind) {
+                                    let params = filter_params_from_ui(fk, p0, p1, p2);
+                                    if cg.canvas.update_filter(device, queue, params) {
+                                        cg.needs_redraw = true;
+                                        cg.nav_dirty = true;
+                                    }
+                                }
+                            }
+                            CanvasEvent::CommitFilter => {
+                                let title = cg
+                                    .canvas
+                                    .active_filter_params()
+                                    .map(|p| p.kind.title())
+                                    .unwrap_or("Filter");
+                                if cg.canvas.commit_filter() {
+                                    cg.sync_filter_ui(&notifier_app);
+                                    cg.needs_redraw = true;
+                                    cg.nav_dirty = true;
+                                    mark_dirty = true;
+                                    set_status(&notifier_app, &format!("Applied filter: {title}"));
+                                }
+                            }
+                            CanvasEvent::CancelFilter => {
+                                if cg.canvas.cancel_filter() {
+                                    cg.sync_filter_ui(&notifier_app);
+                                    cg.needs_redraw = true;
+                                    cg.nav_dirty = true;
+                                    set_status(&notifier_app, "Filter cancelled");
+                                }
+                            }
+                            CanvasEvent::ApplyInstantFilter { kind } => {
+                                if let Some(fk) = FilterKind::from_str_id(&kind) {
+                                    if cg.canvas.is_filtering() {
+                                        cg.canvas.cancel_filter();
+                                        cg.sync_filter_ui(&notifier_app);
+                                    }
+                                    if cg.canvas.apply_instant_filter(device, queue, fk) {
+                                        cg.needs_redraw = true;
+                                        cg.nav_dirty = true;
+                                        mark_dirty = true;
+                                        set_status(&notifier_app, &format!("Applied: {}", fk.title()));
+                                    } else {
+                                        set_status(
+                                            &notifier_app,
+                                            "Cannot apply filter to active layer (empty or locked)",
+                                        );
+                                    }
                                 }
                             }
                             CanvasEvent::AddLayer => {
@@ -2383,6 +2540,9 @@ fn main() -> Result<()> {
                 ShortcutAction::InvertSelection => CanvasEvent::InvertSelection,
                 ShortcutAction::DeleteSelected => CanvasEvent::DeleteSelected,
                 ShortcutAction::TransformLayer => CanvasEvent::BeginTransform,
+                ShortcutAction::FilterHsl => CanvasEvent::BeginFilter { kind: "hsl".into() },
+                ShortcutAction::FilterLevels => CanvasEvent::BeginFilter { kind: "levels".into() },
+                ShortcutAction::FilterInvert => CanvasEvent::ApplyInstantFilter { kind: "invert".into() },
                 ShortcutAction::SwapMainSubColor => CanvasEvent::SwapMainSubColor,
                 ShortcutAction::ToggleTransparentColor => CanvasEvent::ToggleTransparentColor,
                 ShortcutAction::BrushSizeDecrease => CanvasEvent::StepBrushSize { delta_diameter: -4.0 },
@@ -2719,6 +2879,52 @@ fn main() -> Result<()> {
     let aw = app.as_weak();
     app.on_transform_cancel_requested(move || {
         push_ev!(ev, aw, CanvasEvent::CancelTransform);
+    });
+
+    let ev = canvas_events.clone();
+    let aw = app.as_weak();
+    app.on_filter_begin_requested(move |kind| {
+        push_ev!(ev, aw, CanvasEvent::BeginFilter { kind: kind.to_string() });
+    });
+
+    let ev = canvas_events.clone();
+    let aw = app.as_weak();
+    app.on_filter_params_changed(move |kind, p0, p1, p2| {
+        push_ev!(ev, aw, CanvasEvent::UpdateFilter { kind: kind.to_string(), p0, p1, p2 });
+    });
+
+    let ev = canvas_events.clone();
+    let aw = app.as_weak();
+    app.on_filter_reset_requested(move || {
+        if let Some(app) = aw.upgrade() {
+            let kind_str = app.get_filter_kind().to_string();
+            if let Some(fk) = FilterKind::from_str_id(&kind_str) {
+                let def = FilterParams::default_for(fk);
+                let (u0, u1, u2) = filter_params_to_ui(def);
+                app.set_filter_p0(u0);
+                app.set_filter_p1(u1);
+                app.set_filter_p2(u2);
+                push_ev!(ev, aw, CanvasEvent::UpdateFilter { kind: kind_str, p0: u0, p1: u1, p2: u2 });
+            }
+        }
+    });
+
+    let ev = canvas_events.clone();
+    let aw = app.as_weak();
+    app.on_filter_commit_requested(move || {
+        push_ev!(ev, aw, CanvasEvent::CommitFilter);
+    });
+
+    let ev = canvas_events.clone();
+    let aw = app.as_weak();
+    app.on_filter_cancel_requested(move || {
+        push_ev!(ev, aw, CanvasEvent::CancelFilter);
+    });
+
+    let ev = canvas_events.clone();
+    let aw = app.as_weak();
+    app.on_filter_instant_requested(move |kind| {
+        push_ev!(ev, aw, CanvasEvent::ApplyInstantFilter { kind: kind.to_string() });
     });
 
     let ev = canvas_events.clone();

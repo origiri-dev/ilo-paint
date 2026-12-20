@@ -1,0 +1,230 @@
+import { Tokens, Ground } from "@origiri/tokens.slint";
+import {
+    ActionButton,
+    Badge,
+    ButtonEmphasis,
+    Raised,
+    SectionLabel,
+    Separator,
+    ValueSlider,
+} from "@origiri/widgets.slint";
+
+// Non-obstructing floating live-preview card for GPU 16-bit tile filters & color adjustments.
+// Intentionally omits a dark modal backdrop so the artist evaluates exact colors at 100% clarity.
+export component FilterDialog inherits Raised {
+    in property <string> filter-kind: "hsl";
+    in property <string> filter-title: "Hue / Saturation / Lightness";
+    in property <bool> selection-active: false;
+    in-out property <float> p0: 0.0;
+    in-out property <float> p1: 0.0;
+    in-out property <float> p2: 0.0;
+
+    callback params-changed(string, float, float, float);
+    callback reset-requested();
+    callback commit-requested();
+    callback cancel-requested();
+
+    width: 312px;
+    height: self.preferred-height;
+
+    TouchArea {
+        width: 100%;
+        height: 100%;
+    }
+
+    VerticalLayout {
+        padding: Tokens.spacing-medium;
+        spacing: Tokens.spacing-small;
+
+        HorizontalLayout {
+            spacing: Tokens.spacing-small;
+            alignment: space-between;
+
+            Text {
+                text: root.filter-title;
+                color: Tokens.text-primary;
+                font-size: Tokens.font-size-large;
+                font-weight: 700;
+                vertical-alignment: center;
+                overflow: elide;
+            }
+
+            VerticalLayout {
+                alignment: center;
+                Badge {
+                    text: root.selection-active ? "Selection" : "GPU 16-bit";
+                    variant: root.selection-active ? "accent" : "neutral";
+                }
+            }
+        }
+
+        Separator { ground: Ground.raised; }
+
+        // --- Hue / Saturation / Lightness ---
+        if root.filter-kind == "hsl": VerticalLayout {
+            spacing: Tokens.spacing-small;
+
+            ValueSlider {
+                label: "Hue (°)";
+                value <=> root.p0;
+                minimum: -180.0;
+                maximum: 180.0;
+                step: 1.0;
+                decimals: 0;
+                value-changed(v) => { root.params-changed(root.filter-kind, v, root.p1, root.p2); }
+            }
+
+            ValueSlider {
+                label: "Saturation (%)";
+                value <=> root.p1;
+                minimum: -100.0;
+                maximum: 100.0;
+                step: 1.0;
+                decimals: 0;
+                value-changed(v) => { root.params-changed(root.filter-kind, root.p0, v, root.p2); }
+            }
+
+            ValueSlider {
+                label: "Lightness (%)";
+                value <=> root.p2;
+                minimum: -100.0;
+                maximum: 100.0;
+                step: 1.0;
+                decimals: 0;
+                value-changed(v) => { root.params-changed(root.filter-kind, root.p0, root.p1, v); }
+            }
+        }
+
+        // --- Brightness / Contrast ---
+        if root.filter-kind == "brightness_contrast": VerticalLayout {
+            spacing: Tokens.spacing-small;
+
+            ValueSlider {
+                label: "Brightness (%)";
+                value <=> root.p0;
+                minimum: -100.0;
+                maximum: 100.0;
+                step: 1.0;
+                decimals: 0;
+                value-changed(v) => { root.params-changed(root.filter-kind, v, root.p1, root.p2); }
+            }
+
+            ValueSlider {
+                label: "Contrast (%)";
+                value <=> root.p1;
+                minimum: -100.0;
+                maximum: 100.0;
+                step: 1.0;
+                decimals: 0;
+                value-changed(v) => { root.params-changed(root.filter-kind, root.p0, v, root.p2); }
+            }
+        }
+
+        // --- Levels & Gamma ---
+        if root.filter-kind == "levels": VerticalLayout {
+            spacing: Tokens.spacing-small;
+
+            ValueSlider {
+                label: "Black Point (%)";
+                value <=> root.p0;
+                minimum: 0.0;
+                maximum: 95.0;
+                step: 1.0;
+                decimals: 0;
+                value-changed(v) => { root.params-changed(root.filter-kind, v, root.p1, root.p2); }
+            }
+
+            ValueSlider {
+                label: "White Point (%)";
+                value <=> root.p1;
+                minimum: 5.0;
+                maximum: 100.0;
+                step: 1.0;
+                decimals: 0;
+                value-changed(v) => { root.params-changed(root.filter-kind, root.p0, v, root.p2); }
+            }
+
+            ValueSlider {
+                label: "Gamma";
+                value <=> root.p2;
+                minimum: 0.2;
+                maximum: 4.0;
+                step: 0.05;
+                decimals: 2;
+                value-changed(v) => { root.params-changed(root.filter-kind, root.p0, root.p1, v); }
+            }
+        }
+
+        // --- Seamless Separable Gaussian Blur ---
+        if root.filter-kind == "gaussian_blur": VerticalLayout {
+            spacing: Tokens.spacing-small;
+
+            ValueSlider {
+                label: "Radius (px)";
+                value <=> root.p0;
+                minimum: 0.0;
+                maximum: 24.0;
+                step: 0.5;
+                decimals: 1;
+                value-changed(v) => { root.params-changed(root.filter-kind, v, root.p1, root.p2); }
+            }
+
+            SectionLabel {
+                secondary: true;
+                text: "Seamless 320px padded linear GPU blur (zero tile seams).";
+            }
+        }
+
+        // --- Seamless Unsharp Mask / Sharpen ---
+        if root.filter-kind == "sharpen": VerticalLayout {
+            spacing: Tokens.spacing-small;
+
+            ValueSlider {
+                label: "Radius (px)";
+                value <=> root.p0;
+                minimum: 0.5;
+                maximum: 8.0;
+                step: 0.25;
+                decimals: 2;
+                value-changed(v) => { root.params-changed(root.filter-kind, v, root.p1, root.p2); }
+            }
+
+            ValueSlider {
+                label: "Amount (%)";
+                value <=> root.p1;
+                minimum: 0.0;
+                maximum: 300.0;
+                step: 5.0;
+                decimals: 0;
+                value-changed(v) => { root.params-changed(root.filter-kind, root.p0, v, root.p2); }
+            }
+        }
+
+        Separator { ground: Ground.raised; }
+
+        HorizontalLayout {
+            spacing: Tokens.spacing-small;
+            alignment: space-between;
+
+            ActionButton {
+                text: "Reset";
+                clicked => { root.reset-requested(); }
+            }
+
+            HorizontalLayout {
+                spacing: Tokens.spacing-small;
+
+                ActionButton {
+                    text: "Cancel";
+                    clicked => { root.cancel-requested(); }
+                }
+
+                ActionButton {
+                    text: "Apply";
+                    emphasis: ButtonEmphasis.primary;
+                    clicked => { root.commit-requested(); }
+                }
+            }
+        }
+    }
+}

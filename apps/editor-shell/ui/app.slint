@@ -21,6 +21,7 @@ import { BrushRow, DocumentTab, LayerRow, ShortcutRow } from "types.slint";
 import { CanvasPane } from "canvas_pane.slint";
 import { ColorPane } from "color_pane.slint";
 import { RecoveryDialog, UnsavedExitDialog } from "confirm_modals.slint";
+import { FilterDialog } from "filter_dialog.slint";
 import { LayersPane } from "layers_pane.slint";
 import { NavigatorPane } from "navigator_pane.slint";
 import { NewCanvasDialog } from "new_canvas_dialog.slint";
@@ -73,6 +74,12 @@ export component AppWindow inherits Window {
     in-out property <float> transform-ty: 0.0;
     in-out property <float> transform-scale-pct: 100.0;
     in-out property <float> transform-rot-deg: 0.0;
+    in-out property <bool> filter-open: false;
+    in-out property <string> filter-kind: "hsl";
+    in-out property <string> filter-title: "Hue / Saturation / Lightness";
+    in-out property <float> filter-p0: 0.0;
+    in-out property <float> filter-p1: 0.0;
+    in-out property <float> filter-p2: 0.0;
     in-out property <float> fill-tolerance: 15.0;
     in-out property <float> fill-area-scaling: 1.0;
     in-out property <float> fill-gap-close: 0.0;
@@ -199,6 +206,12 @@ export component AppWindow inherits Window {
     callback transform-reset-requested();
     callback transform-commit-requested();
     callback transform-cancel-requested();
+    callback filter-begin-requested(string);
+    callback filter-params-changed(string, float, float, float);
+    callback filter-reset-requested();
+    callback filter-commit-requested();
+    callback filter-cancel-requested();
+    callback filter-instant-requested(string);
 
     // --- Tool, Color & Brush Callbacks ---
     callback tool-selected(string);
@@ -271,6 +284,16 @@ export component AppWindow inherits Window {
         key-pressed(event) => {
             if (root.shortcuts-open || root.new-canvas-open || root.recovery-open || root.unsaved-exit-open) {
                 return reject;
+            }
+            if (root.filter-open) {
+                if (event.text == Key.Return) {
+                    root.filter-commit-requested();
+                    return accept;
+                }
+                if (event.text == Key.Escape) {
+                    root.filter-cancel-requested();
+                    return accept;
+                }
             }
             if (root.transform-active) {
                 if (event.text == Key.Return) {
@@ -394,6 +417,21 @@ export component AppWindow inherits Window {
                     ],
                 },
                 {
+                    id: "filter",
+                    label: "Filter",
+                    items: [
+                        { id: "filter-hsl", label: "Hue / Saturation / Lightness...  (Ctrl+U)", enabled: !root.active-layer-is-folder && !root.active-layer-locked },
+                        { id: "filter-bc", label: "Brightness / Contrast...", enabled: !root.active-layer-is-folder && !root.active-layer-locked },
+                        { id: "filter-levels", label: "Levels & Gamma...  (Ctrl+L)", enabled: !root.active-layer-is-folder && !root.active-layer-locked },
+                        { separator: true },
+                        { id: "filter-blur", label: "Gaussian Blur...", enabled: !root.active-layer-is-folder && !root.active-layer-locked },
+                        { id: "filter-sharpen", label: "Sharpen (Unsharp Mask)...", enabled: !root.active-layer-is-folder && !root.active-layer-locked },
+                        { separator: true },
+                        { id: "filter-invert", label: "Invert Colors  (Ctrl+I)", enabled: !root.active-layer-is-folder && !root.active-layer-locked },
+                        { id: "filter-grayscale", label: "Convert to Grayscale", enabled: !root.active-layer-is-folder && !root.active-layer-locked },
+                    ],
+                },
+                {
                     id: "view",
                     label: "View",
                     items: [
@@ -455,6 +493,13 @@ export component AppWindow inherits Window {
                 else if (item_id == "toggle-lock") { root.layer-locked-toggled(root.active-layer-index); }
                 else if (item_id == "toggle-vis") { root.layer-visibility-toggled(root.active-layer-index); }
                 else if (item_id == "cycle-blend") { root.layer-blend-mode-cycle(root.active-layer-index); }
+                else if (item_id == "filter-hsl") { root.filter-begin-requested("hsl"); }
+                else if (item_id == "filter-bc") { root.filter-begin-requested("brightness_contrast"); }
+                else if (item_id == "filter-levels") { root.filter-begin-requested("levels"); }
+                else if (item_id == "filter-blur") { root.filter-begin-requested("gaussian_blur"); }
+                else if (item_id == "filter-sharpen") { root.filter-begin-requested("sharpen"); }
+                else if (item_id == "filter-invert") { root.filter-instant-requested("invert"); }
+                else if (item_id == "filter-grayscale") { root.filter-instant-requested("grayscale"); }
                 else if (item_id == "fit") { root.canvas-fit-requested(); }
                 else if (item_id == "zoom-100") { root.canvas-zoom-100-requested(); }
                 else if (item_id == "zoom-in") { root.canvas-zoom-factor(1.25); }
@@ -868,6 +913,35 @@ export component AppWindow inherits Window {
             + "  •  X: " + root.cursor-canvas-x + " Y: " + root.cursor-canvas-y;
         right-info-text: (root.transparent-color-active ? "Transparent (Eraser)  •  " : "")
             + root.brush-preset-name + " (" + Math.round(root.brush-size) + "px)";
+    }
+
+    // 5.5 Non-obstructing Live GPU Filter Card (floats top-right so canvas stays 100% visible)
+    if root.filter-open: FilterDialog {
+        x: max(16px, parent.width - self.width - 16px);
+        y: menu-strip.height + option-bar.height + 12px;
+        z: 190;
+        filter-kind: root.filter-kind;
+        filter-title: root.filter-title;
+        selection-active: root.selection-active;
+        p0 <=> root.filter-p0;
+        p1 <=> root.filter-p1;
+        p2 <=> root.filter-p2;
+
+        params-changed(kind, v0, v1, v2) => {
+            root.filter-params-changed(kind, v0, v1, v2);
+        }
+        reset-requested => {
+            root.filter-reset-requested();
+            global-keys.focus();
+        }
+        commit-requested => {
+            root.filter-commit-requested();
+            global-keys.focus();
+        }
+        cancel-requested => {
+            root.filter-cancel-requested();
+            global-keys.focus();
+        }
     }
 
     // 6. Modal Keyboard Shortcuts Editor

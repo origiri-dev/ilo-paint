@@ -228,6 +228,9 @@ pub enum ShortcutAction {
     InvertSelection,
     DeleteSelected,
     TransformLayer,
+    FilterHsl,
+    FilterLevels,
+    FilterInvert,
     SwapMainSubColor,
     ToggleTransparentColor,
     BrushSizeDecrease,
@@ -274,6 +277,9 @@ impl ShortcutAction {
             Self::InvertSelection,
             Self::DeleteSelected,
             Self::TransformLayer,
+            Self::FilterHsl,
+            Self::FilterLevels,
+            Self::FilterInvert,
             Self::SwapMainSubColor,
             Self::ToggleTransparentColor,
             Self::BrushSizeDecrease,
@@ -319,6 +325,9 @@ impl ShortcutAction {
             Self::InvertSelection => "invert_selection",
             Self::DeleteSelected => "delete_selected",
             Self::TransformLayer => "transform_layer",
+            Self::FilterHsl => "filter_hsl",
+            Self::FilterLevels => "filter_levels",
+            Self::FilterInvert => "filter_invert",
             Self::SwapMainSubColor => "swap_main_sub_color",
             Self::ToggleTransparentColor => "toggle_transparent_color",
             Self::BrushSizeDecrease => "brush_size_decrease",
@@ -368,6 +377,9 @@ impl ShortcutAction {
             Self::InvertSelection => "Invert Selection",
             Self::DeleteSelected => "Delete / Clear Selected",
             Self::TransformLayer => "Free Transform",
+            Self::FilterHsl => "Hue / Saturation / Lightness",
+            Self::FilterLevels => "Levels & Gamma",
+            Self::FilterInvert => "Invert Colors",
             Self::SwapMainSubColor => "Swap Main / Sub Color",
             Self::ToggleTransparentColor => "Toggle Transparent Color",
             Self::BrushSizeDecrease => "Decrease Brush Size",
@@ -409,6 +421,7 @@ impl ShortcutAction {
             | Self::InvertSelection
             | Self::DeleteSelected => "Select",
             Self::TransformLayer => "Edit",
+            Self::FilterHsl | Self::FilterLevels | Self::FilterInvert => "Filter",
             Self::SwapMainSubColor | Self::ToggleTransparentColor => "Color",
             Self::BrushSizeDecrease | Self::BrushSizeIncrease => "Brush",
             Self::FlipHorizontal
@@ -453,6 +466,9 @@ impl ShortcutAction {
             Self::InvertSelection => KeyCombo::ctrl_shift("i"),
             Self::DeleteSelected => KeyCombo::key("delete"),
             Self::TransformLayer => KeyCombo::ctrl("t"),
+            Self::FilterHsl => KeyCombo::ctrl("u"),
+            Self::FilterLevels => KeyCombo::ctrl("l"),
+            Self::FilterInvert => KeyCombo::ctrl("i"),
             Self::SwapMainSubColor => KeyCombo::key("x"),
             Self::ToggleTransparentColor => KeyCombo::key("c"),
             Self::BrushSizeDecrease => KeyCombo::key("["),
@@ -599,6 +615,9 @@ mod tests {
         assert_eq!(km.match_key("v", true, false, false), Some(ShortcutAction::PasteLayer));
         assert_eq!(km.match_key("w", true, false, false), Some(ShortcutAction::CloseDocument));
         assert_eq!(km.match_key("\t", true, false, false), Some(ShortcutAction::NextDocument));
+        assert_eq!(km.match_key("u", true, false, false), Some(ShortcutAction::FilterHsl));
+        assert_eq!(km.match_key("l", true, false, false), Some(ShortcutAction::FilterLevels));
+        assert_eq!(km.match_key("i", true, false, false), Some(ShortcutAction::FilterInvert));
     }
 
     #[test]

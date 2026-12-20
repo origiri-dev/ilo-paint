@@ -1,6 +1,6 @@
 //! Central 2D GPU-first sparse-tile canvas orchestrator (`256×256` `Rgba16Float` linear + CoW undo).
 
-use std::collections::HashSet;
+use std::collections::{HashMap, HashSet};
 use std::sync::Arc;
 
 use glam::Vec2;
@@ -12,6 +12,7 @@ use crate::color::{
 };
 use crate::composite_pipeline::{CanvasBackground, CompositePipeline, CursorOverlay};
 use crate::dab_pipeline::DabPipeline;
+use crate::filter::{FilterKind, FilterParams, FilterPipeline, FilterSession, expand_filter_coords};
 use crate::flood_fill::{FillReference, FillSettings, compute_flood_fill_mask};
 use crate::history::HistoryManager;
 use crate::layer::{
@@ -46,6 +47,7 @@ pub struct Canvas {
     pub history: HistoryManager,
     pub dab_pipeline: DabPipeline,
     pub composite_pipeline: CompositePipeline,
+    pub filter_pipeline: FilterPipeline,
     pub transform: CanvasTransform,
     pub background: CanvasBackground,
     pub cursor: CursorOverlay,
@@ -53,6 +55,7 @@ pub struct Canvas {
     pub selection: SelectionMask,
     pub ants_time: f32,
     pub transform_session: Option<TransformSession>,
+    pub filter_session: Option<FilterSession>,
     /// Cached per-tile composited results across all visible layers (+ active scratch).
     composite_tiles: SparseTileGrid,
     /// Tiles whose cached composite needs recomputation.
@@ -73,6 +76,7 @@ impl Canvas {
         let history = HistoryManager::new(64);
         let dab_pipeline = DabPipeline::new(device);
         let composite_pipeline = CompositePipeline::new(device, display_format);
+        let filter_pipeline = FilterPipeline::new(device);
         let transform = CanvasTransform::new(
             Vec2::new(width as f32, height as f32),
             Vec2::new(960.0, 640.0),
@@ -92,6 +96,7 @@ impl Canvas {
             history,
             dab_pipeline,
             composite_pipeline,
+            filter_pipeline,
             transform,
             background: CanvasBackground::White,
             cursor: CursorOverlay::default(),
@@ -99,6 +104,7 @@ impl Canvas {
             selection: SelectionMask::new(width, height),
             ants_time: 0.0,
             transform_session: None,
+            filter_session: None,
             composite_tiles: SparseTileGrid::new(),
             dirty_tiles: HashSet::new(),
             active_stroke_tiles: HashSet::new(),
@@ -760,6 +766,9 @@ impl Canvas {
 
     /// Zero-copy CoW Undo: swaps pre-edit tile handles back into the target layer.
     pub fn undo(&mut self) -> bool {
+        if self.filter_session.is_some() || self.transform_session.is_some() {
+            return false;
+        }
         if let Some(affected) = self.history.undo(&mut self.layers) {
             self.dirty_tiles.extend(affected);
             true
@@ -770,6 +779,9 @@ impl Canvas {
 
     /// Zero-copy CoW Redo: swaps post-edit tile handles back into the target layer.
     pub fn redo(&mut self) -> bool {
+        if self.filter_session.is_some() || self.transform_session.is_some() {
+            return false;
+        }
         if let Some(affected) = self.history.redo(&mut self.layers) {
             self.dirty_tiles.extend(affected);
             true
@@ -1858,6 +1870,147 @@ impl Canvas {
     }
 
     // -------------------------------------------------------------------------
+    // M2-Phase 2: GPU Tile-Shader Filters & Color Adjustments
+    // -------------------------------------------------------------------------
+
+    pub fn is_filtering(&self) -> bool {
+        self.filter_session.is_some()
+    }
+
+    pub fn active_filter_params(&self) -> Option<FilterParams> {
+        self.filter_session.as_ref().map(|s| s.params)
+    }
+
+    /// Starts a live non-destructive GPU filter preview session on the active raster layer.
+    pub fn begin_filter(
+        &mut self,
+        device: &wgpu::Device,
+        queue: &wgpu::Queue,
+        kind: FilterKind,
+    ) -> bool {
+        if self.filter_session.is_some()
+            || self.transform_session.is_some()
+            || !self.can_paint_active_layer()
+        {
+            return false;
+        }
+        let idx = self.active_layer_idx;
+        if self.layers[idx].tiles.is_empty() {
+            return false;
+        }
+
+        let occupied: Vec<TileCoord> = self.layers[idx].tiles.coords().collect();
+        let target_coords =
+            expand_filter_coords(&occupied, kind.is_spatial(), self.width, self.height);
+        let original_snapshot = self.layers[idx].tiles.snapshot_tiles(&target_coords);
+        let source_tiles: HashMap<TileCoord, Arc<TileTexture>> = self.layers[idx]
+            .tiles
+            .iter()
+            .map(|(c, t)| (c, Arc::clone(t)))
+            .collect();
+        let default_params = FilterParams::default_for(kind);
+
+        self.filter_session = Some(FilterSession {
+            layer_index: idx,
+            layer_id: self.layers[idx].id,
+            params: default_params,
+            source_tiles,
+            original_snapshot,
+            target_coords,
+        });
+
+        self.update_filter(device, queue, default_params);
+        true
+    }
+
+    /// Re-runs the active GPU filter against the immutable pre-filter source tiles.
+    pub fn update_filter(
+        &mut self,
+        device: &wgpu::Device,
+        queue: &wgpu::Queue,
+        params: FilterParams,
+    ) -> bool {
+        let Self {
+            filter_session,
+            filter_pipeline,
+            dab_pipeline,
+            tile_pool,
+            layers,
+            dirty_tiles,
+            width,
+            height,
+            ..
+        } = self;
+
+        let Some(session) = filter_session.as_mut() else {
+            return false;
+        };
+        session.params = params;
+
+        let results = filter_pipeline.apply_to_tiles(
+            device,
+            queue,
+            params,
+            &session.target_coords,
+            &session.source_tiles,
+            dab_pipeline.active_selection_view(),
+            *width,
+            *height,
+            tile_pool,
+        );
+
+        if let Some(layer) = layers.get_mut(session.layer_index) {
+            for (coord, tile) in results {
+                if let Some(old) = layer.tiles.insert(coord, tile) {
+                    tile_pool.release(old);
+                }
+                dirty_tiles.insert(coord);
+            }
+        }
+        true
+    }
+
+    /// Commits the active filter preview, pushing the pre-filter CoW snapshot to Undo history.
+    pub fn commit_filter(&mut self) -> bool {
+        let Some(session) = self.filter_session.take() else {
+            return false;
+        };
+        self.history
+            .push_tiles(session.layer_id, session.original_snapshot, &mut self.tile_pool);
+        self.dirty_tiles.extend(session.target_coords);
+        true
+    }
+
+    /// Cancels the active filter preview and restores the pre-filter tiles in O(1).
+    pub fn cancel_filter(&mut self) -> bool {
+        let Some(session) = self.filter_session.take() else {
+            return false;
+        };
+        if let Some(layer) = self.layers.get_mut(session.layer_index) {
+            let discarded = layer.tiles.swap_tiles(session.original_snapshot);
+            for (_, tile) in discarded {
+                self.tile_pool.release_opt(tile);
+            }
+        }
+        self.dirty_tiles.extend(session.target_coords);
+        true
+    }
+
+    /// Applies a one-shot filter (Invert / Grayscale) directly with CoW Undo support.
+    pub fn apply_instant_filter(
+        &mut self,
+        device: &wgpu::Device,
+        queue: &wgpu::Queue,
+        kind: FilterKind,
+    ) -> bool {
+        if self.begin_filter(device, queue, kind) {
+            self.commit_filter()
+        } else {
+            false
+        }
+    }
+
+    // -------------------------------------------------------------------------
     // Phase 6: Document Reset & Lossless 16-bit Tile Serialization Helpers
     // -------------------------------------------------------------------------
 
@@ -1874,6 +2027,7 @@ impl Canvas {
         let w = width.clamp(16, 8192);
         let h = height.clamp(16, 8192);
         self.transform_session = None;
+        self.filter_session = None;
         self.history.clear(&mut self.tile_pool);
         self.scratch.clear(&mut self.tile_pool);
         self.active_stroke_tiles.clear();
