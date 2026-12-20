@@ -1,9 +1,17 @@
 export struct LayerRow {
     id: int,
+    stack_index: int,
     name: string,
+    is_folder: bool,
+    expanded: bool,
+    depth: int,
     visible: bool,
     opacity: float,
     blend_mode: string,
+    alpha_lock: bool,
+    clip_to_below: bool,
+    reference: bool,
+    locked: bool,
     active: bool,
 }
 

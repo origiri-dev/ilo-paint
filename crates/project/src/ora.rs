@@ -48,8 +48,17 @@ impl OraLayer {
         match op {
             "svg:multiply" => BlendMode::Multiply,
             "svg:screen" => BlendMode::Screen,
-            "svg:plus" => BlendMode::Add,
             "svg:overlay" => BlendMode::Overlay,
+            "svg:darken" => BlendMode::Darken,
+            "svg:lighten" => BlendMode::Lighten,
+            "svg:color-dodge" => BlendMode::ColorDodge,
+            "svg:color-burn" => BlendMode::ColorBurn,
+            "svg:hard-light" => BlendMode::HardLight,
+            "svg:soft-light" => BlendMode::SoftLight,
+            "svg:difference" => BlendMode::Difference,
+            "svg:exclusion" => BlendMode::Exclusion,
+            "svg:plus" => BlendMode::Add,
+            "krita:subtract" | "svg:subtract" => BlendMode::Subtract,
             _ => BlendMode::Normal,
         }
     }
@@ -60,8 +69,17 @@ impl OraLayer {
             BlendMode::Normal => "svg:src-over",
             BlendMode::Multiply => "svg:multiply",
             BlendMode::Screen => "svg:screen",
-            BlendMode::Add => "svg:plus",
             BlendMode::Overlay => "svg:overlay",
+            BlendMode::Darken => "svg:darken",
+            BlendMode::Lighten => "svg:lighten",
+            BlendMode::ColorDodge => "svg:color-dodge",
+            BlendMode::ColorBurn => "svg:color-burn",
+            BlendMode::HardLight => "svg:hard-light",
+            BlendMode::SoftLight => "svg:soft-light",
+            BlendMode::Difference => "svg:difference",
+            BlendMode::Exclusion => "svg:exclusion",
+            BlendMode::Add => "svg:plus",
+            BlendMode::Subtract => "svg:subtract",
         }
     }
 }
@@ -169,6 +187,9 @@ pub fn canvas_to_ora_document(
 ) -> OraDocument {
     let mut layers = Vec::with_capacity(canvas.layers.len());
     for (i, layer) in canvas.layers.iter().enumerate() {
+        if layer.is_folder() {
+            continue;
+        }
         let rgba_pixels = canvas.read_layer_pixels(i, device, queue);
         let mut ora_layer = OraLayer::new(
             &layer.name,
@@ -177,8 +198,8 @@ pub fn canvas_to_ora_document(
             layer.blend_mode,
             rgba_pixels,
         );
-        ora_layer.opacity = layer.opacity;
-        ora_layer.visible = layer.visible;
+        ora_layer.opacity = laminis_canvas::layer::effective_opacity(&canvas.layers, i);
+        ora_layer.visible = laminis_canvas::layer::effective_visibility(&canvas.layers, i);
         layers.push(ora_layer);
     }
 

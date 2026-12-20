@@ -88,8 +88,14 @@ export component AppWindow inherits Window {
     // --- Layers State ---
     in-out property <[LayerRow]> layer-rows: [];
     in-out property <int> active-layer-index: 0;
+    in-out property <string> active-layer-name: "Layer 1";
     in-out property <float> active-layer-opacity: 100.0;
     in-out property <string> active-layer-blend: "Normal";
+    in-out property <bool> active-layer-alpha-lock: false;
+    in-out property <bool> active-layer-clip: false;
+    in-out property <bool> active-layer-reference: false;
+    in-out property <bool> active-layer-locked: false;
+    in-out property <bool> active-layer-is-folder: false;
 
     // --- Panes, Shortcuts & Status State ---
     in-out property <[PaneCell]> pane-cells: [];
@@ -173,10 +179,23 @@ export component AppWindow inherits Window {
     // --- Layer Callbacks ---
     callback layer-selected(int);
     callback layer-add-requested();
+    callback layer-folder-add-requested();
     callback layer-remove-requested(int);
+    callback layer-duplicate-requested(int);
+    callback layer-merge-down-requested(int);
+    callback layer-merge-visible-requested();
+    callback layer-reordered(int, int);
+    callback layer-renamed(int, string);
+    callback layer-clear-requested(int);
     callback layer-visibility-toggled(int);
     callback layer-blend-mode-cycle(int);
+    callback layer-blend-mode-changed(int, string);
     callback layer-opacity-changed(int, float);
+    callback layer-alpha-lock-toggled(int);
+    callback layer-clip-toggled(int);
+    callback layer-reference-toggled(int);
+    callback layer-locked-toggled(int);
+    callback layer-folder-toggled(int);
 
     // --- File Callbacks ---
     callback project-save-requested();
@@ -267,10 +286,21 @@ export component AppWindow inherits Window {
                     label: "Layer",
                     items: [
                         { id: "add-layer", label: "New Raster Layer", enabled: true },
-                        { id: "delete-layer", label: "Delete Active Layer", enabled: true },
+                        { id: "add-folder", label: "New Layer Folder", enabled: true },
+                        { id: "duplicate-layer", label: "Duplicate Layer", enabled: true },
                         { separator: true },
-                        { id: "toggle-vis", label: "Toggle Active Visibility", enabled: true },
-                        { id: "cycle-blend", label: "Cycle Blend Mode", enabled: true },
+                        { id: "merge-down", label: "Merge with Layer Below", enabled: !root.active-layer-is-folder },
+                        { id: "merge-visible", label: "Merge Visible to New Layer", enabled: true },
+                        { id: "clear-layer", label: "Clear Layer", enabled: !root.active-layer-is-folder && !root.active-layer-locked },
+                        { id: "delete-layer", label: "Delete Layer", enabled: true },
+                        { separator: true },
+                        { id: "toggle-clip", label: "Clip to Layer Below", enabled: !root.active-layer-is-folder, selected: root.active-layer-clip },
+                        { id: "toggle-alpha-lock", label: "Lock Transparent Pixels", enabled: !root.active-layer-is-folder, selected: root.active-layer-alpha-lock },
+                        { id: "toggle-reference", label: "Set as Reference Layer", enabled: !root.active-layer-is-folder, selected: root.active-layer-reference },
+                        { id: "toggle-lock", label: "Lock Layer Editing", enabled: true, selected: root.active-layer-locked },
+                        { separator: true },
+                        { id: "toggle-vis", label: "Toggle Visibility", enabled: true },
+                        { id: "cycle-blend", label: "Next Blend Mode", enabled: true },
                     ],
                 },
                 {
@@ -312,7 +342,16 @@ export component AppWindow inherits Window {
                 else if (item_id == "swap-color") { root.colors-swapped(); }
                 else if (item_id == "transparent-color") { root.transparent-color-toggled(); }
                 else if (item_id == "add-layer") { root.layer-add-requested(); }
+                else if (item_id == "add-folder") { root.layer-folder-add-requested(); }
+                else if (item_id == "duplicate-layer") { root.layer-duplicate-requested(root.active-layer-index); }
+                else if (item_id == "merge-down") { root.layer-merge-down-requested(root.active-layer-index); }
+                else if (item_id == "merge-visible") { root.layer-merge-visible-requested(); }
+                else if (item_id == "clear-layer") { root.layer-clear-requested(root.active-layer-index); }
                 else if (item_id == "delete-layer") { root.layer-remove-requested(root.active-layer-index); }
+                else if (item_id == "toggle-clip") { root.layer-clip-toggled(root.active-layer-index); }
+                else if (item_id == "toggle-alpha-lock") { root.layer-alpha-lock-toggled(root.active-layer-index); }
+                else if (item_id == "toggle-reference") { root.layer-reference-toggled(root.active-layer-index); }
+                else if (item_id == "toggle-lock") { root.layer-locked-toggled(root.active-layer-index); }
                 else if (item_id == "toggle-vis") { root.layer-visibility-toggled(root.active-layer-index); }
                 else if (item_id == "cycle-blend") { root.layer-blend-mode-cycle(root.active-layer-index); }
                 else if (item_id == "fit") { root.canvas-fit-requested(); }
@@ -616,15 +655,33 @@ export component AppWindow inherits Window {
                 height: 100%;
                 layer-rows: root.layer-rows;
                 active-layer-index: root.active-layer-index;
+                active-layer-name: root.active-layer-name;
                 active-layer-opacity <=> root.active-layer-opacity;
                 active-layer-blend: root.active-layer-blend;
+                active-layer-alpha-lock: root.active-layer-alpha-lock;
+                active-layer-clip: root.active-layer-clip;
+                active-layer-reference: root.active-layer-reference;
+                active-layer-locked: root.active-layer-locked;
+                active-layer-is-folder: root.active-layer-is-folder;
 
                 layer-selected(i) => { root.layer-selected(i); }
                 layer-add-requested => { root.layer-add-requested(); }
+                layer-folder-add-requested => { root.layer-folder-add-requested(); }
                 layer-remove-requested(i) => { root.layer-remove-requested(i); }
+                layer-duplicate-requested(i) => { root.layer-duplicate-requested(i); }
+                layer-merge-down-requested(i) => { root.layer-merge-down-requested(i); }
+                layer-merge-visible-requested => { root.layer-merge-visible-requested(); }
+                layer-reordered(from, to) => { root.layer-reordered(from, to); }
+                layer-renamed(i, n) => { root.layer-renamed(i, n); global-keys.focus(); }
+                layer-clear-requested(i) => { root.layer-clear-requested(i); }
                 layer-visibility-toggled(i) => { root.layer-visibility-toggled(i); }
-                layer-blend-mode-cycle(i) => { root.layer-blend-mode-cycle(i); }
+                layer-blend-mode-changed(i, m) => { root.layer-blend-mode-changed(i, m); }
                 layer-opacity-changed(i, v) => { root.layer-opacity-changed(i, v); }
+                layer-alpha-lock-toggled(i) => { root.layer-alpha-lock-toggled(i); }
+                layer-clip-toggled(i) => { root.layer-clip-toggled(i); }
+                layer-reference-toggled(i) => { root.layer-reference-toggled(i); }
+                layer-locked-toggled(i) => { root.layer-locked-toggled(i); }
+                layer-folder-toggled(i) => { root.layer-folder-toggled(i); }
             }
         }
 

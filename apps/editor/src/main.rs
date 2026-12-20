@@ -14,7 +14,9 @@ use laminis_brush::{
     SensorKind, SmoothingMode, StrokeInput, StrokePipeline, builtin_grain_textures,
     builtin_tip_textures,
 };
-use laminis_canvas::layer::BlendMode;
+use laminis_canvas::layer::{
+    BlendMode, is_hidden_by_collapsed_ancestor, layer_depth,
+};
 use laminis_canvas::{Canvas, CanvasBackground, StrokeBlendMode};
 use laminis_editor_shell::{
     AppWindow, BrushRow, LayerRow, PaneCell, ShortcutRow, relayout_panes,
@@ -209,16 +211,27 @@ fn rgba_to_slint(c: [f32; 4]) -> slint::Color {
 }
 
 fn build_layer_rows(canvas: &Canvas) -> Vec<LayerRow> {
+    // Display top-to-bottom (topmost painted layer at row 0, bottommost at the end).
     canvas
         .layers
         .iter()
         .enumerate()
+        .rev()
+        .filter(|&(i, _)| !is_hidden_by_collapsed_ancestor(&canvas.layers, i))
         .map(|(i, l)| LayerRow {
             id: l.id as i32,
+            stack_index: i as i32,
             name: l.name.clone().into(),
+            is_folder: l.is_folder(),
+            expanded: l.is_expanded(),
+            depth: layer_depth(&canvas.layers, i) as i32,
             visible: l.visible,
             opacity: l.opacity,
             blend_mode: l.blend_mode.name().into(),
+            alpha_lock: l.alpha_lock,
+            clip_to_below: l.clip_to_below,
+            reference: l.reference,
+            locked: l.locked,
             active: i == canvas.active_layer_idx,
         })
         .collect()
@@ -227,19 +240,36 @@ fn build_layer_rows(canvas: &Canvas) -> Vec<LayerRow> {
 fn push_layer_ui(canvas: &Canvas, app_weak: &slint::Weak<AppWindow>) {
     let rows = build_layer_rows(canvas);
     let active_idx = canvas.active_layer_idx as i32;
-    let (active_op, active_blend) = canvas
-        .layers
-        .get(canvas.active_layer_idx)
-        .map(|l| (l.opacity * 100.0, l.blend_mode.name()))
-        .unwrap_or((100.0, "Normal"));
+    let active_info = canvas.layers.get(canvas.active_layer_idx).map(|l| {
+        (
+            l.name.clone(),
+            l.opacity * 100.0,
+            l.blend_mode.name().to_string(),
+            l.alpha_lock,
+            l.clip_to_below,
+            l.reference,
+            l.locked,
+            l.is_folder(),
+        )
+    });
     let app_weak = app_weak.clone();
 
     let _ = slint::invoke_from_event_loop(move || {
         if let Some(app) = app_weak.upgrade() {
             app.set_layer_rows(ModelRc::new(VecModel::from(rows)));
             app.set_active_layer_index(active_idx);
-            app.set_active_layer_opacity(active_op);
-            app.set_active_layer_blend(active_blend.into());
+            if let Some((name, op, blend, alpha_lock, clip, reference, locked, is_folder)) =
+                active_info
+            {
+                app.set_active_layer_name(name.into());
+                app.set_active_layer_opacity(op);
+                app.set_active_layer_blend(blend.into());
+                app.set_active_layer_alpha_lock(alpha_lock);
+                app.set_active_layer_clip(clip);
+                app.set_active_layer_reference(reference);
+                app.set_active_layer_locked(locked);
+                app.set_active_layer_is_folder(is_folder);
+            }
         }
     });
 }
@@ -957,12 +987,72 @@ fn main() -> Result<()> {
                                 did_paint = true;
                                 layers_changed = true;
                             }
+                            CanvasEvent::AddFolder => {
+                                let folder_num = cg
+                                    .canvas
+                                    .layers
+                                    .iter()
+                                    .filter(|l| l.is_folder())
+                                    .count()
+                                    + 1;
+                                cg.canvas.add_folder(&format!("Folder {folder_num}"));
+                                layers_changed = true;
+                            }
                             CanvasEvent::RemoveLayer { index } => {
                                 if cg.canvas.remove_layer(index) {
                                     cg.needs_redraw = true;
                                     cg.nav_dirty = true;
                                     did_paint = true;
                                     layers_changed = true;
+                                }
+                            }
+                            CanvasEvent::DuplicateLayer { index } => {
+                                if cg.canvas.duplicate_layer(index) {
+                                    cg.needs_redraw = true;
+                                    cg.nav_dirty = true;
+                                    did_paint = true;
+                                    layers_changed = true;
+                                    set_status(&notifier_app, "Layer duplicated");
+                                }
+                            }
+                            CanvasEvent::MergeLayerDown { index } => {
+                                if cg.canvas.merge_down(device, queue, index) {
+                                    cg.needs_redraw = true;
+                                    cg.nav_dirty = true;
+                                    did_paint = true;
+                                    layers_changed = true;
+                                    set_status(&notifier_app, "Merged layer down");
+                                } else {
+                                    set_status(&notifier_app, "Cannot merge down (select a raster layer above another unlocked raster layer)");
+                                }
+                            }
+                            CanvasEvent::MergeVisibleLayers => {
+                                cg.canvas.merge_visible(device, queue);
+                                cg.needs_redraw = true;
+                                cg.nav_dirty = true;
+                                did_paint = true;
+                                layers_changed = true;
+                                set_status(&notifier_app, "Merged visible layers into new layer");
+                            }
+                            CanvasEvent::ReorderLayer { from_index, to_index } => {
+                                if cg.canvas.reorder_layer(from_index, to_index) {
+                                    cg.needs_redraw = true;
+                                    cg.nav_dirty = true;
+                                    did_paint = true;
+                                    layers_changed = true;
+                                }
+                            }
+                            CanvasEvent::RenameLayer { index, name } => {
+                                if cg.canvas.rename_layer(index, &name) {
+                                    layers_changed = true;
+                                }
+                            }
+                            CanvasEvent::ClearLayer { index } => {
+                                if cg.canvas.clear_layer(index) {
+                                    cg.needs_redraw = true;
+                                    cg.nav_dirty = true;
+                                    did_paint = true;
+                                    set_status(&notifier_app, "Cleared active layer");
                                 }
                             }
                             CanvasEvent::SelectLayer { index } => {
@@ -981,25 +1071,49 @@ fn main() -> Result<()> {
                             }
                             CanvasEvent::CycleLayerBlendMode { index } => {
                                 if let Some(cur) = cg.canvas.layers.get(index).map(|l| l.blend_mode) {
-                                    let next = match cur {
-                                        BlendMode::Normal => BlendMode::Multiply,
-                                        BlendMode::Multiply => BlendMode::Screen,
-                                        BlendMode::Screen => BlendMode::Add,
-                                        BlendMode::Add => BlendMode::Overlay,
-                                        BlendMode::Overlay => BlendMode::Normal,
-                                    };
-                                    cg.canvas.set_layer_blend_mode(index, next);
+                                    cg.canvas.set_layer_blend_mode(index, cur.next());
                                     cg.needs_redraw = true;
                                     cg.nav_dirty = true;
                                     did_paint = true;
                                     layers_changed = true;
                                 }
                             }
+                            CanvasEvent::SetLayerBlendMode { index, mode_name } => {
+                                let mode = BlendMode::from_name(&mode_name);
+                                cg.canvas.set_layer_blend_mode(index, mode);
+                                cg.needs_redraw = true;
+                                cg.nav_dirty = true;
+                                did_paint = true;
+                                layers_changed = true;
+                            }
                             CanvasEvent::ChangeLayerOpacity { index, opacity } => {
                                 cg.canvas.set_layer_opacity(index, opacity);
                                 cg.needs_redraw = true;
                                 cg.nav_dirty = true;
                                 did_paint = true;
+                                layers_changed = true;
+                            }
+                            CanvasEvent::ToggleLayerAlphaLock { index } => {
+                                cg.canvas.toggle_layer_alpha_lock(index);
+                                layers_changed = true;
+                            }
+                            CanvasEvent::ToggleLayerClipToBelow { index } => {
+                                cg.canvas.toggle_layer_clip_to_below(index);
+                                cg.needs_redraw = true;
+                                cg.nav_dirty = true;
+                                did_paint = true;
+                                layers_changed = true;
+                            }
+                            CanvasEvent::ToggleLayerReference { index } => {
+                                cg.canvas.toggle_layer_reference(index);
+                                layers_changed = true;
+                            }
+                            CanvasEvent::ToggleLayerLocked { index } => {
+                                cg.canvas.toggle_layer_locked(index);
+                                layers_changed = true;
+                            }
+                            CanvasEvent::ToggleFolderExpanded { index } => {
+                                cg.canvas.toggle_folder_expanded(index);
                                 layers_changed = true;
                             }
                             CanvasEvent::SaveProject => {
@@ -1690,8 +1804,56 @@ fn main() -> Result<()> {
 
     let ev = canvas_events.clone();
     let aw = app.as_weak();
+    app.on_layer_folder_add_requested(move || {
+        push_ev!(ev, aw, CanvasEvent::AddFolder);
+    });
+
+    let ev = canvas_events.clone();
+    let aw = app.as_weak();
     app.on_layer_remove_requested(move |idx| {
         push_ev!(ev, aw, CanvasEvent::RemoveLayer { index: idx as usize });
+    });
+
+    let ev = canvas_events.clone();
+    let aw = app.as_weak();
+    app.on_layer_duplicate_requested(move |idx| {
+        push_ev!(ev, aw, CanvasEvent::DuplicateLayer { index: idx as usize });
+    });
+
+    let ev = canvas_events.clone();
+    let aw = app.as_weak();
+    app.on_layer_merge_down_requested(move |idx| {
+        push_ev!(ev, aw, CanvasEvent::MergeLayerDown { index: idx as usize });
+    });
+
+    let ev = canvas_events.clone();
+    let aw = app.as_weak();
+    app.on_layer_merge_visible_requested(move || {
+        push_ev!(ev, aw, CanvasEvent::MergeVisibleLayers);
+    });
+
+    let ev = canvas_events.clone();
+    let aw = app.as_weak();
+    app.on_layer_reordered(move |from, to| {
+        push_ev!(ev, aw, CanvasEvent::ReorderLayer {
+            from_index: from.max(0) as usize,
+            to_index: to.max(0) as usize,
+        });
+    });
+
+    let ev = canvas_events.clone();
+    let aw = app.as_weak();
+    app.on_layer_renamed(move |idx, name| {
+        push_ev!(ev, aw, CanvasEvent::RenameLayer {
+            index: idx.max(0) as usize,
+            name: name.to_string(),
+        });
+    });
+
+    let ev = canvas_events.clone();
+    let aw = app.as_weak();
+    app.on_layer_clear_requested(move |idx| {
+        push_ev!(ev, aw, CanvasEvent::ClearLayer { index: idx.max(0) as usize });
     });
 
     let ev = canvas_events.clone();
@@ -1708,8 +1870,47 @@ fn main() -> Result<()> {
 
     let ev = canvas_events.clone();
     let aw = app.as_weak();
+    app.on_layer_blend_mode_changed(move |idx, mode_name| {
+        push_ev!(ev, aw, CanvasEvent::SetLayerBlendMode {
+            index: idx.max(0) as usize,
+            mode_name: mode_name.to_string(),
+        });
+    });
+
+    let ev = canvas_events.clone();
+    let aw = app.as_weak();
     app.on_layer_opacity_changed(move |idx, op| {
         push_ev!(ev, aw, CanvasEvent::ChangeLayerOpacity { index: idx as usize, opacity: op });
+    });
+
+    let ev = canvas_events.clone();
+    let aw = app.as_weak();
+    app.on_layer_alpha_lock_toggled(move |idx| {
+        push_ev!(ev, aw, CanvasEvent::ToggleLayerAlphaLock { index: idx.max(0) as usize });
+    });
+
+    let ev = canvas_events.clone();
+    let aw = app.as_weak();
+    app.on_layer_clip_toggled(move |idx| {
+        push_ev!(ev, aw, CanvasEvent::ToggleLayerClipToBelow { index: idx.max(0) as usize });
+    });
+
+    let ev = canvas_events.clone();
+    let aw = app.as_weak();
+    app.on_layer_reference_toggled(move |idx| {
+        push_ev!(ev, aw, CanvasEvent::ToggleLayerReference { index: idx.max(0) as usize });
+    });
+
+    let ev = canvas_events.clone();
+    let aw = app.as_weak();
+    app.on_layer_locked_toggled(move |idx| {
+        push_ev!(ev, aw, CanvasEvent::ToggleLayerLocked { index: idx.max(0) as usize });
+    });
+
+    let ev = canvas_events.clone();
+    let aw = app.as_weak();
+    app.on_layer_folder_toggled(move |idx| {
+        push_ev!(ev, aw, CanvasEvent::ToggleFolderExpanded { index: idx.max(0) as usize });
     });
 
     let ev = canvas_events.clone();

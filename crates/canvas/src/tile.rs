@@ -195,7 +195,7 @@ impl TilePool {
 }
 
 /// Sparse map of `TileCoord -> Arc<TileTexture>` supporting zero-copy CoW snapshots.
-#[derive(Default)]
+#[derive(Clone, Default)]
 pub struct SparseTileGrid {
     tiles: HashMap<TileCoord, Arc<TileTexture>>,
 }

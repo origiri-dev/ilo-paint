@@ -2,12 +2,17 @@ import { Tokens, Ground } from "@origiri/tokens.slint";
 import {
     ActionButton,
     ButtonEmphasis,
+    DropdownButton,
     IconButton,
     PressableWash,
+    ReorderHandle,
+    ReorderItem,
+    ReorderList,
     Separator,
+    TextField,
     ValueSlider,
 } from "@origiri/widgets.slint";
-import { TablerIcons } from "@origiri-icons/icons.slint";
+import { Icon, TablerIcons } from "@origiri-icons/icons.slint";
 import { LayerRow } from "types.slint";
 
 export component LayersPane inherits Rectangle {
@@ -15,49 +20,89 @@ export component LayersPane inherits Rectangle {
 
     in property <[LayerRow]> layer-rows: [];
     in property <int> active-layer-index: 0;
+    in property <string> active-layer-name: "Layer 1";
     in-out property <float> active-layer-opacity: 100.0;
     in property <string> active-layer-blend: "Normal";
+    in property <bool> active-layer-alpha-lock: false;
+    in property <bool> active-layer-clip: false;
+    in property <bool> active-layer-reference: false;
+    in property <bool> active-layer-locked: false;
+    in property <bool> active-layer-is-folder: false;
+
+    property <[string]> blend-modes: [
+        "Normal",
+        "Multiply",
+        "Screen",
+        "Overlay",
+        "Darken",
+        "Lighten",
+        "Color Dodge",
+        "Color Burn",
+        "Hard Light",
+        "Soft Light",
+        "Difference",
+        "Exclusion",
+        "Add (Glow)",
+        "Subtract",
+    ];
+
+    property <bool> renaming: false;
+    property <string> rename-draft: "";
 
     callback layer-selected(int);
     callback layer-add-requested();
+    callback layer-folder-add-requested();
     callback layer-remove-requested(int);
+    callback layer-duplicate-requested(int);
+    callback layer-merge-down-requested(int);
+    callback layer-merge-visible-requested();
+    callback layer-reordered(int, int); // (from_stack_index, to_stack_index)
+    callback layer-renamed(int, string);
+    callback layer-clear-requested(int);
     callback layer-visibility-toggled(int);
-    callback layer-blend-mode-cycle(int);
+    callback layer-blend-mode-changed(int, string);
     callback layer-opacity-changed(int, float);
+    callback layer-alpha-lock-toggled(int);
+    callback layer-clip-toggled(int);
+    callback layer-reference-toggled(int);
+    callback layer-locked-toggled(int);
+    callback layer-folder-toggled(int);
+
+    function begin-rename() {
+        root.rename-draft = root.active-layer-name;
+        root.renaming = true;
+    }
+
+    function commit-rename() {
+        if (root.renaming) {
+            root.renaming = false;
+            if (root.rename-draft != "") {
+                root.layer-renamed(root.active-layer-index, root.rename-draft);
+            }
+        }
+    }
 
     VerticalLayout {
         alignment: stretch;
         spacing: 0px;
 
-        // Active layer blend & opacity header
+        // 1. Active layer blend mode + opacity + attribute quick toggles
         VerticalLayout {
             padding: Tokens.spacing-small;
             spacing: Tokens.spacing-small;
 
+            // Blend Mode dropdown (14 W3C modes)
             HorizontalLayout {
                 spacing: Tokens.spacing-small;
-                alignment: start;
+                alignment: stretch;
 
-                ActionButton {
+                DropdownButton {
+                    horizontal-stretch: 1;
                     text: root.active-layer-blend;
-                    clicked => { root.layer-blend-mode-cycle(root.active-layer-index); }
-                }
-
-                Rectangle { horizontal-stretch: 1; }
-
-                ActionButton {
-                    text: "+ Layer";
-                    emphasis: ButtonEmphasis.primary;
-                    clicked => { root.layer-add-requested(); }
-                }
-
-                IconButton {
-                    ground: Ground.surface;
-                    size: Tokens.target-min;
-                    icon: TablerIcons.trash;
-                    icon-size: 14px;
-                    accessible-label: "Delete active layer";
-                    clicked => { root.layer-remove-requested(root.active-layer-index); }
+                    options: root.blend-modes;
+                    picked(idx) => {
+                        root.layer-blend-mode-changed(root.active-layer-index, root.blend-modes[idx]);
+                    }
                 }
             }
 
@@ -70,71 +115,337 @@ export component LayersPane inherits Rectangle {
                 decimals: 0;
                 value-changed(v) => { root.layer-opacity-changed(root.active-layer-index, v / 100.0); }
             }
+
+            // CLIP STUDIO quick-toggle attribute strip (Clip / Alpha Lock / Reference / Lock / Rename / Clear)
+            HorizontalLayout {
+                spacing: 3px;
+                alignment: start;
+
+                IconButton {
+                    ground: Ground.surface;
+                    size: 26px;
+                    icon: TablerIcons.corner-down-right;
+                    icon-size: 14px;
+                    selected: root.active-layer-clip;
+                    enabled: !root.active-layer-is-folder;
+                    accessible-label: "Clip to Layer Below";
+                    clicked => { root.layer-clip-toggled(root.active-layer-index); }
+                }
+
+                IconButton {
+                    ground: Ground.surface;
+                    size: 26px;
+                    icon: TablerIcons.grid-dots;
+                    icon-size: 14px;
+                    selected: root.active-layer-alpha-lock;
+                    enabled: !root.active-layer-is-folder;
+                    accessible-label: "Lock Transparent Pixels";
+                    clicked => { root.layer-alpha-lock-toggled(root.active-layer-index); }
+                }
+
+                IconButton {
+                    ground: Ground.surface;
+                    size: 26px;
+                    icon: TablerIcons.target;
+                    icon-size: 14px;
+                    selected: root.active-layer-reference;
+                    enabled: !root.active-layer-is-folder;
+                    accessible-label: "Set as Reference Layer";
+                    clicked => { root.layer-reference-toggled(root.active-layer-index); }
+                }
+
+                IconButton {
+                    ground: Ground.surface;
+                    size: 26px;
+                    icon: root.active-layer-locked ? TablerIcons.lock : TablerIcons.lock-open;
+                    icon-size: 14px;
+                    selected: root.active-layer-locked;
+                    accessible-label: "Lock Layer Editing";
+                    clicked => { root.layer-locked-toggled(root.active-layer-index); }
+                }
+
+                Rectangle { horizontal-stretch: 1; }
+
+                IconButton {
+                    ground: Ground.surface;
+                    size: 26px;
+                    icon: TablerIcons.edit;
+                    icon-size: 14px;
+                    selected: root.renaming;
+                    accessible-label: "Rename Layer";
+                    clicked => {
+                        if (root.renaming) {
+                            root.commit-rename();
+                        } else {
+                            root.begin-rename();
+                        }
+                    }
+                }
+
+                IconButton {
+                    ground: Ground.surface;
+                    size: 26px;
+                    icon: TablerIcons.clear-all;
+                    icon-size: 14px;
+                    enabled: !root.active-layer-is-folder && !root.active-layer-locked;
+                    accessible-label: "Clear Layer Pixels";
+                    clicked => { root.layer-clear-requested(root.active-layer-index); }
+                }
+            }
+        }
+
+        // Optional inline rename field
+        if root.renaming: VerticalLayout {
+            padding-left: Tokens.spacing-small;
+            padding-right: Tokens.spacing-small;
+            padding-bottom: Tokens.spacing-small;
+            spacing: 4px;
+
+            HorizontalLayout {
+                spacing: 4px;
+
+                rename-input := TextField {
+                    horizontal-stretch: 1;
+                    text <=> root.rename-draft;
+                    placeholder-text: "Layer name...";
+                    accepted => { root.commit-rename(); }
+                }
+
+                ActionButton {
+                    text: "OK";
+                    emphasis: ButtonEmphasis.primary;
+                    clicked => { root.commit-rename(); }
+                }
+            }
         }
 
         Separator {}
 
+        // 2. Scrollable Drag-and-Drop Reorderable Layer Tree (Top-to-Bottom)
         Flickable {
             vertical-stretch: 1;
-            content-height: layers-list.preferred-height;
+            content-height: reorder-list.preferred-height + Tokens.spacing-small * 2;
 
-            layers-list := VerticalLayout {
+            VerticalLayout {
                 width: parent.width;
                 padding: Tokens.spacing-small;
-                spacing: 2px;
                 alignment: start;
 
-                for row[i] in root.layer-rows: PressableWash {
-                    ground: Ground.surface;
-                    selected: row.active;
-                    focus-ring-inset: true;
-                    height: max(Tokens.control-height + 2px, 32px);
-                    clicked => { root.layer-selected(i); }
+                reorder-list := ReorderList {
+                    list: 0;
+                    kind: "layer";
+                    count: root.layer-rows.length;
+                    spacing: 2px;
 
-                    HorizontalLayout {
-                        padding-left: Tokens.spacing-small;
-                        padding-right: Tokens.spacing-small;
-                        spacing: Tokens.spacing-small;
-                        alignment: start;
+                    for row[i] in root.layer-rows: ReorderItem {
+                        list: 0;
+                        index: i;
+                        kind: "layer";
+                        accessible-label: row.name;
+                        moved(_to_list, to_idx) => {
+                            let clamped = clamp(to_idx, 0, root.layer-rows.length - 1);
+                            root.layer-reordered(row.stack_index, root.layer-rows[clamped].stack_index);
+                        }
 
-                        VerticalLayout {
-                            alignment: center;
-                            IconButton {
-                                ground: Ground.surface;
-                                size: Tokens.target-min;
-                                icon: row.visible ? TablerIcons.eye : TablerIcons.eye-off;
-                                icon-size: 14px;
-                                selected: row.visible;
-                                accessible-label: row.visible ? "Hide layer" : "Show layer";
-                                clicked => { root.layer-visibility-toggled(i); }
+                        PressableWash {
+                            ground: Ground.surface;
+                            selected: row.active;
+                            focus-ring-inset: true;
+                            height: max(Tokens.control-height + 2px, 32px);
+                            clicked => { root.layer-selected(row.stack_index); }
+
+                            // CSP clipping indicator accent bar on left edge of clipped layers
+                            if row.clip_to_below: Rectangle {
+                                x: 0px;
+                                y: 3px;
+                                width: 3px;
+                                height: parent.height - 6px;
+                                border-radius: 1.5px;
+                                background: Tokens.accent;
                             }
-                        }
 
-                        Text {
-                            horizontal-stretch: 1;
-                            text: row.name;
-                            color: Tokens.text-primary;
-                            font-size: Tokens.font-size-small;
-                            font-weight: row.active ? 600 : 400;
-                            vertical-alignment: center;
-                            overflow: elide;
-                        }
+                            HorizontalLayout {
+                                padding-left: 4px + row.depth * 14px;
+                                padding-right: Tokens.spacing-small;
+                                spacing: 4px;
+                                alignment: start;
 
-                        Text {
-                            text: row.blend_mode;
-                            color: Tokens.on(Ground.surface).text-secondary;
-                            font-size: Tokens.font-size-small;
-                            vertical-alignment: center;
-                        }
+                                // Drag grip handle for reordering
+                                VerticalLayout {
+                                    alignment: center;
+                                    ReorderHandle {
+                                        width: 16px;
+                                        min-height: 24px;
+                                    }
+                                }
 
-                        Text {
-                            text: Math.round(row.opacity * 100) + "%";
-                            color: Tokens.on(Ground.surface).text-secondary;
-                            font-size: Tokens.font-size-small;
-                            vertical-alignment: center;
+                                // Visibility eye toggle
+                                VerticalLayout {
+                                    alignment: center;
+                                    IconButton {
+                                        ground: Ground.surface;
+                                        size: 22px;
+                                        icon: row.visible ? TablerIcons.eye : TablerIcons.eye-off;
+                                        icon-size: 13px;
+                                        selected: row.visible;
+                                        accessible-label: row.visible ? "Hide layer" : "Show layer";
+                                        clicked => { root.layer-visibility-toggled(row.stack_index); }
+                                    }
+                                }
+
+                                // Folder expand/collapse chevron or raster layer icon
+                                if row.is_folder: VerticalLayout {
+                                    alignment: center;
+                                    IconButton {
+                                        ground: Ground.surface;
+                                        size: 20px;
+                                        icon: row.expanded ? TablerIcons.chevron-down : TablerIcons.chevron-right;
+                                        icon-size: 12px;
+                                        accessible-label: row.expanded ? "Collapse folder" : "Expand folder";
+                                        clicked => { root.layer-folder-toggled(row.stack_index); }
+                                    }
+                                }
+
+                                VerticalLayout {
+                                    alignment: center;
+                                    Icon {
+                                        source: row.is_folder
+                                            ? (row.expanded ? TablerIcons.folder-open : TablerIcons.folder)
+                                            : (row.clip_to_below ? TablerIcons.corner-down-right : TablerIcons.photo);
+                                        colorize: row.clip_to_below
+                                            ? Tokens.accent
+                                            : Tokens.on(Ground.surface).text-secondary;
+                                        width: 13px;
+                                        height: 13px;
+                                    }
+                                }
+
+                                // Layer name
+                                Text {
+                                    horizontal-stretch: 1;
+                                    text: row.name;
+                                    color: row.visible ? Tokens.text-primary : Tokens.on(Ground.surface).text-secondary;
+                                    font-size: Tokens.font-size-small;
+                                    font-weight: row.active || row.is_folder ? 600 : 400;
+                                    vertical-alignment: center;
+                                    overflow: elide;
+                                }
+
+                                // Compact status indicator icons
+                                if row.alpha_lock: VerticalLayout {
+                                    alignment: center;
+                                    Icon {
+                                        source: TablerIcons.grid-dots;
+                                        colorize: Tokens.accent;
+                                        width: 12px;
+                                        height: 12px;
+                                    }
+                                }
+
+                                if row.reference: VerticalLayout {
+                                    alignment: center;
+                                    Icon {
+                                        source: TablerIcons.target;
+                                        colorize: Tokens.accent;
+                                        width: 12px;
+                                        height: 12px;
+                                    }
+                                }
+
+                                if row.locked: VerticalLayout {
+                                    alignment: center;
+                                    Icon {
+                                        source: TablerIcons.lock;
+                                        colorize: Tokens.on(Ground.surface).text-secondary;
+                                        width: 12px;
+                                        height: 12px;
+                                    }
+                                }
+
+                                // Show blend mode label when non-Normal
+                                if row.blend_mode != "Normal": Text {
+                                    text: row.blend_mode;
+                                    color: Tokens.accent;
+                                    font-size: 10px;
+                                    vertical-alignment: center;
+                                }
+
+                                Text {
+                                    text: Math.round(row.opacity * 100) + "%";
+                                    color: Tokens.on(Ground.surface).text-secondary;
+                                    font-size: 10px;
+                                    vertical-alignment: center;
+                                }
+                            }
                         }
                     }
                 }
+            }
+        }
+
+        Separator {}
+
+        // 3. Bottom Layer Action Bar (+ Layer, + Folder, Duplicate, Merge Down, Merge Visible, Delete)
+        HorizontalLayout {
+            padding: Tokens.spacing-small;
+            spacing: 3px;
+            alignment: start;
+
+            IconButton {
+                ground: Ground.surface;
+                size: 26px;
+                icon: TablerIcons.plus;
+                icon-size: 15px;
+                accessible-label: "New Raster Layer";
+                clicked => { root.layer-add-requested(); }
+            }
+
+            IconButton {
+                ground: Ground.surface;
+                size: 26px;
+                icon: TablerIcons.folder-plus;
+                icon-size: 15px;
+                accessible-label: "New Layer Folder";
+                clicked => { root.layer-folder-add-requested(); }
+            }
+
+            IconButton {
+                ground: Ground.surface;
+                size: 26px;
+                icon: TablerIcons.copy;
+                icon-size: 15px;
+                accessible-label: "Duplicate Layer";
+                clicked => { root.layer-duplicate-requested(root.active-layer-index); }
+            }
+
+            IconButton {
+                ground: Ground.surface;
+                size: 26px;
+                icon: TablerIcons.layers-union;
+                icon-size: 15px;
+                enabled: !root.active-layer-is-folder;
+                accessible-label: "Merge Layer Down";
+                clicked => { root.layer-merge-down-requested(root.active-layer-index); }
+            }
+
+            IconButton {
+                ground: Ground.surface;
+                size: 26px;
+                icon: TablerIcons.layers-intersect;
+                icon-size: 15px;
+                accessible-label: "Merge Visible to New Layer";
+                clicked => { root.layer-merge-visible-requested(); }
+            }
+
+            Rectangle { horizontal-stretch: 1; }
+
+            IconButton {
+                ground: Ground.surface;
+                size: 26px;
+                icon: TablerIcons.trash;
+                icon-size: 15px;
+                accessible-label: "Delete Layer";
+                clicked => { root.layer-remove-requested(root.active-layer-index); }
             }
         }
     }

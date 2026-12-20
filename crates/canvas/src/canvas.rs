@@ -13,7 +13,10 @@ use crate::color::{
 use crate::composite_pipeline::{CanvasBackground, CompositePipeline, CursorOverlay};
 use crate::dab_pipeline::DabPipeline;
 use crate::history::HistoryManager;
-use crate::layer::{BlendMode, Layer, LayerMetadata};
+use crate::layer::{
+    BlendMode, Layer, LayerMetadata, effective_opacity, effective_visibility,
+    is_effectively_locked,
+};
 use crate::scratch::{ScratchBuffer, StrokeBlendMode};
 use crate::smudge::ColorSmudgeEngine;
 use crate::tile::{
@@ -141,28 +144,373 @@ impl Canvas {
         self.dirty_tiles.extend(coords);
     }
 
-    /// Adds a new empty sparse layer above the active layer (zero GPU allocations).
+    /// Returns true if the active layer can receive brush strokes (raster & unlocked).
+    pub fn can_paint_active_layer(&self) -> bool {
+        !is_effectively_locked(&self.layers, self.active_layer_idx)
+    }
+
+    /// Adds a new empty sparse raster layer above the active layer (or inside it if active is a folder).
     pub fn add_layer(&mut self, _device: &wgpu::Device, name: &str) -> u32 {
         let id = self.next_layer_id;
         self.next_layer_id += 1;
-        let layer = Layer::new(id, name.to_string());
-        let insert_idx = (self.active_layer_idx + 1).min(self.layers.len());
+        let mut layer = Layer::new(id, name.to_string());
+        let insert_idx = if let Some(active) = self.layers.get(self.active_layer_idx) {
+            if active.is_folder() {
+                layer.parent_id = Some(active.id);
+                self.active_layer_idx
+            } else {
+                layer.parent_id = active.parent_id;
+                (self.active_layer_idx + 1).min(self.layers.len())
+            }
+        } else {
+            self.layers.len()
+        };
         self.layers.insert(insert_idx, layer);
         self.active_layer_idx = insert_idx;
         id
     }
 
+    /// Adds a new organizational layer folder above the active layer.
+    pub fn add_folder(&mut self, name: &str) -> u32 {
+        let id = self.next_layer_id;
+        self.next_layer_id += 1;
+        let mut folder = Layer::new_folder(id, name.to_string());
+        if let Some(active) = self.layers.get(self.active_layer_idx) {
+            folder.parent_id = active.parent_id;
+        }
+        let insert_idx = (self.active_layer_idx + 1).min(self.layers.len());
+        self.layers.insert(insert_idx, folder);
+        self.active_layer_idx = insert_idx;
+        id
+    }
+
+    /// Collects `index` and all descendant indices if `layers[index]` is a folder.
+    fn subtree_indices(&self, index: usize) -> Vec<usize> {
+        let Some(root) = self.layers.get(index) else {
+            return Vec::new();
+        };
+        if !root.is_folder() {
+            return vec![index];
+        }
+        let mut folder_ids = HashSet::new();
+        folder_ids.insert(root.id);
+        // Iteratively expand descendant folder IDs
+        loop {
+            let prev_len = folder_ids.len();
+            for l in &self.layers {
+                if l.is_folder() {
+                    if let Some(pid) = l.parent_id {
+                        if folder_ids.contains(&pid) {
+                            folder_ids.insert(l.id);
+                        }
+                    }
+                }
+            }
+            if folder_ids.len() == prev_len {
+                break;
+            }
+        }
+        self.layers
+            .iter()
+            .enumerate()
+            .filter(|&(i, l)| {
+                i == index || l.parent_id.is_some_and(|pid| folder_ids.contains(&pid))
+            })
+            .map(|(i, _)| i)
+            .collect()
+    }
+
     pub fn remove_layer(&mut self, index: usize) -> bool {
-        if self.layers.len() <= 1 || index >= self.layers.len() {
+        if index >= self.layers.len() {
             return false;
         }
-        let mut removed = self.layers.remove(index);
-        let affected: Vec<TileCoord> = removed.tiles.coords().collect();
-        removed.clear(&mut self.tile_pool);
-        self.mark_tiles_dirty(affected);
+        let to_remove: HashSet<usize> = self.subtree_indices(index).into_iter().collect();
+        let remaining_rasters = self
+            .layers
+            .iter()
+            .enumerate()
+            .filter(|(i, l)| !to_remove.contains(i) && !l.is_folder())
+            .count();
+        if remaining_rasters == 0 {
+            return false;
+        }
+
+        let mut indices_desc: Vec<usize> = to_remove.into_iter().collect();
+        indices_desc.sort_unstable_by(|a, b| b.cmp(a));
+        for idx in indices_desc {
+            let mut removed = self.layers.remove(idx);
+            let affected: Vec<TileCoord> = removed.tiles.coords().collect();
+            removed.clear(&mut self.tile_pool);
+            self.mark_tiles_dirty(affected);
+        }
         if self.active_layer_idx >= self.layers.len() {
             self.active_layer_idx = self.layers.len() - 1;
         }
+        self.mark_all_occupied_dirty();
+        true
+    }
+
+    /// O(1) zero-copy CoW duplication of a raster layer (or entire folder subtree).
+    pub fn duplicate_layer(&mut self, index: usize) -> bool {
+        if index >= self.layers.len() {
+            return false;
+        }
+        let subtree = self.subtree_indices(index);
+        if subtree.is_empty() {
+            return false;
+        }
+
+        // Map original IDs inside the subtree to newly allocated IDs
+        let mut id_map = std::collections::HashMap::new();
+        for &i in &subtree {
+            let new_id = self.next_layer_id;
+            self.next_layer_id += 1;
+            id_map.insert(self.layers[i].id, new_id);
+        }
+
+        let mut clones = Vec::with_capacity(subtree.len());
+        for &i in &subtree {
+            let src = &self.layers[i];
+            let new_id = id_map[&src.id];
+            let new_parent = src
+                .parent_id
+                .map(|pid| id_map.get(&pid).copied().unwrap_or(pid));
+            let name = if i == index {
+                format!("{} Copy", src.name)
+            } else {
+                src.name.clone()
+            };
+            clones.push(Layer {
+                id: new_id,
+                name,
+                kind: src.kind,
+                parent_id: new_parent,
+                visible: src.visible,
+                opacity: src.opacity,
+                blend_mode: src.blend_mode,
+                alpha_lock: src.alpha_lock,
+                clip_to_below: src.clip_to_below,
+                reference: false,
+                locked: src.locked,
+                tiles: src.tiles.clone(), // O(1) Arc refcount increment per tile!
+            });
+        }
+
+        let insert_pos = (*subtree.iter().max().unwrap_or(&index) + 1).min(self.layers.len());
+        for (offset, cloned) in clones.into_iter().enumerate() {
+            self.layers.insert(insert_pos + offset, cloned);
+        }
+        self.active_layer_idx = (insert_pos + subtree.len() - 1).min(self.layers.len() - 1);
+        self.mark_all_occupied_dirty();
+        true
+    }
+
+    /// GPU-merges raster layer `index` down onto the raster layer immediately below (`index - 1`),
+    /// preserving blend mode, opacity, and clipping mask, with CoW undo snapshot on the target layer.
+    pub fn merge_down(
+        &mut self,
+        device: &wgpu::Device,
+        queue: &wgpu::Queue,
+        index: usize,
+    ) -> bool {
+        if index == 0 || index >= self.layers.len() {
+            return false;
+        }
+        if self.layers[index].is_folder() || self.layers[index - 1].is_folder() {
+            return false;
+        }
+        if is_effectively_locked(&self.layers, index - 1) {
+            return false;
+        }
+
+        let upper_opacity = self.layers[index].opacity;
+        let upper_blend = self.layers[index].blend_mode;
+        let upper_clipped = self.layers[index].clip_to_below;
+        let upper_coords: Vec<TileCoord> = self.layers[index].tiles.coords().collect();
+
+        if !upper_coords.is_empty() && upper_opacity > 0.001 {
+            // 1. Record CoW undo snapshot on the lower target layer
+            let lower_id = self.layers[index - 1].id;
+            let snapshot = self.layers[index - 1].tiles.snapshot_tiles(&upper_coords);
+            self.history
+                .push_tiles(lower_id, snapshot, &mut self.tile_pool);
+
+            // 2. GPU-blend each occupied upper tile onto the lower layer in a dedicated encoder
+            let mut encoder = device.create_command_encoder(&wgpu::CommandEncoderDescriptor {
+                label: Some("Merge Down Encoder"),
+            });
+            for &coord in &upper_coords {
+                if upper_clipped && !self.layers[index - 1].tiles.contains(coord) {
+                    continue;
+                }
+                let Some(src_arc) = self.layers[index].tiles.get(coord).cloned() else {
+                    continue;
+                };
+                let dst_tile = self.layers[index - 1].tiles.make_writable(
+                    coord,
+                    device,
+                    &mut encoder,
+                    &mut self.tile_pool,
+                );
+                self.composite_pipeline.merge_tile_pair(
+                    device,
+                    queue,
+                    &mut encoder,
+                    dst_tile.as_ref(),
+                    src_arc.as_ref(),
+                    upper_blend,
+                    upper_opacity,
+                    upper_clipped,
+                );
+            }
+            queue.submit(Some(encoder.finish()));
+        }
+
+        // 3. Remove upper layer
+        let mut removed = self.layers.remove(index);
+        removed.clear(&mut self.tile_pool);
+        self.active_layer_idx = index - 1;
+        self.mark_all_occupied_dirty();
+        true
+    }
+
+    /// Flattens all currently visible raster layers into a single new top raster layer ("Merged").
+    pub fn merge_visible(&mut self, device: &wgpu::Device, queue: &wgpu::Queue) -> u32 {
+        let mut all_coords: HashSet<TileCoord> = HashSet::new();
+        for (i, layer) in self.layers.iter().enumerate() {
+            if !layer.is_folder() && effective_visibility(&self.layers, i) {
+                all_coords.extend(layer.tiles.coords());
+            }
+        }
+        let mut sorted_coords: Vec<TileCoord> = all_coords.into_iter().collect();
+        sorted_coords.sort_unstable();
+
+        let id = self.next_layer_id;
+        self.next_layer_id += 1;
+        let mut merged = Layer::new(id, "Merged".to_string());
+
+        if !sorted_coords.is_empty() {
+            let mut encoder = device.create_command_encoder(&wgpu::CommandEncoderDescriptor {
+                label: Some("Merge Visible Encoder"),
+            });
+            for &coord in &sorted_coords {
+                merged
+                    .tiles
+                    .make_writable(coord, device, &mut encoder, &mut self.tile_pool);
+            }
+            let targets: Vec<(TileCoord, &TileTexture)> = sorted_coords
+                .iter()
+                .filter_map(|&c| merged.tiles.get(c).map(|t| (c, t.as_ref())))
+                .collect();
+            let empty_scratch = ScratchBuffer::new();
+            self.composite_pipeline.composite_tiles_batch(
+                device,
+                queue,
+                &mut encoder,
+                &targets,
+                &self.layers,
+                usize::MAX,
+                &empty_scratch,
+            );
+            queue.submit(Some(encoder.finish()));
+        }
+
+        self.layers.push(merged);
+        self.active_layer_idx = self.layers.len() - 1;
+        self.mark_all_occupied_dirty();
+        id
+    }
+
+    /// Reorders layer `from_index` (plus descendants if it is a folder) to stack position `to_index`.
+    pub fn reorder_layer(&mut self, from_index: usize, to_index: usize) -> bool {
+        if from_index >= self.layers.len() || to_index >= self.layers.len() || from_index == to_index {
+            return false;
+        }
+        let subtree = self.subtree_indices(from_index);
+        if subtree.contains(&to_index) {
+            return false;
+        }
+
+        let active_id = self.layers[self.active_layer_idx].id;
+        let target_id = self.layers[to_index].id;
+        let moving_up = to_index > from_index;
+
+        // Determine new parent_id from the target slot context
+        let new_parent_id = if self.layers[to_index].is_folder() && !moving_up {
+            // Dropped directly beneath a folder in top-to-bottom UI -> place inside that folder
+            Some(self.layers[to_index].id)
+        } else {
+            self.layers[to_index].parent_id
+        };
+
+        // Extract subtree preserving relative order
+        let subtree_set: HashSet<usize> = subtree.iter().copied().collect();
+        let mut extracted = Vec::with_capacity(subtree.len());
+        let mut remaining = Vec::with_capacity(self.layers.len() - subtree.len());
+        for (i, mut layer) in self.layers.drain(..).enumerate() {
+            if subtree_set.contains(&i) {
+                if i == from_index {
+                    // Avoid parent cycles if moving a folder
+                    if new_parent_id != Some(layer.id) {
+                        layer.parent_id = new_parent_id;
+                    }
+                }
+                extracted.push(layer);
+            } else {
+                remaining.push(layer);
+            }
+        }
+
+        let target_pos = remaining
+            .iter()
+            .position(|l| l.id == target_id)
+            .unwrap_or(remaining.len());
+        let insert_pos = if moving_up {
+            (target_pos + 1).min(remaining.len())
+        } else {
+            target_pos
+        };
+
+        for (offset, item) in extracted.into_iter().enumerate() {
+            remaining.insert(insert_pos + offset, item);
+        }
+        self.layers = remaining;
+
+        if let Some(new_active) = self.layers.iter().position(|l| l.id == active_id) {
+            self.active_layer_idx = new_active;
+        }
+        self.mark_all_occupied_dirty();
+        true
+    }
+
+    pub fn rename_layer(&mut self, index: usize, new_name: &str) -> bool {
+        let trimmed = new_name.trim();
+        if trimmed.is_empty() {
+            return false;
+        }
+        if let Some(layer) = self.layers.get_mut(index) {
+            layer.name = trimmed.to_string();
+            true
+        } else {
+            false
+        }
+    }
+
+    /// Clears all pixels on raster layer `index` with full CoW undo history support.
+    pub fn clear_layer(&mut self, index: usize) -> bool {
+        if index >= self.layers.len() || is_effectively_locked(&self.layers, index) {
+            return false;
+        }
+        let coords: Vec<TileCoord> = self.layers[index].tiles.coords().collect();
+        if coords.is_empty() {
+            return false;
+        }
+        let layer_id = self.layers[index].id;
+        let snapshot = self.layers[index].tiles.snapshot_tiles(&coords);
+        self.history
+            .push_tiles(layer_id, snapshot, &mut self.tile_pool);
+        self.layers[index].clear(&mut self.tile_pool);
+        self.mark_tiles_dirty(coords);
         true
     }
 
@@ -176,8 +524,7 @@ impl Canvas {
         if let Some(layer) = self.layers.get_mut(index) {
             if layer.visible != visible {
                 layer.visible = visible;
-                let coords: Vec<TileCoord> = layer.tiles.coords().collect();
-                self.mark_tiles_dirty(coords);
+                self.mark_all_occupied_dirty();
             }
         }
     }
@@ -187,8 +534,7 @@ impl Canvas {
             let clamped = opacity.clamp(0.0, 1.0);
             if (layer.opacity - clamped).abs() > 1e-5 {
                 layer.opacity = clamped;
-                let coords: Vec<TileCoord> = layer.tiles.coords().collect();
-                self.mark_tiles_dirty(coords);
+                self.mark_all_occupied_dirty();
             }
         }
     }
@@ -197,8 +543,47 @@ impl Canvas {
         if let Some(layer) = self.layers.get_mut(index) {
             if layer.blend_mode != mode {
                 layer.blend_mode = mode;
-                let coords: Vec<TileCoord> = layer.tiles.coords().collect();
-                self.mark_tiles_dirty(coords);
+                self.mark_all_occupied_dirty();
+            }
+        }
+    }
+
+    pub fn toggle_layer_alpha_lock(&mut self, index: usize) {
+        if let Some(layer) = self.layers.get_mut(index) {
+            if !layer.is_folder() {
+                layer.alpha_lock = !layer.alpha_lock;
+            }
+        }
+    }
+
+    pub fn toggle_layer_clip_to_below(&mut self, index: usize) {
+        if let Some(layer) = self.layers.get_mut(index) {
+            if !layer.is_folder() {
+                layer.clip_to_below = !layer.clip_to_below;
+                self.mark_all_occupied_dirty();
+            }
+        }
+    }
+
+    pub fn toggle_layer_reference(&mut self, index: usize) {
+        if let Some(layer) = self.layers.get_mut(index) {
+            if !layer.is_folder() {
+                layer.reference = !layer.reference;
+            }
+        }
+    }
+
+    pub fn toggle_layer_locked(&mut self, index: usize) {
+        if let Some(layer) = self.layers.get_mut(index) {
+            layer.locked = !layer.locked;
+        }
+    }
+
+    pub fn toggle_folder_expanded(&mut self, index: usize) {
+        if let Some(layer) = self.layers.get_mut(index) {
+            if layer.is_folder() {
+                let next = !layer.is_expanded();
+                layer.set_expanded(next);
             }
         }
     }
@@ -220,7 +605,7 @@ impl Canvas {
         encoder: &mut wgpu::CommandEncoder,
         dabs: &[DabInstance],
     ) {
-        if dabs.is_empty() {
+        if dabs.is_empty() || !self.can_paint_active_layer() {
             return;
         }
 
@@ -309,6 +694,11 @@ impl Canvas {
         coords.sort_unstable();
 
         let mode = self.scratch.mode;
+        let alpha_lock = self.layers[self.active_layer_idx].alpha_lock;
+        if (alpha_lock && mode == StrokeBlendMode::Erase) || !self.can_paint_active_layer() {
+            self.scratch.clear(&mut self.tile_pool);
+            return;
+        }
         let layer_id = self.layers[self.active_layer_idx].id;
 
         // 1. Zero-copy CoW snapshot of pre-stroke tiles into undo history
@@ -323,8 +713,8 @@ impl Canvas {
             let Some(scratch_tile) = self.scratch.tiles.get(coord) else {
                 continue;
             };
-            // Erasing an already-empty tile is a no-op
-            if mode == StrokeBlendMode::Erase
+            // Erasing or alpha-locked painting on an already-empty tile is a no-op
+            if (mode == StrokeBlendMode::Erase || alpha_lock)
                 && !self.layers[self.active_layer_idx].tiles.contains(coord)
             {
                 continue;
@@ -341,6 +731,7 @@ impl Canvas {
                 scratch_tile.as_ref(),
                 layer_tile.as_ref(),
                 mode,
+                alpha_lock,
             );
             self.dirty_tiles.insert(coord);
         }
@@ -379,7 +770,10 @@ impl Canvas {
     /// Checks whether any visible layer or active scratch has data at `coord`.
     fn tile_has_content(&self, coord: TileCoord) -> bool {
         for (i, layer) in self.layers.iter().enumerate() {
-            if !layer.visible || layer.opacity <= 0.001 {
+            if layer.is_folder()
+                || !effective_visibility(&self.layers, i)
+                || effective_opacity(&self.layers, i) <= 0.001
+            {
                 continue;
             }
             if layer.tiles.contains(coord) {

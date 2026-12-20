@@ -7,7 +7,9 @@ use bytemuck::{Pod, Zeroable};
 use glam::Vec2;
 
 use crate::color::srgb_to_linear;
-use crate::layer::Layer;
+use crate::layer::{
+    BlendMode, Layer, effective_opacity, effective_visibility, find_clip_base_index,
+};
 use crate::scratch::{ScratchBuffer, StrokeBlendMode};
 use crate::tile::{TILE_FORMAT, TILE_SIZE, TileCoord, TileTexture};
 use crate::transform::CanvasTransform;
@@ -77,7 +79,7 @@ struct TileBlendUniforms {
     opacity: f32,
     blend_mode: u32,
     scratch_mode: u32,
-    _pad: u32,
+    flags: u32,
 }
 
 #[repr(C)]
@@ -121,6 +123,8 @@ pub struct CompositePipeline {
     empty_tile_view: wgpu::TextureView,
     /// Reusable ping-pong scratch tile for multi-layer shader blending.
     ping_tile: TileTexture,
+    /// Reusable single tile capturing the active clipping base layer's alpha.
+    clip_base_tile: TileTexture,
 
     // 1. Shader-based tile blending
     tile_blend_pipeline: wgpu::RenderPipeline,
@@ -128,9 +132,10 @@ pub struct CompositePipeline {
     blend_uniform_buf: wgpu::Buffer,
     blend_uniform_cap: usize,
 
-    // 2. Scratch commit onto layer tile (Normal & Erase)
+    // 2. Scratch commit onto layer tile (Normal, Erase, Alpha Lock)
     commit_normal_pipeline: wgpu::RenderPipeline,
     commit_erase_pipeline: wgpu::RenderPipeline,
+    commit_alpha_lock_pipeline: wgpu::RenderPipeline,
     commit_bgl: wgpu::BindGroupLayout,
 
     // 3. Display presentation (background + visible tiles + cursor)
@@ -183,6 +188,7 @@ impl CompositePipeline {
         });
         let empty_tile_view = empty_tex.create_view(&wgpu::TextureViewDescriptor::default());
         let ping_tile = TileTexture::new(device);
+        let clip_base_tile = TileTexture::new(device);
 
         // --- 1. Tile Blend Pipeline ---
         let blend_shader = device.create_shader_module(wgpu::ShaderModuleDescriptor {
@@ -237,6 +243,16 @@ impl CompositePipeline {
                     binding: 4,
                     visibility: wgpu::ShaderStages::FRAGMENT,
                     ty: wgpu::BindingType::Sampler(wgpu::SamplerBindingType::Filtering),
+                    count: None,
+                },
+                wgpu::BindGroupLayoutEntry {
+                    binding: 5,
+                    visibility: wgpu::ShaderStages::FRAGMENT,
+                    ty: wgpu::BindingType::Texture {
+                        sample_type: wgpu::TextureSampleType::Float { filterable: true },
+                        view_dimension: wgpu::TextureViewDimension::D2,
+                        multisampled: false,
+                    },
                     count: None,
                 },
             ],
@@ -342,6 +358,20 @@ impl CompositePipeline {
             },
         };
 
+        // Porter-Duff Source-Atop: restricts painted RGB to existing dst alpha and preserves dst alpha.
+        let src_atop_alpha_lock = wgpu::BlendState {
+            color: wgpu::BlendComponent {
+                src_factor: wgpu::BlendFactor::DstAlpha,
+                dst_factor: wgpu::BlendFactor::OneMinusSrcAlpha,
+                operation: wgpu::BlendOperation::Add,
+            },
+            alpha: wgpu::BlendComponent {
+                src_factor: wgpu::BlendFactor::Zero,
+                dst_factor: wgpu::BlendFactor::One,
+                operation: wgpu::BlendOperation::Add,
+            },
+        };
+
         let make_commit_pipeline = |blend: wgpu::BlendState, label: &'static str| {
             device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
                 label: Some(label),
@@ -372,6 +402,8 @@ impl CompositePipeline {
 
         let commit_normal_pipeline = make_commit_pipeline(premul_over, "Tile Commit Normal");
         let commit_erase_pipeline = make_commit_pipeline(dst_out_erase, "Tile Commit Erase (DstOut)");
+        let commit_alpha_lock_pipeline =
+            make_commit_pipeline(src_atop_alpha_lock, "Tile Commit Alpha Lock (SrcAtop)");
 
         // --- 3. Display Presentation Pipelines ---
         let disp_shader = device.create_shader_module(wgpu::ShaderModuleDescriptor {
@@ -586,12 +618,14 @@ impl CompositePipeline {
             sampler_nearest,
             empty_tile_view,
             ping_tile,
+            clip_base_tile,
             tile_blend_pipeline,
             tile_blend_bgl,
             blend_uniform_buf,
             blend_uniform_cap,
             commit_normal_pipeline,
             commit_erase_pipeline,
+            commit_alpha_lock_pipeline,
             commit_bgl,
             bg_pipeline,
             tile_display_pipeline,
@@ -606,7 +640,8 @@ impl CompositePipeline {
         }
     }
 
-    /// Bakes one scratch tile into a writable layer tile using `Normal` or `Erase` (Destination-Out).
+    /// Bakes one scratch tile into a writable layer tile using `Normal`, `Erase` (Destination-Out),
+    /// or `Alpha Lock` (Source-Atop).
     pub fn commit_scratch_tile(
         &self,
         device: &wgpu::Device,
@@ -614,7 +649,13 @@ impl CompositePipeline {
         scratch_tile: &TileTexture,
         layer_tile: &TileTexture,
         mode: StrokeBlendMode,
+        alpha_lock: bool,
     ) {
+        if alpha_lock && mode == StrokeBlendMode::Erase {
+            // Erasing on an alpha-locked layer cannot alter alpha (no-op).
+            return;
+        }
+
         let bg = device.create_bind_group(&wgpu::BindGroupDescriptor {
             label: Some("Tile Commit BG"),
             layout: &self.commit_bgl,
@@ -630,9 +671,10 @@ impl CompositePipeline {
             ],
         });
 
-        let pipeline = match mode {
-            StrokeBlendMode::Normal => &self.commit_normal_pipeline,
-            StrokeBlendMode::Erase => &self.commit_erase_pipeline,
+        let pipeline = match (mode, alpha_lock) {
+            (StrokeBlendMode::Normal, true) => &self.commit_alpha_lock_pipeline,
+            (StrokeBlendMode::Normal, false) => &self.commit_normal_pipeline,
+            (StrokeBlendMode::Erase, _) => &self.commit_erase_pipeline,
         };
 
         let mut rpass = encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
@@ -656,8 +698,107 @@ impl CompositePipeline {
         rpass.draw(0..6, 0..1);
     }
 
+    /// GPU-blends `src_tile` onto `dst_tile` (in-place via `self.ping_tile`) using the exact
+    /// 14-mode linear premultiplied blend shader (optionally clipped by `dst_tile` itself when
+    /// `clip_to_dst` is true, as in Merge Down of a clipped layer).
+    pub fn merge_tile_pair(
+        &mut self,
+        device: &wgpu::Device,
+        queue: &wgpu::Queue,
+        encoder: &mut wgpu::CommandEncoder,
+        dst_tile: &TileTexture,
+        src_tile: &TileTexture,
+        blend_mode: BlendMode,
+        opacity: f32,
+        clip_to_dst: bool,
+    ) {
+        let uniforms = TileBlendUniforms {
+            opacity,
+            blend_mode: blend_mode.to_u32(),
+            scratch_mode: 0,
+            flags: if clip_to_dst { 1 } else { 0 },
+        };
+        let mut staging = [0u8; UNIFORM_STRIDE];
+        let bytes = bytemuck::bytes_of(&uniforms);
+        staging[..bytes.len()].copy_from_slice(bytes);
+        queue.write_buffer(&self.blend_uniform_buf, 0, &staging);
+
+        // Copy dst_tile into ping_tile first so we can read ping_tile and write dst_tile
+        encoder.copy_texture_to_texture(
+            dst_tile.texture.as_image_copy(),
+            self.ping_tile.texture.as_image_copy(),
+            wgpu::Extent3d {
+                width: TILE_SIZE,
+                height: TILE_SIZE,
+                depth_or_array_layers: 1,
+            },
+        );
+
+        let clip_view = if clip_to_dst {
+            &self.ping_tile.view
+        } else {
+            &self.empty_tile_view
+        };
+
+        let bg = device.create_bind_group(&wgpu::BindGroupDescriptor {
+            label: Some("Merge Tile Pair BG"),
+            layout: &self.tile_blend_bgl,
+            entries: &[
+                wgpu::BindGroupEntry {
+                    binding: 0,
+                    resource: wgpu::BindingResource::Buffer(wgpu::BufferBinding {
+                        buffer: &self.blend_uniform_buf,
+                        offset: 0,
+                        size: wgpu::BufferSize::new(size_of::<TileBlendUniforms>() as u64),
+                    }),
+                },
+                wgpu::BindGroupEntry {
+                    binding: 1,
+                    resource: wgpu::BindingResource::TextureView(&self.ping_tile.view),
+                },
+                wgpu::BindGroupEntry {
+                    binding: 2,
+                    resource: wgpu::BindingResource::TextureView(&src_tile.view),
+                },
+                wgpu::BindGroupEntry {
+                    binding: 3,
+                    resource: wgpu::BindingResource::TextureView(&self.empty_tile_view),
+                },
+                wgpu::BindGroupEntry {
+                    binding: 4,
+                    resource: wgpu::BindingResource::Sampler(&self.sampler_nearest),
+                },
+                wgpu::BindGroupEntry {
+                    binding: 5,
+                    resource: wgpu::BindingResource::TextureView(clip_view),
+                },
+            ],
+        });
+
+        let mut rpass = encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
+            label: Some("Merge Tile Pair Pass"),
+            color_attachments: &[Some(wgpu::RenderPassColorAttachment {
+                view: &dst_tile.view,
+                resolve_target: None,
+                depth_slice: None,
+                ops: wgpu::Operations {
+                    load: wgpu::LoadOp::DontCare(unsafe { wgpu::LoadOpDontCare::enabled() }),
+                    store: wgpu::StoreOp::Store,
+                },
+            })],
+            depth_stencil_attachment: None,
+            timestamp_writes: None,
+            occlusion_query_set: None,
+            multiview_mask: None,
+        });
+        rpass.set_pipeline(&self.tile_blend_pipeline);
+        rpass.set_bind_group(0, &bg, &[0]);
+        rpass.draw(0..6, 0..1);
+    }
+
     /// Re-composites a batch of `(TileCoord, &TileTexture destination)` tiles across all visible layers
-    /// (plus the active scratch buffer) in linear `Rgba16Float` space.
+    /// (plus the active scratch buffer, folder visibility/opacity cascades, alpha lock preview,
+    /// and `clip_to_below` clipping masks) in linear `Rgba16Float` space.
     pub fn composite_tiles_batch(
         &mut self,
         device: &wgpu::Device,
@@ -672,47 +813,127 @@ impl CompositePipeline {
             return;
         }
 
-        // First collect all per-step uniforms so we do a single dynamic-offset buffer upload.
+        // Precompute per-layer effective visibility, opacity, clip base, and whether
+        // any visible clipped layer above references this layer as its clip base.
+        let n_layers = layers.len();
+        let mut eff_vis = vec![false; n_layers];
+        let mut eff_op = vec![0.0f32; n_layers];
+        let mut clip_base = vec![None; n_layers];
+        let mut is_clip_base_target = vec![false; n_layers];
+
+        for li in 0..n_layers {
+            if layers[li].is_folder() {
+                continue;
+            }
+            let vis = effective_visibility(layers, li);
+            let op = effective_opacity(layers, li);
+            if !vis || op <= 0.001 {
+                continue;
+            }
+            let base = find_clip_base_index(layers, li);
+            if let Some(bi) = base {
+                // Clipped layer is only visible if its base layer is also visible
+                if !eff_vis[bi] {
+                    continue;
+                }
+                is_clip_base_target[bi] = true;
+            }
+            eff_vis[li] = true;
+            eff_op[li] = op;
+            clip_base[li] = base;
+        }
+
+        #[derive(Clone, Copy, PartialEq, Eq)]
+        enum StepTarget {
+            Main,
+            CaptureClipBase,
+        }
+
         struct Step<'a> {
             tile_idx: usize,
+            target: StepTarget,
             src_view: &'a wgpu::TextureView,
             scratch_view: &'a wgpu::TextureView,
+            use_clip_mask: bool,
             uniforms: TileBlendUniforms,
         }
 
         let mut steps: Vec<Step<'_>> = Vec::new();
+        let mut main_counts = vec![0usize; targets.len()];
+
         for (tile_idx, &(coord, _)) in targets.iter().enumerate() {
+            let mut active_clip_base_has_pixels = vec![false; n_layers];
+
             for (li, layer) in layers.iter().enumerate() {
-                if !layer.visible || layer.opacity <= 0.001 {
+                if !eff_vis[li] {
                     continue;
                 }
                 let layer_tile = layer.tiles.get(coord);
                 let is_active = li == active_layer_idx;
                 let scratch_tile = if is_active { scratch.tiles.get(coord) } else { None };
 
-                if layer_tile.is_none() && scratch_tile.is_none() {
+                let has_pixels = layer_tile.is_some() || scratch_tile.is_some();
+                if is_clip_base_target[li] {
+                    active_clip_base_has_pixels[li] = has_pixels;
+                }
+                if !has_pixels {
                     continue;
                 }
 
+                // If clipped to a base layer that has no pixels at this tile, skip entirely!
+                let use_clip_mask = if let Some(bi) = clip_base[li] {
+                    if !active_clip_base_has_pixels[bi] {
+                        continue;
+                    }
+                    true
+                } else {
+                    false
+                };
+
                 let scratch_mode = match scratch_tile {
-                    Some(_) => match scratch.mode {
-                        StrokeBlendMode::Normal => 1u32,
-                        StrokeBlendMode::Erase => 2u32,
+                    Some(_) => match (scratch.mode, layer.alpha_lock) {
+                        (StrokeBlendMode::Normal, true) => 3u32,
+                        (StrokeBlendMode::Normal, false) => 1u32,
+                        (StrokeBlendMode::Erase, true) => 0u32,
+                        (StrokeBlendMode::Erase, false) => 2u32,
                     },
                     None => 0u32,
                 };
 
+                let src_view = layer_tile.map_or(&self.empty_tile_view, |t| &t.view);
+                let scratch_view = scratch_tile.map_or(&self.empty_tile_view, |t| &t.view);
+
+                // If clipped layers above depend on this base layer, capture its effective alpha into `clip_base_tile`
+                if is_clip_base_target[li] {
+                    steps.push(Step {
+                        tile_idx,
+                        target: StepTarget::CaptureClipBase,
+                        src_view,
+                        scratch_view,
+                        use_clip_mask: false,
+                        uniforms: TileBlendUniforms {
+                            opacity: eff_op[li],
+                            blend_mode: 0,
+                            scratch_mode,
+                            flags: 0,
+                        },
+                    });
+                }
+
                 steps.push(Step {
                     tile_idx,
-                    src_view: layer_tile.map_or(&self.empty_tile_view, |t| &t.view),
-                    scratch_view: scratch_tile.map_or(&self.empty_tile_view, |t| &t.view),
+                    target: StepTarget::Main,
+                    src_view,
+                    scratch_view,
+                    use_clip_mask,
                     uniforms: TileBlendUniforms {
-                        opacity: layer.opacity,
+                        opacity: eff_op[li],
                         blend_mode: layer.blend_mode.to_u32(),
                         scratch_mode,
-                        _pad: 0,
+                        flags: if use_clip_mask { 1 } else { 0 },
                     },
                 });
+                main_counts[tile_idx] += 1;
             }
         }
 
@@ -753,12 +974,7 @@ impl CompositePipeline {
                 continue;
             }
 
-            // Determine initial write target so the final step lands directly in `dst_tile`.
-            // If step count is odd:  dst(cleared) -> ping? No: read dst, write ping?
-            // Let's trace:
-            //   1 step (odd):  read ping(cleared) -> write dst  (ends in dst!)
-            //   2 steps (even): read dst(cleared) -> write ping, then read ping -> write dst (ends in dst!)
-            let odd = (tile_steps.len() % 2) == 1;
+            let odd = (main_counts[tile_idx] % 2) == 1;
             let mut write_to_dst = odd;
             if odd {
                 self.ping_tile.clear(encoder);
@@ -767,10 +983,26 @@ impl CompositePipeline {
             for (offset_in_tile, step) in tile_steps.iter().enumerate() {
                 let global_step_idx = start + offset_in_tile;
                 let dyn_offset = (global_step_idx * UNIFORM_STRIDE) as u32;
-                let (read_view, write_view) = if write_to_dst {
-                    (&self.ping_tile.view, &dst_tile.view)
-                } else {
-                    (&dst_tile.view, &self.ping_tile.view)
+
+                let (read_view, write_view, clip_view) = match step.target {
+                    StepTarget::CaptureClipBase => (
+                        &self.empty_tile_view,
+                        &self.clip_base_tile.view,
+                        &self.empty_tile_view,
+                    ),
+                    StepTarget::Main => {
+                        let (rv, wv) = if write_to_dst {
+                            (&self.ping_tile.view, &dst_tile.view)
+                        } else {
+                            (&dst_tile.view, &self.ping_tile.view)
+                        };
+                        let cv = if step.use_clip_mask {
+                            &self.clip_base_tile.view
+                        } else {
+                            &self.empty_tile_view
+                        };
+                        (rv, wv, cv)
+                    }
                 };
 
                 let bg = device.create_bind_group(&wgpu::BindGroupDescriptor {
@@ -801,6 +1033,10 @@ impl CompositePipeline {
                             binding: 4,
                             resource: wgpu::BindingResource::Sampler(&self.sampler_nearest),
                         },
+                        wgpu::BindGroupEntry {
+                            binding: 5,
+                            resource: wgpu::BindingResource::TextureView(clip_view),
+                        },
                     ],
                 });
 
@@ -824,7 +1060,9 @@ impl CompositePipeline {
                 rpass.set_bind_group(0, &bg, &[dyn_offset]);
                 rpass.draw(0..6, 0..1);
 
-                write_to_dst = !write_to_dst;
+                if step.target == StepTarget::Main {
+                    write_to_dst = !write_to_dst;
+                }
             }
         }
     }
