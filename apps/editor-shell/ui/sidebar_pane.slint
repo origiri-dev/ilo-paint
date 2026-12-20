@@ -13,7 +13,7 @@ import {
     ValueSlider,
 } from "@origiri/widgets.slint";
 import { Icon, TablerIcons } from "@origiri-icons/icons.slint";
-import { LayerRow, OutlinerRow } from "types.slint";
+import { LayerRow } from "types.slint";
 
 component PresetRow inherits PressableWash {
     in property <image> icon;
@@ -58,7 +58,6 @@ export component SidebarPane inherits Rectangle {
     in-out property <string> sidebar-tab: "layers";
     in property <[LayerRow]> layer-rows: [];
     in property <int> active-layer-index: 0;
-    in property <[OutlinerRow]> outliner-rows: [];
 
     in-out property <string> brush-preset-name: "Ink Pen";
     in-out property <float> brush-size: 16.0;
@@ -80,8 +79,6 @@ export component SidebarPane inherits Rectangle {
     callback layer-blend-mode-cycle(int);
     callback layer-opacity-changed(int, float);
 
-    callback outliner-row-clicked(int);
-
     callback preset-selected(string);
     callback brush-size-changed(float);
     callback brush-hardness-changed(float);
@@ -101,10 +98,9 @@ export component SidebarPane inherits Rectangle {
 
         TabBar {
             ground: Ground.surface;
-            current-index: root.sidebar-tab == "outliner" ? 1 : root.sidebar-tab == "brush" ? 2 : 0;
+            current-index: root.sidebar-tab == "brush" ? 1 : 0;
             tabs: [
                 { id: "layers", title: "Layers", icon: TablerIcons.stack-2, has-icon: true },
-                { id: "outliner", title: "Outliner", icon: TablerIcons.cube, has-icon: true },
                 { id: "brush", title: "Brush", icon: TablerIcons.brush, has-icon: true },
             ];
             tab-selected(_index, id) => {
@@ -211,53 +207,6 @@ export component SidebarPane inherits Rectangle {
                                     }
                                 }
                             }
-                        }
-                    }
-                }
-            }
-        }
-
-        if root.sidebar-tab == "outliner": Flickable {
-            vertical-stretch: 1;
-            content-height: outliner-list.preferred-height;
-
-            outliner-list := VerticalLayout {
-                width: parent.width;
-                padding: Tokens.spacing-small;
-                spacing: Tokens.spacing-small / 2;
-                alignment: start;
-
-                for row[i] in root.outliner-rows: PressableWash {
-                    ground: Ground.surface;
-                    selected: row.selected;
-                    focus-ring-inset: true;
-                    height: Tokens.control-height;
-                    clicked => { root.outliner-row-clicked(i); }
-
-                    HorizontalLayout {
-                        padding-left: Tokens.spacing-medium;
-                        padding-right: Tokens.spacing-medium;
-                        spacing: Tokens.spacing-small;
-                        alignment: start;
-
-                        VerticalLayout {
-                            alignment: center;
-                            Icon {
-                                source: TablerIcons.cube;
-                                colorize: row.selected ? Tokens.accent : Tokens.on(Ground.surface).text-secondary;
-                                width: 14px;
-                                height: 14px;
-                            }
-                        }
-
-                        Text {
-                            horizontal-stretch: 1;
-                            text: row.name;
-                            color: Tokens.text-primary;
-                            font-size: Tokens.font-size-normal;
-                            font-weight: row.selected ? 600 : 400;
-                            vertical-alignment: center;
-                            overflow: elide;
                         }
                     }
                 }

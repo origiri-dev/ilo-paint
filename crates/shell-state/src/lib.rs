@@ -1,4 +1,8 @@
-//! Pure shell state, pane layout, and event definitions for Laminis editor.
+//! Pure shell state, pane layout, application paths, and event definitions for Laminis.
+
+pub mod paths;
+
+pub use paths::AppPaths;
 
 use glam::Vec2;
 use laminis_brush::SmoothingMode;
@@ -7,10 +11,6 @@ use laminis_tablet::TabletEvent;
 use origiri_panes::edit::DividerDragBaseline;
 use origiri_panes::layout::{CellKind, LayoutMetrics, PaneRect, Rect, layout_tree};
 use origiri_panes::pane_tree::{PaneNode, PaneTree, SplitChild};
-
-pub const ORBIT_SENSITIVITY: f32 = 0.01;
-pub const PAN_SENSITIVITY: f32 = 0.002;
-pub const ZOOM_SENSITIVITY: f32 = 0.01;
 
 /// Events passed to the 2D canvas GPU engine.
 #[derive(Debug, Clone)]
@@ -44,11 +44,9 @@ pub enum CanvasEvent {
     ToggleLayerVisibility { index: usize },
     CycleLayerBlendMode { index: usize },
     ChangeLayerOpacity { index: usize, opacity: f32 },
-    ToggleLiveSync { enabled: bool },
     SaveProject,
     LoadProject,
     ExportOra,
-    ExportGlb,
     ExportPng,
 }
 
@@ -101,45 +99,28 @@ pub fn to_cell_info(r: &PaneRect) -> CellInfo {
     }
 }
 
+/// Builds the default 2D illustration workspace pane tree.
 pub fn build_pane_tree() -> PaneNode {
     PaneNode::Split {
         id: Some(1),
         orientation: "horizontal".into(),
         children: vec![
             SplitChild {
-                size: 0.60,
+                size: 0.72,
                 node: PaneNode::Pane {
                     id: 2,
-                    title: "2D Canvas".into(),
+                    title: "Canvas".into(),
                     view_type: "canvas".into(),
                     props: serde_json::json!({}),
                 },
             },
             SplitChild {
-                size: 0.40,
-                node: PaneNode::Split {
-                    id: Some(3),
-                    orientation: "vertical".into(),
-                    children: vec![
-                        SplitChild {
-                            size: 0.60,
-                            node: PaneNode::Pane {
-                                id: 4,
-                                title: "3D Viewport".into(),
-                                view_type: "viewport".into(),
-                                props: serde_json::json!({}),
-                            },
-                        },
-                        SplitChild {
-                            size: 0.40,
-                            node: PaneNode::Pane {
-                                id: 5,
-                                title: "Sidebar".into(),
-                                view_type: "sidebar".into(),
-                                props: serde_json::json!({}),
-                            },
-                        },
-                    ],
+                size: 0.28,
+                node: PaneNode::Pane {
+                    id: 3,
+                    title: "Sidebar".into(),
+                    view_type: "sidebar".into(),
+                    props: serde_json::json!({}),
                 },
             },
         ],
@@ -165,7 +146,7 @@ impl PaneState {
     pub fn new() -> Self {
         Self {
             tree: PaneTree::new(Some(build_pane_tree())),
-            viewport: Rect { x: 0.0, y: 0.0, w: 960.0, h: 640.0 },
+            viewport: Rect { x: 0.0, y: 0.0, w: 1280.0, h: 800.0 },
             metrics: LayoutMetrics { grid_unit: 20.0 },
             maximized_leaf_id: None,
             divider_drag: None,
@@ -302,9 +283,9 @@ mod tests {
         let mut canvas_rect = Rect::new(0.0, 0.0, 0.0, 0.0);
         let cells = state.compute_cells(&mut canvas_rect);
         assert!(!cells.is_empty());
-        assert!(cells.iter().any(|c| c.title == "2D Canvas"));
-        assert!(cells.iter().any(|c| c.title == "3D Viewport"));
-        assert!(cells.iter().any(|c| c.title == "Sidebar"));
+        assert!(cells.iter().any(|c| c.view_type == "canvas"));
+        assert!(cells.iter().any(|c| c.view_type == "sidebar"));
+        assert!(!cells.iter().any(|c| c.view_type == "viewport"));
         assert!(canvas_rect.w > 0.0);
     }
 }

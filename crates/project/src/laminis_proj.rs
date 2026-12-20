@@ -122,6 +122,32 @@ pub struct LaminisProject {
 }
 
 impl LaminisProject {
+    /// Builds a 2D-only project archive model from canvas state without needing
+    /// an active 3D scene (populates a default camera and empty entity list).
+    pub fn build_2d(
+        canvas_doc: OraDocument,
+        active_layer_idx: usize,
+        thumbnail_png: Option<Vec<u8>>,
+    ) -> Self {
+        let manifest = ProjectManifest {
+            format_version: LAMINIS_FORMAT_VERSION,
+            app_version: env!("CARGO_PKG_VERSION").to_string(),
+            camera: ProjectCamera::from(&Camera::default()),
+            entities: Vec::new(),
+            canvas: ProjectCanvasMeta {
+                width: canvas_doc.width,
+                height: canvas_doc.height,
+                active_layer_idx,
+            },
+        };
+
+        Self {
+            manifest,
+            canvas_doc,
+            thumbnail_png,
+        }
+    }
+
     /// Builds a project archive model from the live 3D scene and 2D canvas state.
     pub fn build(
         camera: &Camera,

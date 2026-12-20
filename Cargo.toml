@@ -42,6 +42,7 @@ origiri-viewport = { git = "https://github.com/kakusika/origiri-frameworks.git" 
 anyhow = "1"
 ash = "0.38"
 bevy_ecs = "0.19"
+directories = "6.0"
 glam = { version = "0.33", features = ["serde"] }
 gltf = "1.4"
 image = { version = "0.25", default-features = false, features = ["jpeg", "png"] }
@@ -52,7 +53,7 @@ serde = { version = "1.0", features = ["derive"] }
 serde_json = "1.0"
 thiserror = "2"
 slint = { version = "1.19", default-features = false, features = [
-  "backend-winit-wayland",
+  "backend-winit",
   "compat-1-2",
   "image-default-formats",
   "raw-window-handle-06",

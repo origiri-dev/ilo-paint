@@ -1,23 +1,21 @@
 import { PaneHost, PaneGrounds, PaneCell } from "@origiri/widgets.slint";
 import { Tokens } from "@origiri/tokens.slint";
 
-import { OutlinerRow, LayerRow } from "types.slint";
+import { LayerRow } from "types.slint";
 import { CanvasPane } from "canvas_pane.slint";
-import { ViewportPane } from "viewport_pane.slint";
 import { SidebarPane } from "sidebar_pane.slint";
 
 export { Tokens } from "@origiri/tokens.slint";
-export { OutlinerRow, LayerRow } from "types.slint";
+export { LayerRow } from "types.slint";
 
 export component AppWindow inherits Window {
     title: "Laminis";
-    preferred-width: 960px;
-    preferred-height: 640px;
-    min-width: 480px;
-    min-height: 320px;
+    preferred-width: 1280px;
+    preferred-height: 800px;
+    min-width: 640px;
+    min-height: 400px;
     background: Tokens.window-background;
 
-    in-out property <image> viewport-image;
     in-out property <image> canvas-image;
     in-out property <float> brush-size: 16.0;
     in-out property <float> brush-hardness: 0.8;
@@ -33,13 +31,11 @@ export component AppWindow inherits Window {
     in-out property <string> brush-smoother-name: "Stabilizer";
     in-out property <string> tablet-info: "Tablet: Ready";
     in-out property <[PaneCell]> pane-cells: [];
-    in-out property <[OutlinerRow]> outliner-rows: [];
 
     in-out property <[LayerRow]> layer-rows: [];
     in-out property <int> active-layer-index: 0;
     in-out property <color> current-color: #000000;
     in-out property <string> brush-preset-name: "Ink Pen";
-    in-out property <bool> live-sync-enabled: true;
     in-out property <string> sidebar-tab: "layers";
     in-out property <string> status-message: "Ready";
     property <[color]> palette: [
@@ -75,7 +71,6 @@ export component AppWindow inherits Window {
     callback brush-airbrush-toggled(bool);
     callback brush-smoother-changed(string);
     callback preset-selected(string);
-    callback live-sync-toggled(bool);
     callback color-selected(color);
 
     callback layer-selected(int);
@@ -85,21 +80,9 @@ export component AppWindow inherits Window {
     callback layer-blend-mode-cycle(int);
     callback layer-opacity-changed(int, float);
 
-    callback viewport-resized(length, length);
-    callback viewport-orbited(length, length);
-    callback viewport-panned(length, length);
-    callback viewport-zoomed(length);
-    callback viewport-clicked(length, length);
-    callback viewport-pressed(length, length) -> bool;
-    callback viewport-dragged(length, length);
-    callback viewport-released();
-    callback gizmo-mode-requested(string);
-    callback outliner-row-clicked(int);
-
     callback project-save-requested();
     callback project-load-requested();
     callback export-ora-requested();
-    callback export-glb-requested();
     callback export-png-requested();
 
     pane-area := Rectangle {
@@ -128,7 +111,6 @@ export component AppWindow inherits Window {
                 brush-preset-name <=> root.brush-preset-name;
                 brush-smoother-name <=> root.brush-smoother-name;
                 tablet-info: root.tablet-info;
-                live-sync-enabled <=> root.live-sync-enabled;
                 current-color <=> root.current-color;
                 palette: root.palette;
                 status-message: root.status-message;
@@ -145,29 +127,11 @@ export component AppWindow inherits Window {
                 brush-size-changed(v) => { root.brush-size-changed(v); }
                 brush-smoother-changed(m) => { root.brush-smoother-changed(m); }
                 preset-selected(p) => { root.preset-selected(p); }
-                live-sync-toggled(e) => { root.live-sync-toggled(e); }
                 color-selected(c) => { root.color-selected(c); }
                 project-save-requested => { root.project-save-requested(); }
                 project-load-requested => { root.project-load-requested(); }
                 export-ora-requested => { root.export-ora-requested(); }
-                export-glb-requested => { root.export-glb-requested(); }
                 export-png-requested => { root.export-png-requested(); }
-            }
-
-            if cell.kind == "content" && cell.view-type == "viewport": ViewportPane {
-                width: 100%;
-                height: 100%;
-                viewport-image: root.viewport-image;
-
-                viewport-resized(w, h) => { root.viewport-resized(w, h); }
-                viewport-orbited(dx, dy) => { root.viewport-orbited(dx, dy); }
-                viewport-panned(dx, dy) => { root.viewport-panned(dx, dy); }
-                viewport-zoomed(d) => { root.viewport-zoomed(d); }
-                viewport-clicked(x, y) => { root.viewport-clicked(x, y); }
-                viewport-pressed(x, y) => { root.viewport-pressed(x, y) }
-                viewport-dragged(x, y) => { root.viewport-dragged(x, y); }
-                viewport-released => { root.viewport-released(); }
-                gizmo-mode-requested(m) => { root.gizmo-mode-requested(m); }
             }
 
             if cell.kind == "content" && cell.view-type == "sidebar": SidebarPane {
@@ -176,7 +140,6 @@ export component AppWindow inherits Window {
                 sidebar-tab <=> root.sidebar-tab;
                 layer-rows: root.layer-rows;
                 active-layer-index: root.active-layer-index;
-                outliner-rows: root.outliner-rows;
                 brush-preset-name <=> root.brush-preset-name;
                 brush-size <=> root.brush-size;
                 brush-hardness <=> root.brush-hardness;
@@ -196,7 +159,6 @@ export component AppWindow inherits Window {
                 layer-visibility-toggled(i) => { root.layer-visibility-toggled(i); }
                 layer-blend-mode-cycle(i) => { root.layer-blend-mode-cycle(i); }
                 layer-opacity-changed(i, v) => { root.layer-opacity-changed(i, v); }
-                outliner-row-clicked(i) => { root.outliner-row-clicked(i); }
                 preset-selected(p) => { root.preset-selected(p); }
                 brush-size-changed(v) => { root.brush-size-changed(v); }
                 brush-hardness-changed(v) => { root.brush-hardness-changed(v); }

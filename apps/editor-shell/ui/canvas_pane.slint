@@ -5,10 +5,8 @@ import {
     ButtonEmphasis,
     ColorSwatchRow,
     Raised,
-    ToggleButton,
     VerticalSeparator,
 } from "@origiri/widgets.slint";
-import { TablerIcons } from "@origiri-icons/icons.slint";
 
 export component CanvasPane inherits FocusScope {
     in property <image> canvas-image;
@@ -16,7 +14,6 @@ export component CanvasPane inherits FocusScope {
     in-out property <string> brush-preset-name: "Ink Pen";
     in-out property <string> brush-smoother-name: "Stabilizer";
     in property <string> tablet-info: "Tablet: Ready";
-    in-out property <bool> live-sync-enabled: true;
     in-out property <color> current-color: #000000;
     in property <[color]> palette: [];
     in property <string> status-message: "Ready";
@@ -33,13 +30,11 @@ export component CanvasPane inherits FocusScope {
     callback brush-size-changed(float);
     callback brush-smoother-changed(string);
     callback preset-selected(string);
-    callback live-sync-toggled(bool);
     callback color-selected(color);
 
     callback project-save-requested();
     callback project-load-requested();
     callback export-ora-requested();
-    callback export-glb-requested();
     callback export-png-requested();
 
     init => { self.focus(); }
@@ -66,11 +61,7 @@ export component CanvasPane inherits FocusScope {
             root.project-load-requested();
             accept
         } else if (event.modifiers.control && (event.text == "e" || event.text == "E")) {
-            if (event.modifiers.shift) {
-                root.export-glb-requested();
-            } else {
-                root.export-png-requested();
-            }
+            root.export-png-requested();
             accept
         } else if (event.text == "[") {
             root.brush-size = Math.max(2.0, root.brush-size - 4.0);
@@ -227,15 +218,6 @@ export component CanvasPane inherits FocusScope {
                         variant: root.tablet-info == "Tablet: Native" ? "success" : "neutral";
                     }
                 }
-
-                VerticalSeparator {}
-
-                ToggleButton {
-                    text: "3D Sync";
-                    icon: TablerIcons.refresh;
-                    checked <=> root.live-sync-enabled;
-                    toggled(v) => { root.live-sync-toggled(v); }
-                }
             }
         }
 
@@ -291,11 +273,6 @@ export component CanvasPane inherits FocusScope {
                 ActionButton {
                     text: "ORA";
                     clicked => { root.export-ora-requested(); }
-                }
-
-                ActionButton {
-                    text: "GLB";
-                    clicked => { root.export-glb-requested(); }
                 }
 
                 ActionButton {
