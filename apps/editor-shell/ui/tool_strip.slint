@@ -3,14 +3,16 @@ import { IconButton, Separator } from "@origiri/widgets.slint";
 import { Icon, TablerIcons } from "@origiri-icons/icons.slint";
 
 // CLIP STUDIO PAINT-style slim vertical tool strip on the far left of the workspace,
-// hosting primary tool shortcuts and the iconic Main / Sub / Transparent color stack.
+// hosting painting, fill, selection, transform, navigation tools, and the Main/Sub/Transparent color stack.
 export component ToolStrip inherits Rectangle {
     in property <string> active-tool: "pen";
+    in property <bool> transform-active: false;
     in property <color> main-color: #1f1f26;
     in property <color> sub-color: #ffffff;
     in property <string> active-color-slot: "main"; // "main" | "sub" | "transparent"
 
     callback tool-selected(string);
+    callback transform-toggled();
     callback color-slot-selected(string);
     callback colors-swapped();
 
@@ -27,91 +29,156 @@ export component ToolStrip inherits Rectangle {
     }
 
     VerticalLayout {
-        padding-top: Tokens.spacing-small;
-        padding-bottom: Tokens.spacing-small;
-        padding-left: 4px;
-        padding-right: 5px;
-        spacing: 4px;
+        padding-top: 4px;
+        padding-bottom: 6px;
+        padding-left: 5px;
+        padding-right: 6px;
+        spacing: 2px;
         alignment: start;
 
+        // Drawing tools
         IconButton {
             ground: Ground.surface;
-            size: 34px;
+            size: 28px;
             icon: TablerIcons.fountain;
-            icon-size: 18px;
-            selected: root.active-tool == "pen";
+            icon-size: 16px;
+            selected: !root.transform-active && root.active-tool == "pen";
             accessible-label: "Pen Tool (P)";
             clicked => { root.tool-selected("pen"); }
         }
 
         IconButton {
             ground: Ground.surface;
-            size: 34px;
+            size: 28px;
             icon: TablerIcons.pencil;
-            icon-size: 18px;
-            selected: root.active-tool == "pencil";
+            icon-size: 16px;
+            selected: !root.transform-active && root.active-tool == "pencil";
             accessible-label: "Pencil Tool";
             clicked => { root.tool-selected("pencil"); }
         }
 
         IconButton {
             ground: Ground.surface;
-            size: 34px;
+            size: 28px;
             icon: TablerIcons.brush;
-            icon-size: 18px;
-            selected: root.active-tool == "brush";
+            icon-size: 16px;
+            selected: !root.transform-active && root.active-tool == "brush";
             accessible-label: "Brush Tool (B)";
             clicked => { root.tool-selected("brush"); }
         }
 
         IconButton {
             ground: Ground.surface;
-            size: 34px;
+            size: 28px;
             icon: TablerIcons.spray;
-            icon-size: 18px;
-            selected: root.active-tool == "airbrush";
+            icon-size: 16px;
+            selected: !root.transform-active && root.active-tool == "airbrush";
             accessible-label: "Airbrush Tool";
             clicked => { root.tool-selected("airbrush"); }
         }
 
         IconButton {
             ground: Ground.surface;
-            size: 34px;
+            size: 28px;
             icon: TablerIcons.eraser;
-            icon-size: 18px;
-            selected: root.active-tool == "eraser";
+            icon-size: 16px;
+            selected: !root.transform-active && root.active-tool == "eraser";
             accessible-label: "Eraser Tool (E)";
             clicked => { root.tool-selected("eraser"); }
         }
 
+        IconButton {
+            ground: Ground.surface;
+            size: 28px;
+            icon: TablerIcons.bucket-droplet;
+            icon-size: 16px;
+            selected: !root.transform-active && root.active-tool == "bucket";
+            accessible-label: "Fill / Bucket Tool (G)";
+            clicked => { root.tool-selected("bucket"); }
+        }
+
         Separator {}
+
+        // Selection & Transform tools
+        IconButton {
+            ground: Ground.surface;
+            size: 28px;
+            icon: TablerIcons.marquee-2;
+            icon-size: 16px;
+            selected: !root.transform-active && root.active-tool == "select_rect";
+            accessible-label: "Rectangle Select (M)";
+            clicked => { root.tool-selected("select_rect"); }
+        }
 
         IconButton {
             ground: Ground.surface;
-            size: 34px;
+            size: 28px;
+            icon: TablerIcons.circle-dashed;
+            icon-size: 16px;
+            selected: !root.transform-active && root.active-tool == "select_ellipse";
+            accessible-label: "Ellipse Select";
+            clicked => { root.tool-selected("select_ellipse"); }
+        }
+
+        IconButton {
+            ground: Ground.surface;
+            size: 28px;
+            icon: TablerIcons.lasso;
+            icon-size: 16px;
+            selected: !root.transform-active && root.active-tool == "select_lasso";
+            accessible-label: "Lasso Select (L)";
+            clicked => { root.tool-selected("select_lasso"); }
+        }
+
+        IconButton {
+            ground: Ground.surface;
+            size: 28px;
+            icon: TablerIcons.wand;
+            icon-size: 16px;
+            selected: !root.transform-active && root.active-tool == "magic_wand";
+            accessible-label: "Magic Wand Select (W)";
+            clicked => { root.tool-selected("magic_wand"); }
+        }
+
+        IconButton {
+            ground: Ground.surface;
+            size: 28px;
+            icon: TablerIcons.transform;
+            icon-size: 16px;
+            selected: root.transform-active;
+            accessible-label: "Free Transform (Ctrl+T)";
+            clicked => { root.transform-toggled(); }
+        }
+
+        Separator {}
+
+        // Utility & Navigation tools
+        IconButton {
+            ground: Ground.surface;
+            size: 28px;
             icon: TablerIcons.color-picker;
-            icon-size: 18px;
-            selected: root.active-tool == "eyedropper";
+            icon-size: 16px;
+            selected: !root.transform-active && root.active-tool == "eyedropper";
             accessible-label: "Eyedropper Tool (I)";
             clicked => { root.tool-selected("eyedropper"); }
         }
 
         IconButton {
             ground: Ground.surface;
-            size: 34px;
+            size: 28px;
             icon: TablerIcons.hand-stop;
-            icon-size: 18px;
-            selected: root.active-tool == "hand";
+            icon-size: 16px;
+            selected: !root.transform-active && root.active-tool == "hand";
             accessible-label: "Hand / Pan Tool (Hold Space)";
             clicked => { root.tool-selected("hand"); }
         }
 
         IconButton {
             ground: Ground.surface;
-            size: 34px;
+            size: 28px;
             icon: TablerIcons.zoom-in;
-            icon-size: 18px;
-            selected: root.active-tool == "zoom";
+            icon-size: 16px;
+            selected: !root.transform-active && root.active-tool == "zoom";
             accessible-label: "Zoom Tool (Z)";
             clicked => { root.tool-selected("zoom"); }
         }
@@ -125,15 +192,15 @@ export component ToolStrip inherits Rectangle {
 
         // Overlapping Main / Sub Color Swatches + Swap button (X)
         Rectangle {
-            width: 34px;
-            height: 36px;
+            width: 32px;
+            height: 34px;
 
             // Sub color (bottom-right)
             Rectangle {
-                x: 12px;
-                y: 12px;
-                width: 20px;
-                height: 20px;
+                x: 11px;
+                y: 11px;
+                width: 19px;
+                height: 19px;
                 border-radius: 3px;
                 background: root.sub-color;
                 border-width: root.active-color-slot == "sub" ? 2px : 1px;
@@ -147,10 +214,10 @@ export component ToolStrip inherits Rectangle {
 
             // Main color (top-left)
             Rectangle {
-                x: 2px;
-                y: 2px;
-                width: 20px;
-                height: 20px;
+                x: 1px;
+                y: 1px;
+                width: 19px;
+                height: 19px;
                 border-radius: 3px;
                 background: root.main-color;
                 border-width: root.active-color-slot == "main" ? 2px : 1px;
@@ -162,12 +229,12 @@ export component ToolStrip inherits Rectangle {
                 }
             }
 
-            // Tiny swap arrows icon (top-right)
+            // Swap arrows icon (top-right)
             Rectangle {
-                x: 22px;
+                x: 21px;
                 y: 0px;
-                width: 12px;
-                height: 12px;
+                width: 11px;
+                height: 11px;
 
                 Icon {
                     source: TablerIcons.arrows-exchange-2;
@@ -183,21 +250,20 @@ export component ToolStrip inherits Rectangle {
             }
         }
 
-        // Transparent Color Chip (C) — turns any brush into a true eraser
+        // Transparent Color Chip (C)
         Rectangle {
-            width: 34px;
-            height: 20px;
+            width: 32px;
+            height: 18px;
             border-radius: 3px;
             background: Tokens.surface;
             border-width: root.active-color-slot == "transparent" ? 2px : 1px;
             border-color: root.active-color-slot == "transparent" ? Tokens.accent : Tokens.on(Ground.surface).border;
             clip: true;
 
-            // Subtle checkerboard pattern indicating transparency
-            Rectangle { x: 2px; y: 2px; width: 7px; height: 7px; background: #cccccc; }
-            Rectangle { x: 16px; y: 2px; width: 7px; height: 7px; background: #cccccc; }
-            Rectangle { x: 9px; y: 9px; width: 7px; height: 7px; background: #cccccc; }
-            Rectangle { x: 23px; y: 9px; width: 7px; height: 7px; background: #cccccc; }
+            Rectangle { x: 2px; y: 2px; width: 6px; height: 6px; background: #cccccc; }
+            Rectangle { x: 14px; y: 2px; width: 6px; height: 6px; background: #cccccc; }
+            Rectangle { x: 8px; y: 8px; width: 6px; height: 6px; background: #cccccc; }
+            Rectangle { x: 20px; y: 8px; width: 6px; height: 6px; background: #cccccc; }
 
             TouchArea {
                 mouse-cursor: pointer;

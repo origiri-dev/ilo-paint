@@ -1,6 +1,9 @@
 struct TileDabUniforms {
     tile_origin: vec2<f32>,
     tile_size: vec2<f32>,
+    canvas_size: vec2<f32>,
+    sel_active: f32,
+    _pad: f32,
 };
 
 @group(0) @binding(0) var<uniform> u_tile: TileDabUniforms;
@@ -8,6 +11,8 @@ struct TileDabUniforms {
 @group(0) @binding(2) var s_tip: sampler;
 @group(0) @binding(3) var t_grains: texture_2d_array<f32>;
 @group(0) @binding(4) var s_grain: sampler;
+@group(0) @binding(5) var t_sel_mask: texture_2d<f32>;
+@group(0) @binding(6) var s_sel: sampler;
 
 struct VertexInput {
     @builtin(vertex_index) vertex_index: u32,
@@ -119,7 +124,7 @@ fn paper_tooth(coord: vec2<f32>, scale: f32) -> f32 {
 @fragment
 fn fs_main(in: VertexOutput) -> @location(0) vec4<f32> {
     let dist = length(in.uv);
-    // Evaluate texture samples uniformly before any conditional discard
+    // Evaluate all texture samples uniformly before any conditional discard
     let tip_uv = in.uv * 0.5 + vec2<f32>(0.5, 0.5);
     let tip_layer = max(i32(round(in.tip_tex_index)), 0);
     let sampled_tip = textureSample(t_tips, s_tip, tip_uv, tip_layer).r;
@@ -128,9 +133,11 @@ fn fs_main(in: VertexOutput) -> @location(0) vec4<f32> {
     let grain_layer = max(i32(round(in.grain_tex_index)), 0);
     let sampled_grain = textureSample(t_grains, s_grain, grain_uv, grain_layer).r;
 
+    let sel_uv = clamp(in.world_pixel / max(u_tile.canvas_size, vec2<f32>(1.0)), vec2<f32>(0.0), vec2<f32>(1.0));
+    let sampled_sel = textureSample(t_sel_mask, s_sel, sel_uv).r;
+
     var alpha = 1.0;
     if (in.tip_tex_index >= -0.5) {
-        // Textured brush tip image (modulated slightly by hardness contrast)
         let gamma = mix(1.6, 0.65, clamp(in.hardness, 0.0, 1.0));
         alpha = pow(clamp(sampled_tip, 0.0, 1.0), gamma);
     } else {
@@ -161,6 +168,11 @@ fn fs_main(in: VertexOutput) -> @location(0) vec4<f32> {
             let modulation = mix(1.0, grain_mod * 1.3, clamp(in.grain_depth, 0.0, 1.0));
             alpha *= modulation;
         }
+    }
+
+    // Clip strokes strictly to the active selection mask
+    if (u_tile.sel_active > 0.5) {
+        alpha *= sampled_sel;
     }
 
     let final_alpha = clamp(in.color.a * alpha, 0.0, 1.0);

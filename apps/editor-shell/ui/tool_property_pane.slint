@@ -1,6 +1,8 @@
 import { Tokens, Ground } from "@origiri/tokens.slint";
 import {
+    ActionButton,
     AdaptiveToggleGroup,
+    ButtonEmphasis,
     Section,
     SectionLabel,
     ToggleSwitch,
@@ -10,6 +12,24 @@ import {
 export component ToolPropertyPane inherits Rectangle {
     background: transparent;
 
+    in property <string> active-tool: "pen";
+    in property <bool> selection-active: false;
+    in property <bool> transform-active: false;
+
+    // --- Transform Session State ---
+    in-out property <float> transform-tx: 0.0;
+    in-out property <float> transform-ty: 0.0;
+    in-out property <float> transform-scale-pct: 100.0;
+    in-out property <float> transform-rot-deg: 0.0;
+
+    // --- Flood Fill & Selection State ---
+    in-out property <float> fill-tolerance: 15.0;
+    in-out property <float> fill-area-scaling: 1.0;
+    in-out property <float> fill-gap-close: 0.0;
+    in-out property <string> fill-reference: "visible";
+    in-out property <string> selection-mode: "replace";
+
+    // --- Brush Property State ---
     in-out property <string> brush-tip-id: "round";
     in-out property <string> brush-grain-id: "none";
     in-out property <float> brush-size: 16.0;
@@ -25,6 +45,26 @@ export component ToolPropertyPane inherits Rectangle {
     in-out property <bool> brush-airbrush-enabled: false;
     in-out property <string> brush-smoother-name: "Stabilizer";
 
+    // --- Transform Callbacks ---
+    callback transform-params-changed(float, float, float, float);
+    callback transform-flip-h();
+    callback transform-flip-v();
+    callback transform-reset();
+    callback transform-commit();
+    callback transform-cancel();
+
+    // --- Fill & Selection Callbacks ---
+    callback fill-tolerance-changed(float);
+    callback fill-area-scaling-changed(int);
+    callback fill-gap-close-changed(int);
+    callback fill-reference-changed(string);
+    callback selection-mode-changed(string);
+    callback select-all-requested();
+    callback deselect-requested();
+    callback invert-selection-requested();
+    callback delete-selected-requested();
+
+    // --- Brush Callbacks ---
     callback brush-tip-changed(string);
     callback brush-grain-changed(string);
     callback brush-size-changed(float);
@@ -40,6 +80,12 @@ export component ToolPropertyPane inherits Rectangle {
     callback brush-airbrush-toggled(bool);
     callback brush-smoother-changed(string);
 
+    property <bool> is-fill-or-wand: root.active-tool == "bucket" || root.active-tool == "magic_wand";
+    property <bool> is-selection-tool: root.active-tool == "select_rect"
+        || root.active-tool == "select_ellipse"
+        || root.active-tool == "select_lasso"
+        || root.active-tool == "magic_wand";
+
     Flickable {
         width: 100%;
         height: 100%;
@@ -51,6 +97,162 @@ export component ToolPropertyPane inherits Rectangle {
             spacing: Tokens.spacing-small;
             alignment: start;
 
+            // Contextual 1: Interactive Free Transform Controls (Ctrl+T)
+            if root.transform-active: Section {
+                title: "Free Transform (Ctrl+T)";
+                compact: true;
+                collapsible: false;
+
+                SectionLabel {
+                    secondary: true;
+                    text: "Drag canvas to Move • Shift+Drag to Scale • Alt+Drag to Rotate";
+                }
+
+                ValueSlider {
+                    label: "Scale (%)";
+                    value <=> root.transform-scale-pct;
+                    minimum: 10.0;
+                    maximum: 400.0;
+                    step: 1.0;
+                    decimals: 0;
+                    value-changed(v) => {
+                        root.transform-params-changed(root.transform-tx, root.transform-ty, v / 100.0, root.transform-rot-deg);
+                    }
+                }
+
+                ValueSlider {
+                    label: "Rotation (°)";
+                    value <=> root.transform-rot-deg;
+                    minimum: -180.0;
+                    maximum: 180.0;
+                    step: 1.0;
+                    decimals: 0;
+                    value-changed(v) => {
+                        root.transform-params-changed(root.transform-tx, root.transform-ty, root.transform-scale-pct / 100.0, v);
+                    }
+                }
+
+                HorizontalLayout {
+                    spacing: 4px;
+                    ActionButton {
+                        text: "Flip H";
+                        clicked => { root.transform-flip-h(); }
+                    }
+                    ActionButton {
+                        text: "Flip V";
+                        clicked => { root.transform-flip-v(); }
+                    }
+                    ActionButton {
+                        text: "Reset";
+                        clicked => { root.transform-reset(); }
+                    }
+                }
+
+                HorizontalLayout {
+                    spacing: 4px;
+                    ActionButton {
+                        horizontal-stretch: 1;
+                        text: "Apply (Enter)";
+                        emphasis: ButtonEmphasis.primary;
+                        clicked => { root.transform-commit(); }
+                    }
+                    ActionButton {
+                        text: "Cancel (Esc)";
+                        emphasis: ButtonEmphasis.destructive;
+                        clicked => { root.transform-cancel(); }
+                    }
+                }
+            }
+
+            // Contextual 2: Flood Fill (Bucket) / Magic Wand Settings
+            if root.is-fill-or-wand: Section {
+                title: root.active-tool == "bucket" ? "Flood Fill (Bucket)" : "Magic Wand (Auto Select)";
+                compact: true;
+                collapsible: true;
+
+                AdaptiveToggleGroup {
+                    width: 100%;
+                    items: [
+                        { id: "visible", label: "All Visible" },
+                        { id: "reference", label: "Reference" },
+                        { id: "active", label: "Active" },
+                    ];
+                    selected-id <=> root.fill-reference;
+                    selected(id) => { root.fill-reference-changed(id); }
+                }
+
+                ValueSlider {
+                    label: "Tolerance (%)";
+                    value <=> root.fill-tolerance;
+                    minimum: 0.0;
+                    maximum: 100.0;
+                    step: 1.0;
+                    decimals: 0;
+                    value-changed(v) => { root.fill-tolerance-changed(v / 100.0); }
+                }
+
+                if root.active-tool == "bucket": ValueSlider {
+                    label: "Area Scaling (px)";
+                    value <=> root.fill-area-scaling;
+                    minimum: -4.0;
+                    maximum: 8.0;
+                    step: 1.0;
+                    decimals: 0;
+                    value-changed(v) => { root.fill-area-scaling-changed(Math.round(v)); }
+                }
+
+                if root.active-tool == "bucket": ValueSlider {
+                    label: "Close Gap (px)";
+                    value <=> root.fill-gap-close;
+                    minimum: 0.0;
+                    maximum: 8.0;
+                    step: 1.0;
+                    decimals: 0;
+                    value-changed(v) => { root.fill-gap-close-changed(Math.round(v)); }
+                }
+            }
+
+            // Contextual 3: Selection Mode & Quick Commands
+            if root.is-selection-tool || root.selection-active: Section {
+                title: "Selection";
+                compact: true;
+                collapsible: true;
+
+                AdaptiveToggleGroup {
+                    width: 100%;
+                    items: [
+                        { id: "replace", label: "Replace" },
+                        { id: "add", label: "Add (+)" },
+                        { id: "subtract", label: "Sub (-)" },
+                    ];
+                    selected-id <=> root.selection-mode;
+                    selected(id) => { root.selection-mode-changed(id); }
+                }
+
+                HorizontalLayout {
+                    spacing: 4px;
+                    ActionButton {
+                        text: "All";
+                        clicked => { root.select-all-requested(); }
+                    }
+                    ActionButton {
+                        text: "Invert";
+                        clicked => { root.invert-selection-requested(); }
+                    }
+                    ActionButton {
+                        text: "Deselect";
+                        clicked => { root.deselect-requested(); }
+                    }
+                }
+
+                if root.selection-active: ActionButton {
+                    text: "Clear Selected Pixels (Del)";
+                    emphasis: ButtonEmphasis.destructive;
+                    clicked => { root.delete-selected-requested(); }
+                }
+            }
+
+            // Brush & Sub-Tool Properties
             Section {
                 title: "Brush Size & Stabilization";
                 compact: true;

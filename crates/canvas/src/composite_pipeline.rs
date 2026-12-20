@@ -115,6 +115,15 @@ struct CursorUniforms {
     _pad: f32,
 }
 
+#[repr(C)]
+#[derive(Clone, Copy, Pod, Zeroable)]
+struct AntsUniforms {
+    canvas_size: [f32; 2],
+    time: f32,
+    _pad: f32,
+    view_proj: [f32; 16],
+}
+
 /// GPU pipelines for tile composition, stroke commit, screen presentation, and brush cursor.
 pub struct CompositePipeline {
     sampler_linear: wgpu::Sampler,
@@ -151,6 +160,11 @@ pub struct CompositePipeline {
     cursor_pipeline: wgpu::RenderPipeline,
     cursor_uniform_buf: wgpu::Buffer,
     cursor_bg: wgpu::BindGroup,
+
+    // 5. Screen-space animated Marching Ants selection overlay
+    ants_pipeline: wgpu::RenderPipeline,
+    ants_bgl: wgpu::BindGroupLayout,
+    ants_uniform_buf: wgpu::Buffer,
 }
 
 impl CompositePipeline {
@@ -613,6 +627,83 @@ impl CompositePipeline {
             }],
         });
 
+        // --- 5. Selection Marching Ants Pipeline ---
+        let ants_shader = device.create_shader_module(wgpu::ShaderModuleDescriptor {
+            label: Some("Selection Marching Ants Shader"),
+            source: wgpu::ShaderSource::Wgsl(include_str!("shaders/selection_ants.wgsl").into()),
+        });
+
+        let ants_bgl = device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
+            label: Some("Marching Ants BGL"),
+            entries: &[
+                wgpu::BindGroupLayoutEntry {
+                    binding: 0,
+                    visibility: wgpu::ShaderStages::VERTEX_FRAGMENT,
+                    ty: wgpu::BindingType::Buffer {
+                        ty: wgpu::BufferBindingType::Uniform,
+                        has_dynamic_offset: false,
+                        min_binding_size: wgpu::BufferSize::new(size_of::<AntsUniforms>() as u64),
+                    },
+                    count: None,
+                },
+                wgpu::BindGroupLayoutEntry {
+                    binding: 1,
+                    visibility: wgpu::ShaderStages::FRAGMENT,
+                    ty: wgpu::BindingType::Texture {
+                        sample_type: wgpu::TextureSampleType::Float { filterable: true },
+                        view_dimension: wgpu::TextureViewDimension::D2,
+                        multisampled: false,
+                    },
+                    count: None,
+                },
+                wgpu::BindGroupLayoutEntry {
+                    binding: 2,
+                    visibility: wgpu::ShaderStages::FRAGMENT,
+                    ty: wgpu::BindingType::Sampler(wgpu::SamplerBindingType::Filtering),
+                    count: None,
+                },
+            ],
+        });
+
+        let ants_layout = device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
+            label: Some("Marching Ants Pipeline Layout"),
+            bind_group_layouts: &[Some(&ants_bgl)],
+            immediate_size: 0,
+        });
+
+        let ants_pipeline = device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
+            label: Some("Marching Ants Pipeline"),
+            layout: Some(&ants_layout),
+            vertex: wgpu::VertexState {
+                module: &ants_shader,
+                entry_point: Some("vs_ants"),
+                buffers: &[],
+                compilation_options: Default::default(),
+            },
+            fragment: Some(wgpu::FragmentState {
+                module: &ants_shader,
+                entry_point: Some("fs_ants"),
+                targets: &[Some(wgpu::ColorTargetState {
+                    format: display_format,
+                    blend: Some(wgpu::BlendState::ALPHA_BLENDING),
+                    write_mask: wgpu::ColorWrites::ALL,
+                })],
+                compilation_options: Default::default(),
+            }),
+            primitive: wgpu::PrimitiveState::default(),
+            depth_stencil: None,
+            multisample: wgpu::MultisampleState::default(),
+            multiview_mask: None,
+            cache: None,
+        });
+
+        let ants_uniform_buf = device.create_buffer(&wgpu::BufferDescriptor {
+            label: Some("Marching Ants Uniforms"),
+            size: size_of::<AntsUniforms>() as u64,
+            usage: wgpu::BufferUsages::UNIFORM | wgpu::BufferUsages::COPY_DST,
+            mapped_at_creation: false,
+        });
+
         Self {
             sampler_linear,
             sampler_nearest,
@@ -637,6 +728,9 @@ impl CompositePipeline {
             cursor_pipeline,
             cursor_uniform_buf,
             cursor_bg,
+            ants_pipeline,
+            ants_bgl,
+            ants_uniform_buf,
         }
     }
 
@@ -1080,6 +1174,7 @@ impl CompositePipeline {
         transform: &CanvasTransform,
         background: CanvasBackground,
         cursor: Option<&CursorOverlay>,
+        selection_ants: Option<(&wgpu::TextureView, f32)>,
     ) {
         let (bg_mode, bg_color_linear) = match background {
             CanvasBackground::White => (0u32, [1.0, 1.0, 1.0, 1.0]),
@@ -1187,6 +1282,34 @@ impl CompositePipeline {
             })
             .collect();
 
+        let ants_bg = selection_ants.map(|(mask_view, time)| {
+            let ants_u = AntsUniforms {
+                canvas_size: [transform.canvas_size.x, transform.canvas_size.y],
+                time,
+                _pad: 0.0,
+                view_proj: transform.view_projection_matrix().to_cols_array(),
+            };
+            queue.write_buffer(&self.ants_uniform_buf, 0, bytemuck::bytes_of(&ants_u));
+            device.create_bind_group(&wgpu::BindGroupDescriptor {
+                label: Some("Marching Ants BG"),
+                layout: &self.ants_bgl,
+                entries: &[
+                    wgpu::BindGroupEntry {
+                        binding: 0,
+                        resource: self.ants_uniform_buf.as_entire_binding(),
+                    },
+                    wgpu::BindGroupEntry {
+                        binding: 1,
+                        resource: wgpu::BindingResource::TextureView(mask_view),
+                    },
+                    wgpu::BindGroupEntry {
+                        binding: 2,
+                        resource: wgpu::BindingResource::Sampler(&self.sampler_nearest),
+                    },
+                ],
+            })
+        });
+
         let mut rpass = encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
             label: Some("Canvas Display Render Pass"),
             color_attachments: &[Some(wgpu::RenderPassColorAttachment {
@@ -1225,7 +1348,14 @@ impl CompositePipeline {
             }
         }
 
-        // 3. GPU dual-contrast brush cursor ring
+        // 3. Animated screen-space Marching Ants selection overlay
+        if let Some(ref bg) = ants_bg {
+            rpass.set_pipeline(&self.ants_pipeline);
+            rpass.set_bind_group(0, bg, &[]);
+            rpass.draw(0..6, 0..1);
+        }
+
+        // 4. GPU dual-contrast brush cursor ring
         if active_cursor.is_some() {
             rpass.set_pipeline(&self.cursor_pipeline);
             rpass.set_bind_group(0, &self.cursor_bg, &[]);

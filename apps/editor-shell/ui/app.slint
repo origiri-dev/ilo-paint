@@ -56,6 +56,17 @@ export component AppWindow inherits Window {
 
     // --- Tool & Brush State ---
     in-out property <string> active-tool: "pen";
+    in-out property <bool> selection-active: false;
+    in-out property <bool> transform-active: false;
+    in-out property <float> transform-tx: 0.0;
+    in-out property <float> transform-ty: 0.0;
+    in-out property <float> transform-scale-pct: 100.0;
+    in-out property <float> transform-rot-deg: 0.0;
+    in-out property <float> fill-tolerance: 15.0;
+    in-out property <float> fill-area-scaling: 1.0;
+    in-out property <float> fill-gap-close: 0.0;
+    in-out property <string> fill-reference: "visible";
+    in-out property <string> selection-mode: "replace";
     in-out property <[BrushRow]> brush-rows: [];
     in-out property <string> active-brush-id: "g-pen";
     in-out property <string> brush-preset-name: "G-Pen";
@@ -148,6 +159,30 @@ export component AppWindow inherits Window {
     callback canvas-undo();
     callback canvas-redo();
     callback canvas-eyedropper(length, length);
+    callback canvas-flood-fill(length, length);
+    callback canvas-select-rect(length, length, length, length, string);
+    callback canvas-select-ellipse(length, length, length, length, string);
+    callback canvas-lasso-start(length, length, string);
+    callback canvas-lasso-point(length, length);
+    callback canvas-lasso-end();
+    callback canvas-magic-wand(length, length, string);
+    callback fill-tolerance-changed(float);
+    callback fill-area-scaling-changed(int);
+    callback fill-gap-close-changed(int);
+    callback fill-reference-changed(string);
+    callback selection-mode-changed(string);
+    callback select-all-requested();
+    callback deselect-requested();
+    callback invert-selection-requested();
+    callback delete-selected-requested();
+    callback transform-begin-requested();
+    callback transform-drag-delta(float, float, float, float);
+    callback transform-params-changed(float, float, float, float);
+    callback transform-flip-h-requested();
+    callback transform-flip-v-requested();
+    callback transform-reset-requested();
+    callback transform-commit-requested();
+    callback transform-cancel-requested();
 
     // --- Tool, Color & Brush Callbacks ---
     callback tool-selected(string);
@@ -214,6 +249,16 @@ export component AppWindow inherits Window {
             if (root.shortcuts-open) {
                 return reject;
             }
+            if (root.transform-active) {
+                if (event.text == Key.Return) {
+                    root.transform-commit-requested();
+                    return accept;
+                }
+                if (event.text == Key.Escape) {
+                    root.transform-cancel-requested();
+                    return accept;
+                }
+            }
             if (event.text == " " && !event.repeat) {
                 root.space-held = true;
                 return accept;
@@ -277,8 +322,22 @@ export component AppWindow inherits Window {
                         { id: "undo", label: "Undo  (Ctrl+Z)", enabled: true },
                         { id: "redo", label: "Redo  (Ctrl+Y)", enabled: true },
                         { separator: true },
+                        { id: "transform", label: "Free Transform  (Ctrl+T)", enabled: !root.active-layer-is-folder && !root.active-layer-locked },
+                        { id: "delete-selected", label: "Clear Selected  (Del)", enabled: !root.active-layer-is-folder && !root.active-layer-locked },
+                        { separator: true },
                         { id: "swap-color", label: "Swap Main / Sub Color  (X)", enabled: true },
                         { id: "transparent-color", label: "Toggle Transparent Color  (C)", enabled: true, selected: root.transparent-color-active },
+                    ],
+                },
+                {
+                    id: "select",
+                    label: "Select",
+                    items: [
+                        { id: "select-all", label: "Select All  (Ctrl+A)", enabled: true },
+                        { id: "deselect", label: "Deselect  (Ctrl+D)", enabled: root.selection-active },
+                        { id: "invert-selection", label: "Invert Selection  (Ctrl+Shift+I)", enabled: true },
+                        { separator: true },
+                        { id: "delete-selected", label: "Clear Selected Pixels  (Del)", enabled: !root.active-layer-is-folder && !root.active-layer-locked },
                     ],
                 },
                 {
@@ -339,6 +398,11 @@ export component AppWindow inherits Window {
                 else if (item_id == "export-png") { root.export-png-requested(); }
                 else if (item_id == "undo") { root.canvas-undo(); }
                 else if (item_id == "redo") { root.canvas-redo(); }
+                else if (item_id == "transform") { root.transform-begin-requested(); }
+                else if (item_id == "select-all") { root.select-all-requested(); }
+                else if (item_id == "deselect") { root.deselect-requested(); }
+                else if (item_id == "invert-selection") { root.invert-selection-requested(); }
+                else if (item_id == "delete-selected") { root.delete-selected-requested(); }
                 else if (item_id == "swap-color") { root.colors-swapped(); }
                 else if (item_id == "transparent-color") { root.transparent-color-toggled(); }
                 else if (item_id == "add-layer") { root.layer-add-requested(); }
@@ -515,11 +579,20 @@ export component AppWindow inherits Window {
         height: max(0px, parent.height - menu-strip.height - option-bar.height - status-bar.height);
         z: 5;
         active-tool: root.active-tool;
+        transform-active: root.transform-active;
         main-color: root.main-color;
         sub-color: root.sub-color;
         active-color-slot: root.active-color-slot;
 
         tool-selected(t) => { root.tool-selected(t); global-keys.focus(); }
+        transform-toggled => {
+            if (root.transform-active) {
+                root.transform-commit-requested();
+            } else {
+                root.transform-begin-requested();
+            }
+            global-keys.focus();
+        }
         color-slot-selected(s) => { root.color-slot-selected(s); global-keys.focus(); }
         colors-swapped => { root.colors-swapped(); global-keys.focus(); }
     }
@@ -552,6 +625,7 @@ export component AppWindow inherits Window {
                 canvas-image: root.canvas-image;
                 active-tool: root.active-tool;
                 space-held: root.space-held;
+                transform-active: root.transform-active;
 
                 canvas-resized(w, h) => { root.canvas-resized(w, h); }
                 canvas-stroke-start(x, y, p) => { root.canvas-stroke-start(x, y, p); }
@@ -564,6 +638,14 @@ export component AppWindow inherits Window {
                 canvas-zoom-factor(f) => { root.canvas-zoom-factor(f); }
                 canvas-rotated(r) => { root.canvas-rotated(r); }
                 canvas-eyedropper(x, y) => { root.canvas-eyedropper(x, y); }
+                canvas-flood-fill(x, y) => { root.canvas-flood-fill(x, y); }
+                canvas-select-rect(x0, y0, x1, y1, m) => { root.canvas-select-rect(x0, y0, x1, y1, m); }
+                canvas-select-ellipse(x0, y0, x1, y1, m) => { root.canvas-select-ellipse(x0, y0, x1, y1, m); }
+                canvas-lasso-start(x, y, m) => { root.canvas-lasso-start(x, y, m); }
+                canvas-lasso-point(x, y) => { root.canvas-lasso-point(x, y); }
+                canvas-lasso-end => { root.canvas-lasso-end(); }
+                canvas-magic-wand(x, y, m) => { root.canvas-magic-wand(x, y, m); }
+                canvas-transform-drag(dx, dy, ds, dr) => { root.transform-drag-delta(dx, dy, ds, dr); }
                 focus-requested => { global-keys.focus(); }
             }
 
@@ -582,6 +664,18 @@ export component AppWindow inherits Window {
             if cell.kind == "content" && cell.view-type == "tool-property": ToolPropertyPane {
                 width: 100%;
                 height: 100%;
+                active-tool: root.active-tool;
+                selection-active: root.selection-active;
+                transform-active: root.transform-active;
+                transform-tx <=> root.transform-tx;
+                transform-ty <=> root.transform-ty;
+                transform-scale-pct <=> root.transform-scale-pct;
+                transform-rot-deg <=> root.transform-rot-deg;
+                fill-tolerance <=> root.fill-tolerance;
+                fill-area-scaling <=> root.fill-area-scaling;
+                fill-gap-close <=> root.fill-gap-close;
+                fill-reference <=> root.fill-reference;
+                selection-mode <=> root.selection-mode;
                 brush-tip-id <=> root.brush-tip-id;
                 brush-grain-id <=> root.brush-grain-id;
                 brush-size <=> root.brush-size;
@@ -597,6 +691,21 @@ export component AppWindow inherits Window {
                 brush-airbrush-enabled <=> root.brush-airbrush-enabled;
                 brush-smoother-name <=> root.brush-smoother-name;
 
+                transform-params-changed(tx, ty, sc, rot) => { root.transform-params-changed(tx, ty, sc, rot); }
+                transform-flip-h => { root.transform-flip-h-requested(); }
+                transform-flip-v => { root.transform-flip-v-requested(); }
+                transform-reset => { root.transform-reset-requested(); }
+                transform-commit => { root.transform-commit-requested(); global-keys.focus(); }
+                transform-cancel => { root.transform-cancel-requested(); global-keys.focus(); }
+                fill-tolerance-changed(t) => { root.fill-tolerance-changed(t); }
+                fill-area-scaling-changed(px) => { root.fill-area-scaling-changed(px); }
+                fill-gap-close-changed(px) => { root.fill-gap-close-changed(px); }
+                fill-reference-changed(r) => { root.fill-reference-changed(r); }
+                selection-mode-changed(m) => { root.selection-mode-changed(m); }
+                select-all-requested => { root.select-all-requested(); global-keys.focus(); }
+                deselect-requested => { root.deselect-requested(); global-keys.focus(); }
+                invert-selection-requested => { root.invert-selection-requested(); global-keys.focus(); }
+                delete-selected-requested => { root.delete-selected-requested(); global-keys.focus(); }
                 brush-tip-changed(id) => { root.brush-tip-changed(id); }
                 brush-grain-changed(id) => { root.brush-grain-changed(id); }
                 brush-size-changed(v) => { root.brush-size-changed(v); }

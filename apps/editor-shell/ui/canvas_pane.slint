@@ -1,17 +1,13 @@
 import { Tokens } from "@origiri/tokens.slint";
 
 // Clean, uncluttered 2D illustration canvas viewport with zero floating HUDs.
-// Supports CLIP STUDIO PAINT canvas navigation:
-// - Hold Space + Left-drag: Pan
-// - Hold Ctrl+Space + Left-drag: Scrub Zoom
-// - Hold Shift+Space + Left-drag: Scrub Rotate
-// - Hold Alt + Left-click/drag: Eyedropper
-// - Middle/Right-drag: Pan
-// - Scroll: Zoom, Shift+Scroll: Rotate 15°
+// Supports CLIP STUDIO PAINT navigation, painting, flood fill, selection drags
+// (Rect / Ellipse / Lasso / Magic Wand), and interactive Free Transform (Ctrl+T).
 export component CanvasPane inherits Rectangle {
     in property <image> canvas-image;
     in property <string> active-tool: "pen";
     in property <bool> space-held: false;
+    in property <bool> transform-active: false;
 
     callback canvas-resized(length, length);
     callback canvas-stroke-start(length, length, float);
@@ -24,6 +20,14 @@ export component CanvasPane inherits Rectangle {
     callback canvas-zoom-factor(float);
     callback canvas-rotated(float);
     callback canvas-eyedropper(length, length);
+    callback canvas-flood-fill(length, length);
+    callback canvas-select-rect(length, length, length, length, string);
+    callback canvas-select-ellipse(length, length, length, length, string);
+    callback canvas-lasso-start(length, length, string);
+    callback canvas-lasso-point(length, length);
+    callback canvas-lasso-end();
+    callback canvas-magic-wand(length, length, string);
+    callback canvas-transform-drag(float, float, float, float); // (dx, dy, scale_delta, rot_delta_rad)
     callback focus-requested();
 
     background: Tokens.window-background;
@@ -44,7 +48,7 @@ export component CanvasPane inherits Rectangle {
         height: 100%;
         mouse-cursor: root.space-held || root.active-tool == "hand"
             ? (self.panning ? grabbing : grab)
-            : root.active-tool == "eyedropper" ? crosshair
+            : root.transform-active ? move
             : root.active-tool == "zoom" ? ew-resize
             : crosshair;
 
@@ -53,6 +57,15 @@ export component CanvasPane inherits Rectangle {
         property <bool> scrub-zooming: false;
         property <bool> scrub-rotating: false;
         property <bool> picking-color: false;
+        property <bool> dragging-rect: false;
+        property <bool> dragging-ellipse: false;
+        property <bool> dragging-lasso: false;
+        property <bool> dragging-transform: false;
+        property <string> drag-sel-mode: "";
+        property <length> start-x;
+        property <length> start-y;
+        property <length> cur-x;
+        property <length> cur-y;
         property <length> last-x;
         property <length> last-y;
 
@@ -65,6 +78,10 @@ export component CanvasPane inherits Rectangle {
         pointer-event(event) => {
             if (event.kind == PointerEventKind.down) {
                 root.focus-requested();
+                start-x = self.mouse-x;
+                start-y = self.mouse-y;
+                cur-x = self.mouse-x;
+                cur-y = self.mouse-y;
                 last-x = self.mouse-x;
                 last-y = self.mouse-y;
 
@@ -79,13 +96,30 @@ export component CanvasPane inherits Rectangle {
                         } else {
                             panning = true;
                         }
-                    } else if (event.modifiers.alt || root.active-tool == "eyedropper") {
-                        picking-color = true;
-                        root.canvas-eyedropper(self.mouse-x, self.mouse-y);
+                    } else if (root.transform-active) {
+                        dragging-transform = true;
                     } else if (root.active-tool == "hand") {
                         panning = true;
                     } else if (root.active-tool == "zoom") {
                         scrub-zooming = true;
+                    } else if (root.active-tool == "bucket") {
+                        root.canvas-flood-fill(self.mouse-x, self.mouse-y);
+                    } else if (root.active-tool == "magic_wand") {
+                        let m = event.modifiers.shift ? "add" : (event.modifiers.alt ? "subtract" : "");
+                        root.canvas-magic-wand(self.mouse-x, self.mouse-y, m);
+                    } else if (root.active-tool == "select_rect") {
+                        drag-sel-mode = event.modifiers.shift ? "add" : (event.modifiers.alt ? "subtract" : "");
+                        dragging-rect = true;
+                    } else if (root.active-tool == "select_ellipse") {
+                        drag-sel-mode = event.modifiers.shift ? "add" : (event.modifiers.alt ? "subtract" : "");
+                        dragging-ellipse = true;
+                    } else if (root.active-tool == "select_lasso") {
+                        let m = event.modifiers.shift ? "add" : (event.modifiers.alt ? "subtract" : "");
+                        dragging-lasso = true;
+                        root.canvas-lasso-start(self.mouse-x, self.mouse-y, m);
+                    } else if (event.modifiers.alt || root.active-tool == "eyedropper") {
+                        picking-color = true;
+                        root.canvas-eyedropper(self.mouse-x, self.mouse-y);
                     } else {
                         drawing = true;
                         root.canvas-stroke-start(self.mouse-x, self.mouse-y, 1.0);
@@ -96,15 +130,30 @@ export component CanvasPane inherits Rectangle {
                     drawing = false;
                     root.canvas-stroke-end(self.mouse-x, self.mouse-y);
                 }
+                if (dragging-rect) {
+                    dragging-rect = false;
+                    root.canvas-select-rect(start-x, start-y, self.mouse-x, self.mouse-y, drag-sel-mode);
+                }
+                if (dragging-ellipse) {
+                    dragging-ellipse = false;
+                    root.canvas-select-ellipse(start-x, start-y, self.mouse-x, self.mouse-y, drag-sel-mode);
+                }
+                if (dragging-lasso) {
+                    dragging-lasso = false;
+                    root.canvas-lasso-end();
+                }
                 panning = false;
                 scrub-zooming = false;
                 scrub-rotating = false;
                 picking-color = false;
+                dragging-transform = false;
             }
         }
 
         moved => {
             root.canvas-cursor-moved(self.mouse-x, self.mouse-y);
+            cur-x = self.mouse-x;
+            cur-y = self.mouse-y;
             let dx = self.mouse-x - last-x;
             let dy = self.mouse-y - last-y;
 
@@ -113,7 +162,6 @@ export component CanvasPane inherits Rectangle {
             } else if (panning) {
                 root.canvas-panned(dx, dy);
             } else if (scrub-zooming) {
-                // Drag right / up zooms in; drag left / down zooms out
                 let delta_px = (dx - dy) / 1px;
                 let factor = clamp(1.0 + delta_px * 0.008, 0.85, 1.15);
                 if (abs(delta_px) > 0.25) {
@@ -126,6 +174,14 @@ export component CanvasPane inherits Rectangle {
                 }
             } else if (picking-color) {
                 root.canvas-eyedropper(self.mouse-x, self.mouse-y);
+            } else if (dragging-lasso) {
+                root.canvas-lasso-point(self.mouse-x, self.mouse-y);
+            } else if (dragging-transform) {
+                let dx_f = dx / 1px;
+                let dy_f = dy / 1px;
+                if (abs(dx_f) > 0.1 || abs(dy_f) > 0.1) {
+                    root.canvas-transform-drag(dx_f, dy_f, 0.0, 0.0);
+                }
             }
 
             last-x = self.mouse-x;
@@ -133,6 +189,14 @@ export component CanvasPane inherits Rectangle {
         }
 
         scroll-event(event) => {
+            if (root.transform-active) {
+                if (event.modifiers.shift) {
+                    root.canvas-transform-drag(0.0, 0.0, 0.0, event.delta-y > 0px ? 0.0872665 : -0.0872665);
+                } else {
+                    root.canvas-transform-drag(0.0, 0.0, event.delta-y > 0px ? 0.05 : -0.05, 0.0);
+                }
+                return accept;
+            }
             if (event.modifiers.shift) {
                 root.canvas-rotated(event.delta-y > 0px ? 0.2617994 : -0.2617994);
             } else {
@@ -140,5 +204,17 @@ export component CanvasPane inherits Rectangle {
             }
             accept
         }
+    }
+
+    // Live selection rubber-band preview while dragging Rect or Ellipse selection
+    if canvas-touch.dragging-rect || canvas-touch.dragging-ellipse: Rectangle {
+        x: min(canvas-touch.start-x, canvas-touch.cur-x);
+        y: min(canvas-touch.start-y, canvas-touch.cur-y);
+        width: abs(canvas-touch.cur-x - canvas-touch.start-x);
+        height: abs(canvas-touch.cur-y - canvas-touch.start-y);
+        border-radius: canvas-touch.dragging-ellipse ? min(self.width, self.height) / 2 : 0px;
+        border-width: 1.5px;
+        border-color: Tokens.accent;
+        background: Tokens.accent.with-alpha(0.12);
     }
 }

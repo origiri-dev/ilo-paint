@@ -17,7 +17,10 @@ use laminis_brush::{
 use laminis_canvas::layer::{
     BlendMode, is_hidden_by_collapsed_ancestor, layer_depth,
 };
-use laminis_canvas::{Canvas, CanvasBackground, StrokeBlendMode};
+use laminis_canvas::{
+    Canvas, CanvasBackground, FillReference, FillSettings, SelectionMode, StrokeBlendMode,
+    TransformParams,
+};
 use laminis_editor_shell::{
     AppWindow, BrushRow, LayerRow, PaneCell, ShortcutRow, relayout_panes,
 };
@@ -44,6 +47,11 @@ struct CanvasGpu {
     sub_color: [f32; 4],
     color_slot: ActiveColorSlot,
     last_paint_slot: ActiveColorSlot,
+    fill_settings: FillSettings,
+    selection_mode: SelectionMode,
+    lasso_points: Vec<Vec2>,
+    lasso_mode: SelectionMode,
+    transform_params: TransformParams,
     start_time: Instant,
     needs_redraw: bool,
     nav_dirty: bool,
@@ -51,6 +59,31 @@ struct CanvasGpu {
 }
 
 impl CanvasGpu {
+    fn sync_selection_ui(&self, app_weak: &slint::Weak<AppWindow>) {
+        let active = self.canvas.selection.active;
+        let app_weak = app_weak.clone();
+        let _ = slint::invoke_from_event_loop(move || {
+            if let Some(app) = app_weak.upgrade() {
+                app.set_selection_active(active);
+            }
+        });
+    }
+
+    fn sync_transform_ui(&self, app_weak: &slint::Weak<AppWindow>) {
+        let active = self.canvas.is_transforming();
+        let p = self.transform_params;
+        let app_weak = app_weak.clone();
+        let _ = slint::invoke_from_event_loop(move || {
+            if let Some(app) = app_weak.upgrade() {
+                app.set_transform_active(active);
+                app.set_transform_tx(p.tx);
+                app.set_transform_ty(p.ty);
+                app.set_transform_scale_pct(p.scale_x.abs() * 100.0);
+                app.set_transform_rot_deg(p.rotation.to_degrees());
+            }
+        });
+    }
+
     fn effective_paint_color(&self) -> [f32; 4] {
         match self.color_slot {
             ActiveColorSlot::Sub => self.sub_color,
@@ -461,6 +494,23 @@ fn main() -> Result<()> {
         }
     });
 
+    // Animated Marching Ants timer (12 Hz, completely idle when no selection is active)
+    let _ants_timer = slint::Timer::default();
+    _ants_timer.start(slint::TimerMode::Repeated, std::time::Duration::from_millis(80), {
+        let events = canvas_events.clone();
+        let app_weak = app.as_weak();
+        move || {
+            if let Some(app) = app_weak.upgrade() {
+                if app.get_selection_active() {
+                    events
+                        .borrow_mut()
+                        .push(CanvasEvent::TickMarchingAnts { dt: 0.08 });
+                    app.window().request_redraw();
+                }
+            }
+        }
+    });
+
     // Load persisted workspace layout (or default CLIP STUDIO 3-column dock)
     let cells_model: Rc<VecModel<PaneCell>> = Rc::new(VecModel::default());
     let pane_state = Rc::new(RefCell::new(
@@ -513,6 +563,11 @@ fn main() -> Result<()> {
                     sub_color: [1.0, 1.0, 1.0, 1.0],
                     color_slot: ActiveColorSlot::Main,
                     last_paint_slot: ActiveColorSlot::Main,
+                    fill_settings: FillSettings::default(),
+                    selection_mode: SelectionMode::Replace,
+                    lasso_points: Vec::new(),
+                    lasso_mode: SelectionMode::Replace,
+                    transform_params: TransformParams::default(),
                     start_time: Instant::now(),
                     needs_redraw: true,
                     nav_dirty: true,
@@ -979,6 +1034,239 @@ fn main() -> Result<()> {
                                 cg.pipeline.set_settings(s);
                                 cg.push_color_ui(&notifier_app);
                             }
+                            CanvasEvent::FloodFill { pos } => {
+                                let canvas_pos = cg.canvas.transform.screen_to_canvas(pos);
+                                let fill_color = if cg.color_slot == ActiveColorSlot::Transparent {
+                                    [0.0, 0.0, 0.0, 0.0]
+                                } else {
+                                    cg.effective_paint_color()
+                                };
+                                if cg.canvas.flood_fill(
+                                    device,
+                                    queue,
+                                    canvas_pos,
+                                    fill_color,
+                                    &cg.fill_settings,
+                                ) {
+                                    cg.needs_redraw = true;
+                                    cg.nav_dirty = true;
+                                    did_paint = true;
+                                }
+                            }
+                            CanvasEvent::ChangeFillTolerance { tolerance } => {
+                                cg.fill_settings.tolerance = tolerance.clamp(0.0, 1.0);
+                            }
+                            CanvasEvent::ChangeFillAreaScaling { px } => {
+                                cg.fill_settings.area_scaling = px.clamp(-6, 8);
+                            }
+                            CanvasEvent::ChangeFillGapClose { px } => {
+                                cg.fill_settings.gap_close = px.min(8);
+                            }
+                            CanvasEvent::ChangeFillReference { reference } => {
+                                cg.fill_settings.reference = FillReference::from_str_id(&reference);
+                            }
+                            CanvasEvent::ChangeSelectionMode { mode } => {
+                                cg.selection_mode = SelectionMode::from_str_id(&mode);
+                            }
+                            CanvasEvent::SelectRect { start, end, mode_override } => {
+                                let p0 = cg.canvas.transform.screen_to_canvas(start);
+                                let p1 = cg.canvas.transform.screen_to_canvas(end);
+                                let mode = mode_override
+                                    .as_deref()
+                                    .map(SelectionMode::from_str_id)
+                                    .unwrap_or(cg.selection_mode);
+                                cg.canvas.select_rect(device, queue, p0, p1, mode);
+                                cg.sync_selection_ui(&notifier_app);
+                                cg.needs_redraw = true;
+                            }
+                            CanvasEvent::SelectEllipse { start, end, mode_override } => {
+                                let p0 = cg.canvas.transform.screen_to_canvas(start);
+                                let p1 = cg.canvas.transform.screen_to_canvas(end);
+                                let mode = mode_override
+                                    .as_deref()
+                                    .map(SelectionMode::from_str_id)
+                                    .unwrap_or(cg.selection_mode);
+                                cg.canvas.select_ellipse(device, queue, p0, p1, mode);
+                                cg.sync_selection_ui(&notifier_app);
+                                cg.needs_redraw = true;
+                            }
+                            CanvasEvent::LassoStart { pos, mode_override } => {
+                                cg.lasso_points.clear();
+                                cg.lasso_mode = mode_override
+                                    .as_deref()
+                                    .map(SelectionMode::from_str_id)
+                                    .unwrap_or(cg.selection_mode);
+                                let cpos = cg.canvas.transform.screen_to_canvas(pos);
+                                cg.lasso_points.push(cpos);
+                            }
+                            CanvasEvent::LassoPoint { pos } => {
+                                let cpos = cg.canvas.transform.screen_to_canvas(pos);
+                                if cg.lasso_points.last().is_none_or(|p| p.distance_squared(cpos) >= 4.0) {
+                                    cg.lasso_points.push(cpos);
+                                }
+                            }
+                            CanvasEvent::LassoEnd => {
+                                if cg.lasso_points.len() >= 3 {
+                                    let pts = std::mem::take(&mut cg.lasso_points);
+                                    cg.canvas.select_lasso(device, queue, &pts, cg.lasso_mode);
+                                    cg.sync_selection_ui(&notifier_app);
+                                    cg.needs_redraw = true;
+                                } else {
+                                    cg.lasso_points.clear();
+                                }
+                            }
+                            CanvasEvent::MagicWand { pos, mode_override } => {
+                                let cpos = cg.canvas.transform.screen_to_canvas(pos);
+                                let mode = mode_override
+                                    .as_deref()
+                                    .map(SelectionMode::from_str_id)
+                                    .unwrap_or(cg.selection_mode);
+                                cg.canvas.select_magic_wand(
+                                    device,
+                                    queue,
+                                    cpos,
+                                    cg.fill_settings.tolerance,
+                                    cg.fill_settings.reference,
+                                    mode,
+                                );
+                                cg.sync_selection_ui(&notifier_app);
+                                cg.needs_redraw = true;
+                            }
+                            CanvasEvent::SelectAll => {
+                                cg.canvas.select_all(device, queue);
+                                cg.sync_selection_ui(&notifier_app);
+                                cg.needs_redraw = true;
+                            }
+                            CanvasEvent::Deselect => {
+                                cg.canvas.deselect(device, queue);
+                                cg.sync_selection_ui(&notifier_app);
+                                cg.needs_redraw = true;
+                            }
+                            CanvasEvent::InvertSelection => {
+                                cg.canvas.invert_selection(device, queue);
+                                cg.sync_selection_ui(&notifier_app);
+                                cg.needs_redraw = true;
+                            }
+                            CanvasEvent::DeleteSelected => {
+                                if cg.canvas.clear_selected_pixels(device, queue) {
+                                    cg.needs_redraw = true;
+                                    cg.nav_dirty = true;
+                                    did_paint = true;
+                                    set_status(&notifier_app, "Cleared selected pixels");
+                                }
+                            }
+                            CanvasEvent::TickMarchingAnts { dt } => {
+                                if cg.canvas.selection.active {
+                                    cg.canvas.ants_time += dt;
+                                    cg.needs_redraw = true;
+                                }
+                            }
+                            CanvasEvent::BeginTransform => {
+                                if cg.canvas.is_transforming() {
+                                    cg.canvas.commit_transform();
+                                    cg.transform_params = TransformParams::default();
+                                    cg.sync_transform_ui(&notifier_app);
+                                    cg.needs_redraw = true;
+                                    cg.nav_dirty = true;
+                                    set_status(&notifier_app, "Transform applied");
+                                } else if cg.canvas.begin_transform(device, queue) {
+                                    cg.transform_params = TransformParams::default();
+                                    cg.sync_transform_ui(&notifier_app);
+                                    cg.canvas.cursor.visible = false;
+                                    cg.needs_redraw = true;
+                                    set_status(&notifier_app, "Transform mode: drag to move, scroll to scale, Shift+scroll to rotate (Enter=Apply, Esc=Cancel)");
+                                } else {
+                                    set_status(&notifier_app, "Nothing to transform on active layer");
+                                }
+                            }
+                            CanvasEvent::TransformDragDelta { dx, dy, scale_delta, rot_delta_rad } => {
+                                if cg.canvas.is_transforming() {
+                                    // Convert screen drag delta to canvas pixel delta (respects zoom, rotation, flip)
+                                    let p0 = cg.canvas.transform.screen_to_canvas(Vec2::ZERO);
+                                    let p1 = cg.canvas.transform.screen_to_canvas(Vec2::new(dx, dy));
+                                    let cd = p1 - p0;
+                                    cg.transform_params.tx += cd.x;
+                                    cg.transform_params.ty += cd.y;
+                                    if scale_delta.abs() > 1e-5 {
+                                        let sx_sign = cg.transform_params.scale_x.signum();
+                                        let sy_sign = cg.transform_params.scale_y.signum();
+                                        let next_s = (cg.transform_params.scale_x.abs() * (1.0 + scale_delta)).clamp(0.05, 8.0);
+                                        cg.transform_params.scale_x = next_s * sx_sign;
+                                        cg.transform_params.scale_y = next_s * sy_sign;
+                                    }
+                                    cg.transform_params.rotation += rot_delta_rad;
+                                    cg.canvas.update_transform(device, queue, cg.transform_params);
+                                    cg.sync_transform_ui(&notifier_app);
+                                    cg.needs_redraw = true;
+                                    cg.nav_dirty = true;
+                                    did_paint = true;
+                                }
+                            }
+                            CanvasEvent::SetTransformParams { tx, ty, scale_x, scale_y, rotation_deg } => {
+                                if cg.canvas.is_transforming() {
+                                    let sx_sign = cg.transform_params.scale_x.signum();
+                                    let sy_sign = cg.transform_params.scale_y.signum();
+                                    cg.transform_params = TransformParams {
+                                        tx,
+                                        ty,
+                                        scale_x: scale_x.abs().clamp(0.05, 8.0) * sx_sign,
+                                        scale_y: scale_y.abs().clamp(0.05, 8.0) * sy_sign,
+                                        rotation: rotation_deg.to_radians(),
+                                    };
+                                    cg.canvas.update_transform(device, queue, cg.transform_params);
+                                    cg.needs_redraw = true;
+                                    cg.nav_dirty = true;
+                                    did_paint = true;
+                                }
+                            }
+                            CanvasEvent::TransformFlipH => {
+                                if cg.canvas.is_transforming() {
+                                    cg.transform_params.scale_x = -cg.transform_params.scale_x;
+                                    cg.canvas.update_transform(device, queue, cg.transform_params);
+                                    cg.sync_transform_ui(&notifier_app);
+                                    cg.needs_redraw = true;
+                                    cg.nav_dirty = true;
+                                    did_paint = true;
+                                }
+                            }
+                            CanvasEvent::TransformFlipV => {
+                                if cg.canvas.is_transforming() {
+                                    cg.transform_params.scale_y = -cg.transform_params.scale_y;
+                                    cg.canvas.update_transform(device, queue, cg.transform_params);
+                                    cg.sync_transform_ui(&notifier_app);
+                                    cg.needs_redraw = true;
+                                    cg.nav_dirty = true;
+                                    did_paint = true;
+                                }
+                            }
+                            CanvasEvent::TransformReset => {
+                                if cg.canvas.is_transforming() {
+                                    cg.transform_params = TransformParams::default();
+                                    cg.canvas.update_transform(device, queue, cg.transform_params);
+                                    cg.sync_transform_ui(&notifier_app);
+                                    cg.needs_redraw = true;
+                                    cg.nav_dirty = true;
+                                    did_paint = true;
+                                }
+                            }
+                            CanvasEvent::CommitTransform => {
+                                if cg.canvas.commit_transform() {
+                                    cg.transform_params = TransformParams::default();
+                                    cg.sync_transform_ui(&notifier_app);
+                                    cg.needs_redraw = true;
+                                    cg.nav_dirty = true;
+                                    set_status(&notifier_app, "Transform applied");
+                                }
+                            }
+                            CanvasEvent::CancelTransform => {
+                                if cg.canvas.cancel_transform() {
+                                    cg.transform_params = TransformParams::default();
+                                    cg.sync_transform_ui(&notifier_app);
+                                    cg.needs_redraw = true;
+                                    cg.nav_dirty = true;
+                                    set_status(&notifier_app, "Transform cancelled");
+                                }
+                            }
                             CanvasEvent::AddLayer => {
                                 let name = format!("Layer {}", cg.canvas.layers.len() + 1);
                                 cg.canvas.add_layer(device, &name);
@@ -1410,8 +1698,17 @@ fn main() -> Result<()> {
                 ShortcutAction::ToolPen => CanvasEvent::SelectTool { tool: ToolId::Pen },
                 ShortcutAction::ToolBrush => CanvasEvent::SelectTool { tool: ToolId::Brush },
                 ShortcutAction::ToolEraser => CanvasEvent::SelectTool { tool: ToolId::Eraser },
+                ShortcutAction::ToolBucket => CanvasEvent::SelectTool { tool: ToolId::Bucket },
+                ShortcutAction::ToolSelectRect => CanvasEvent::SelectTool { tool: ToolId::SelectRect },
+                ShortcutAction::ToolSelectLasso => CanvasEvent::SelectTool { tool: ToolId::SelectLasso },
+                ShortcutAction::ToolMagicWand => CanvasEvent::SelectTool { tool: ToolId::MagicWand },
                 ShortcutAction::ToolEyedropper => CanvasEvent::SelectTool { tool: ToolId::Eyedropper },
                 ShortcutAction::ToolZoom => CanvasEvent::SelectTool { tool: ToolId::Zoom },
+                ShortcutAction::SelectAll => CanvasEvent::SelectAll,
+                ShortcutAction::Deselect => CanvasEvent::Deselect,
+                ShortcutAction::InvertSelection => CanvasEvent::InvertSelection,
+                ShortcutAction::DeleteSelected => CanvasEvent::DeleteSelected,
+                ShortcutAction::TransformLayer => CanvasEvent::BeginTransform,
                 ShortcutAction::SwapMainSubColor => CanvasEvent::SwapMainSubColor,
                 ShortcutAction::ToggleTransparentColor => CanvasEvent::ToggleTransparentColor,
                 ShortcutAction::BrushSizeDecrease => CanvasEvent::StepBrushSize { delta_diameter: -4.0 },
@@ -1549,6 +1846,174 @@ fn main() -> Result<()> {
     let aw = app.as_weak();
     app.on_canvas_eyedropper(move |x, y| {
         push_ev!(ev, aw, CanvasEvent::Eyedropper { pos: Vec2::new(x, y) });
+    });
+
+    // --- Phase 5: Flood Fill, Selection, & Transform Callbacks ---
+    let ev = canvas_events.clone();
+    let aw = app.as_weak();
+    app.on_canvas_flood_fill(move |x, y| {
+        push_ev!(ev, aw, CanvasEvent::FloodFill { pos: Vec2::new(x, y) });
+    });
+
+    let ev = canvas_events.clone();
+    let aw = app.as_weak();
+    app.on_canvas_select_rect(move |x0, y0, x1, y1, mode| {
+        let mode_override = if mode.is_empty() { None } else { Some(mode.to_string()) };
+        push_ev!(ev, aw, CanvasEvent::SelectRect {
+            start: Vec2::new(x0, y0),
+            end: Vec2::new(x1, y1),
+            mode_override,
+        });
+    });
+
+    let ev = canvas_events.clone();
+    let aw = app.as_weak();
+    app.on_canvas_select_ellipse(move |x0, y0, x1, y1, mode| {
+        let mode_override = if mode.is_empty() { None } else { Some(mode.to_string()) };
+        push_ev!(ev, aw, CanvasEvent::SelectEllipse {
+            start: Vec2::new(x0, y0),
+            end: Vec2::new(x1, y1),
+            mode_override,
+        });
+    });
+
+    let ev = canvas_events.clone();
+    let aw = app.as_weak();
+    app.on_canvas_lasso_start(move |x, y, mode| {
+        let mode_override = if mode.is_empty() { None } else { Some(mode.to_string()) };
+        push_ev!(ev, aw, CanvasEvent::LassoStart { pos: Vec2::new(x, y), mode_override });
+    });
+
+    let ev = canvas_events.clone();
+    let aw = app.as_weak();
+    app.on_canvas_lasso_point(move |x, y| {
+        push_ev!(ev, aw, CanvasEvent::LassoPoint { pos: Vec2::new(x, y) });
+    });
+
+    let ev = canvas_events.clone();
+    let aw = app.as_weak();
+    app.on_canvas_lasso_end(move || {
+        push_ev!(ev, aw, CanvasEvent::LassoEnd);
+    });
+
+    let ev = canvas_events.clone();
+    let aw = app.as_weak();
+    app.on_canvas_magic_wand(move |x, y, mode| {
+        let mode_override = if mode.is_empty() { None } else { Some(mode.to_string()) };
+        push_ev!(ev, aw, CanvasEvent::MagicWand { pos: Vec2::new(x, y), mode_override });
+    });
+
+    let ev = canvas_events.clone();
+    let aw = app.as_weak();
+    app.on_fill_tolerance_changed(move |t| {
+        push_ev!(ev, aw, CanvasEvent::ChangeFillTolerance { tolerance: t });
+    });
+
+    let ev = canvas_events.clone();
+    let aw = app.as_weak();
+    app.on_fill_area_scaling_changed(move |px| {
+        push_ev!(ev, aw, CanvasEvent::ChangeFillAreaScaling { px });
+    });
+
+    let ev = canvas_events.clone();
+    let aw = app.as_weak();
+    app.on_fill_gap_close_changed(move |px| {
+        push_ev!(ev, aw, CanvasEvent::ChangeFillGapClose { px: px.max(0) as u32 });
+    });
+
+    let ev = canvas_events.clone();
+    let aw = app.as_weak();
+    app.on_fill_reference_changed(move |reference| {
+        push_ev!(ev, aw, CanvasEvent::ChangeFillReference { reference: reference.to_string() });
+    });
+
+    let ev = canvas_events.clone();
+    let aw = app.as_weak();
+    app.on_selection_mode_changed(move |mode| {
+        push_ev!(ev, aw, CanvasEvent::ChangeSelectionMode { mode: mode.to_string() });
+    });
+
+    let ev = canvas_events.clone();
+    let aw = app.as_weak();
+    app.on_select_all_requested(move || {
+        push_ev!(ev, aw, CanvasEvent::SelectAll);
+    });
+
+    let ev = canvas_events.clone();
+    let aw = app.as_weak();
+    app.on_deselect_requested(move || {
+        push_ev!(ev, aw, CanvasEvent::Deselect);
+    });
+
+    let ev = canvas_events.clone();
+    let aw = app.as_weak();
+    app.on_invert_selection_requested(move || {
+        push_ev!(ev, aw, CanvasEvent::InvertSelection);
+    });
+
+    let ev = canvas_events.clone();
+    let aw = app.as_weak();
+    app.on_delete_selected_requested(move || {
+        push_ev!(ev, aw, CanvasEvent::DeleteSelected);
+    });
+
+    let ev = canvas_events.clone();
+    let aw = app.as_weak();
+    app.on_transform_begin_requested(move || {
+        push_ev!(ev, aw, CanvasEvent::BeginTransform);
+    });
+
+    let ev = canvas_events.clone();
+    let aw = app.as_weak();
+    app.on_transform_drag_delta(move |dx, dy, ds, dr| {
+        push_ev!(ev, aw, CanvasEvent::TransformDragDelta {
+            dx,
+            dy,
+            scale_delta: ds,
+            rot_delta_rad: dr,
+        });
+    });
+
+    let ev = canvas_events.clone();
+    let aw = app.as_weak();
+    app.on_transform_params_changed(move |tx, ty, sc, rot_deg| {
+        push_ev!(ev, aw, CanvasEvent::SetTransformParams {
+            tx,
+            ty,
+            scale_x: sc,
+            scale_y: sc,
+            rotation_deg: rot_deg,
+        });
+    });
+
+    let ev = canvas_events.clone();
+    let aw = app.as_weak();
+    app.on_transform_flip_h_requested(move || {
+        push_ev!(ev, aw, CanvasEvent::TransformFlipH);
+    });
+
+    let ev = canvas_events.clone();
+    let aw = app.as_weak();
+    app.on_transform_flip_v_requested(move || {
+        push_ev!(ev, aw, CanvasEvent::TransformFlipV);
+    });
+
+    let ev = canvas_events.clone();
+    let aw = app.as_weak();
+    app.on_transform_reset_requested(move || {
+        push_ev!(ev, aw, CanvasEvent::TransformReset);
+    });
+
+    let ev = canvas_events.clone();
+    let aw = app.as_weak();
+    app.on_transform_commit_requested(move || {
+        push_ev!(ev, aw, CanvasEvent::CommitTransform);
+    });
+
+    let ev = canvas_events.clone();
+    let aw = app.as_weak();
+    app.on_transform_cancel_requested(move || {
+        push_ev!(ev, aw, CanvasEvent::CancelTransform);
     });
 
     let ev = canvas_events.clone();

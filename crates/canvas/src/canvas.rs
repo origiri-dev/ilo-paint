@@ -12,18 +12,21 @@ use crate::color::{
 };
 use crate::composite_pipeline::{CanvasBackground, CompositePipeline, CursorOverlay};
 use crate::dab_pipeline::DabPipeline;
+use crate::flood_fill::{FillReference, FillSettings, compute_flood_fill_mask};
 use crate::history::HistoryManager;
 use crate::layer::{
     BlendMode, Layer, LayerMetadata, effective_opacity, effective_visibility,
     is_effectively_locked,
 };
 use crate::scratch::{ScratchBuffer, StrokeBlendMode};
+use crate::selection::{SelectionMask, SelectionMode};
 use crate::smudge::ColorSmudgeEngine;
 use crate::tile::{
     SparseTileGrid, TILE_BYTES_PER_ROW, TILE_FORMAT, TILE_SIZE, TileCoord, TilePool, TileTexture,
     tiles_for_rect,
 };
 use crate::transform::CanvasTransform;
+use crate::transform_session::{TransformParams, TransformSession};
 
 /// Central 2D GPU-accelerated sparse-tile canvas engine.
 ///
@@ -46,6 +49,9 @@ pub struct Canvas {
     pub background: CanvasBackground,
     pub cursor: CursorOverlay,
     pub smudge_engine: ColorSmudgeEngine,
+    pub selection: SelectionMask,
+    pub ants_time: f32,
+    pub transform_session: Option<TransformSession>,
     /// Cached per-tile composited results across all visible layers (+ active scratch).
     composite_tiles: SparseTileGrid,
     /// Tiles whose cached composite needs recomputation.
@@ -88,6 +94,9 @@ impl Canvas {
             background: CanvasBackground::White,
             cursor: CursorOverlay::default(),
             smudge_engine,
+            selection: SelectionMask::new(width, height),
+            ants_time: 0.0,
+            transform_session: None,
             composite_tiles: SparseTileGrid::new(),
             dirty_tiles: HashSet::new(),
             active_stroke_tiles: HashSet::new(),
@@ -649,7 +658,7 @@ impl Canvas {
             .collect();
 
         self.dab_pipeline
-            .draw_to_tiles(device, queue, encoder, &targets, dabs);
+            .draw_to_tiles(device, queue, encoder, &targets, dabs, self.width, self.height);
     }
 
     /// Renders incoming stroke dabs with real-time canvas color pickup and smudge blending
@@ -861,6 +870,11 @@ impl Canvas {
             None
         };
 
+        let ants_opt = self
+            .dab_pipeline
+            .active_selection_view()
+            .map(|v| (v, self.ants_time));
+
         self.composite_pipeline.draw_display(
             device,
             queue,
@@ -870,6 +884,7 @@ impl Canvas {
             &self.transform,
             self.background,
             cursor_opt,
+            ants_opt,
         );
     }
 
@@ -923,6 +938,7 @@ impl Canvas {
             &all_tiles,
             &thumb_transform,
             self.background,
+            None,
             None,
         );
     }
@@ -1318,5 +1334,524 @@ impl Canvas {
                 }
             }
         }
+    }
+
+    // -------------------------------------------------------------------------
+    // Phase 5: Selection Mask, Flood Fill (Bucket), & Interactive Transform
+    // -------------------------------------------------------------------------
+
+    /// Uploads `self.selection` to the GPU `R8Unorm` mask texture shared by `DabPipeline`
+    /// and `CompositePipeline`'s Marching Ants pass.
+    pub fn sync_selection_gpu(&mut self, device: &wgpu::Device, queue: &wgpu::Queue) {
+        if self.selection.active && !self.selection.data.is_empty() {
+            self.dab_pipeline.set_selection_mask(
+                device,
+                queue,
+                Some((self.width, self.height, &self.selection.data)),
+            );
+        } else {
+            self.dab_pipeline.set_selection_mask(device, queue, None);
+        }
+    }
+
+    pub fn select_rect(
+        &mut self,
+        device: &wgpu::Device,
+        queue: &wgpu::Queue,
+        p0: Vec2,
+        p1: Vec2,
+        mode: SelectionMode,
+    ) {
+        self.selection.select_rect(p0, p1, mode);
+        self.sync_selection_gpu(device, queue);
+    }
+
+    pub fn select_ellipse(
+        &mut self,
+        device: &wgpu::Device,
+        queue: &wgpu::Queue,
+        p0: Vec2,
+        p1: Vec2,
+        mode: SelectionMode,
+    ) {
+        self.selection.select_ellipse(p0, p1, mode);
+        self.sync_selection_gpu(device, queue);
+    }
+
+    pub fn select_lasso(
+        &mut self,
+        device: &wgpu::Device,
+        queue: &wgpu::Queue,
+        points: &[Vec2],
+        mode: SelectionMode,
+    ) {
+        self.selection.select_lasso(points, mode);
+        self.sync_selection_gpu(device, queue);
+    }
+
+    pub fn select_magic_wand(
+        &mut self,
+        device: &wgpu::Device,
+        queue: &wgpu::Queue,
+        canvas_pos: Vec2,
+        tolerance: f32,
+        reference: FillReference,
+        mode: SelectionMode,
+    ) {
+        let x = canvas_pos.x.floor() as i64;
+        let y = canvas_pos.y.floor() as i64;
+        if x < 0 || y < 0 || x >= self.width as i64 || y >= self.height as i64 {
+            return;
+        }
+        let ref_rgba = self.read_reference_rgba(device, queue, reference);
+        self.selection
+            .select_magic_wand(&ref_rgba, x as u32, y as u32, tolerance, mode);
+        self.sync_selection_gpu(device, queue);
+    }
+
+    pub fn select_all(&mut self, device: &wgpu::Device, queue: &wgpu::Queue) {
+        self.selection.select_all();
+        self.sync_selection_gpu(device, queue);
+    }
+
+    pub fn deselect(&mut self, device: &wgpu::Device, queue: &wgpu::Queue) {
+        self.selection.deselect();
+        self.sync_selection_gpu(device, queue);
+    }
+
+    pub fn invert_selection(&mut self, device: &wgpu::Device, queue: &wgpu::Queue) {
+        self.selection.invert();
+        self.sync_selection_gpu(device, queue);
+    }
+
+    /// Clears all pixels inside the active selection (or the whole layer if no selection is active)
+    /// with full CoW undo history support.
+    pub fn clear_selected_pixels(
+        &mut self,
+        device: &wgpu::Device,
+        queue: &wgpu::Queue,
+    ) -> bool {
+        if !self.can_paint_active_layer() {
+            return false;
+        }
+        if !self.selection.active {
+            return self.clear_layer(self.active_layer_idx);
+        }
+        let idx = self.active_layer_idx;
+        let existing_coords: Vec<TileCoord> = self.layers[idx].tiles.coords().collect();
+        if existing_coords.is_empty() {
+            return false;
+        }
+        let layer_id = self.layers[idx].id;
+        let snapshot = self.layers[idx].tiles.snapshot_tiles(&existing_coords);
+        self.history
+            .push_tiles(layer_id, snapshot, &mut self.tile_pool);
+
+        let mut rgba = self.read_layer_pixels(idx, device, queue);
+        for (i, &sel_v) in self.selection.data.iter().enumerate() {
+            if sel_v >= 128 {
+                let off = i * 4;
+                rgba[off] = 0;
+                rgba[off + 1] = 0;
+                rgba[off + 2] = 0;
+                rgba[off + 3] = 0;
+            }
+        }
+        self.write_layer_pixels(idx, device, queue, &rgba);
+        self.mark_all_occupied_dirty();
+        true
+    }
+
+    /// Reads an RGBA8 buffer without paper backdrop for Flood Fill / Magic Wand boundary detection.
+    fn read_reference_rgba(
+        &mut self,
+        device: &wgpu::Device,
+        queue: &wgpu::Queue,
+        reference: FillReference,
+    ) -> Vec<u8> {
+        match reference {
+            FillReference::ActiveLayer => self.read_layer_pixels(self.active_layer_idx, device, queue),
+            FillReference::ReferenceLayers => {
+                let ref_indices: Vec<usize> = self
+                    .layers
+                    .iter()
+                    .enumerate()
+                    .filter(|&(i, l)| {
+                        !l.is_folder() && l.reference && effective_visibility(&self.layers, i)
+                    })
+                    .map(|(i, _)| i)
+                    .collect();
+                if ref_indices.is_empty() {
+                    // Fall back to AllVisibleLayers when no reference layer is flagged
+                    self.read_visible_layers_rgba_no_bg(device, queue, None)
+                } else if ref_indices.len() == 1 {
+                    self.read_layer_pixels(ref_indices[0], device, queue)
+                } else {
+                    let set: HashSet<usize> = ref_indices.into_iter().collect();
+                    self.read_visible_layers_rgba_no_bg(device, queue, Some(&set))
+                }
+            }
+            FillReference::AllVisibleLayers => {
+                self.read_visible_layers_rgba_no_bg(device, queue, None)
+            }
+        }
+    }
+
+    /// Composites visible raster layers (optionally filtered to `only_indices`) onto transparent
+    /// black and returns RGBA8 sRGB pixels — completely independent of White/Checker/Dark backdrop.
+    fn read_visible_layers_rgba_no_bg(
+        &mut self,
+        device: &wgpu::Device,
+        queue: &wgpu::Queue,
+        only_indices: Option<&HashSet<usize>>,
+    ) -> Vec<u8> {
+        let mut out = vec![0u8; (self.width * self.height * 4) as usize];
+        let mut active_indices = Vec::new();
+        for (i, l) in self.layers.iter().enumerate() {
+            if l.is_folder() || !effective_visibility(&self.layers, i) {
+                continue;
+            }
+            if let Some(filter) = only_indices {
+                if !filter.contains(&i) {
+                    continue;
+                }
+            }
+            active_indices.push(i);
+        }
+        if active_indices.is_empty() {
+            return out;
+        }
+        // Alpha-over stack on CPU for the sparse occupied pixels (fast & exact for boundary detection)
+        for &li in &active_indices {
+            if self.layers[li].tiles.is_empty() {
+                continue;
+            }
+            let op = effective_opacity(&self.layers, li);
+            let layer_rgba = self.read_layer_pixels(li, device, queue);
+            for (dst, src) in out.chunks_exact_mut(4).zip(layer_rgba.chunks_exact(4)) {
+                let sa = (src[3] as f32 / 255.0) * op;
+                if sa <= 1e-4 {
+                    continue;
+                }
+                let da = dst[3] as f32 / 255.0;
+                let out_a = sa + da * (1.0 - sa);
+                if out_a > 1e-5 {
+                    let inv = 1.0 - sa;
+                    dst[0] = ((src[0] as f32 * sa + dst[0] as f32 * da * inv) / out_a)
+                        .clamp(0.0, 255.0) as u8;
+                    dst[1] = ((src[1] as f32 * sa + dst[1] as f32 * da * inv) / out_a)
+                        .clamp(0.0, 255.0) as u8;
+                    dst[2] = ((src[2] as f32 * sa + dst[2] as f32 * da * inv) / out_a)
+                        .clamp(0.0, 255.0) as u8;
+                    dst[3] = (out_a.clamp(0.0, 1.0) * 255.0 + 0.5) as u8;
+                }
+            }
+        }
+        out
+    }
+
+    /// Executes a Flood Fill (Bucket tool) at `canvas_pos` with `fill_color` (sRGB `[r, g, b, a]`),
+    /// respecting `FillSettings`, `SelectionMask`, `alpha_lock`, `locked`, and recording CoW Undo.
+    pub fn flood_fill(
+        &mut self,
+        device: &wgpu::Device,
+        queue: &wgpu::Queue,
+        canvas_pos: Vec2,
+        fill_color: [f32; 4],
+        settings: &FillSettings,
+    ) -> bool {
+        if !self.can_paint_active_layer() {
+            return false;
+        }
+        let sx = canvas_pos.x.floor() as i64;
+        let sy = canvas_pos.y.floor() as i64;
+        if sx < 0 || sy < 0 || sx >= self.width as i64 || sy >= self.height as i64 {
+            return false;
+        }
+
+        let ref_rgba = self.read_reference_rgba(device, queue, settings.reference);
+        let sel_ref = if self.selection.active {
+            Some(&self.selection)
+        } else {
+            None
+        };
+        let Some(mask) = compute_flood_fill_mask(
+            &ref_rgba,
+            self.width,
+            self.height,
+            sx as u32,
+            sy as u32,
+            settings,
+            sel_ref,
+        ) else {
+            return false;
+        };
+
+        let idx = self.active_layer_idx;
+        let alpha_lock = self.layers[idx].alpha_lock;
+        let layer_id = self.layers[idx].id;
+
+        // Collect all tile coordinates touched by the fill mask so CoW Undo snapshots only those tiles
+        let tiles_x = self.width.div_ceil(TILE_SIZE);
+        let tiles_y = self.height.div_ceil(TILE_SIZE);
+        let mut affected_coords = Vec::new();
+        for ty in 0..tiles_y {
+            let y0 = ty * TILE_SIZE;
+            let y1 = (y0 + TILE_SIZE).min(self.height);
+            for tx in 0..tiles_x {
+                let x0 = tx * TILE_SIZE;
+                let x1 = (x0 + TILE_SIZE).min(self.width);
+                let mut any_hit = false;
+                'tile_scan: for y in y0..y1 {
+                    let row = (y * self.width) as usize;
+                    for x in x0..x1 {
+                        if mask[row + x as usize] > 0 {
+                            any_hit = true;
+                            break 'tile_scan;
+                        }
+                    }
+                }
+                if any_hit {
+                    affected_coords.push(TileCoord::new(tx, ty));
+                }
+            }
+        }
+        if affected_coords.is_empty() {
+            return false;
+        }
+
+        // Push zero-copy CoW snapshot into undo history
+        let snapshot = self.layers[idx].tiles.snapshot_tiles(&affected_coords);
+        self.history
+            .push_tiles(layer_id, snapshot, &mut self.tile_pool);
+
+        let mut layer_rgba = self.read_layer_pixels(idx, device, queue);
+        let fr = (fill_color[0].clamp(0.0, 1.0) * 255.0 + 0.5) as u8;
+        let fg = (fill_color[1].clamp(0.0, 1.0) * 255.0 + 0.5) as u8;
+        let fb = (fill_color[2].clamp(0.0, 1.0) * 255.0 + 0.5) as u8;
+        let fa = (fill_color[3].clamp(0.0, 1.0) * 255.0 + 0.5) as u8;
+
+        for (i, &m) in mask.iter().enumerate() {
+            if m == 0 {
+                continue;
+            }
+            let off = i * 4;
+            if alpha_lock {
+                if layer_rgba[off + 3] == 0 {
+                    continue;
+                }
+                layer_rgba[off] = fr;
+                layer_rgba[off + 1] = fg;
+                layer_rgba[off + 2] = fb;
+            } else {
+                layer_rgba[off] = fr;
+                layer_rgba[off + 1] = fg;
+                layer_rgba[off + 2] = fb;
+                layer_rgba[off + 3] = fa;
+            }
+        }
+
+        // Upload only the affected tiles back to GPU
+        let mut tile_buf = vec![0u16; (TILE_SIZE * TILE_SIZE * 4) as usize];
+        for &coord in &affected_coords {
+            let (ox, oy) = coord.pixel_origin();
+            let copy_w = (self.width - ox).min(TILE_SIZE);
+            let copy_h = (self.height - oy).min(TILE_SIZE);
+            tile_buf.fill(0);
+            let mut non_empty = false;
+            for ly in 0..copy_h {
+                let cy = oy + ly;
+                let src_row = (cy * self.width) as usize;
+                let dst_row = (ly * TILE_SIZE) as usize;
+                for lx in 0..copy_w {
+                    let cx = ox + lx;
+                    let s_idx = (src_row + cx as usize) * 4;
+                    let a = layer_rgba[s_idx + 3];
+                    if a != 0 {
+                        non_empty = true;
+                        let f16_px = rgba8_srgb_to_f16_premul([
+                            layer_rgba[s_idx],
+                            layer_rgba[s_idx + 1],
+                            layer_rgba[s_idx + 2],
+                            a,
+                        ]);
+                        let d_idx = (dst_row + lx as usize) * 4;
+                        tile_buf[d_idx..d_idx + 4].copy_from_slice(&f16_px);
+                    }
+                }
+            }
+            if non_empty {
+                let tile = self.tile_pool.acquire_uninitialized(device);
+                queue.write_texture(
+                    wgpu::TexelCopyTextureInfo {
+                        texture: &tile.texture,
+                        mip_level: 0,
+                        origin: wgpu::Origin3d::ZERO,
+                        aspect: wgpu::TextureAspect::All,
+                    },
+                    bytemuck::cast_slice(&tile_buf),
+                    wgpu::TexelCopyBufferLayout {
+                        offset: 0,
+                        bytes_per_row: Some(TILE_BYTES_PER_ROW),
+                        rows_per_image: Some(TILE_SIZE),
+                    },
+                    wgpu::Extent3d {
+                        width: TILE_SIZE,
+                        height: TILE_SIZE,
+                        depth_or_array_layers: 1,
+                    },
+                );
+                if let Some(old) = self.layers[idx].tiles.insert(coord, Arc::new(tile)) {
+                    self.tile_pool.release(old);
+                }
+            } else if let Some(old) = self.layers[idx].tiles.remove(coord) {
+                self.tile_pool.release(old);
+            }
+            self.dirty_tiles.insert(coord);
+        }
+        true
+    }
+
+    pub fn is_transforming(&self) -> bool {
+        self.transform_session.is_some()
+    }
+
+    /// Starts an interactive Transform Session (`Ctrl+T`) on the active raster layer
+    /// (lifting only pixels inside the active selection if a selection exists).
+    pub fn begin_transform(
+        &mut self,
+        device: &wgpu::Device,
+        queue: &wgpu::Queue,
+    ) -> bool {
+        if self.transform_session.is_some() || !self.can_paint_active_layer() {
+            return false;
+        }
+        let idx = self.active_layer_idx;
+        if self.layers[idx].tiles.is_empty() {
+            return false;
+        }
+
+        let full_rgba = self.read_layer_pixels(idx, device, queue);
+        let w = self.width;
+        let h = self.height;
+
+        // Compute tight bounding box of non-transparent pixels (clipped to selection if active)
+        let mut min_x = w;
+        let mut min_y = h;
+        let mut max_x = 0u32;
+        let mut max_y = 0u32;
+        let mut found = false;
+
+        for y in 0..h {
+            let row = (y * w) as usize;
+            for x in 0..w {
+                let off = (row + x as usize) * 4;
+                if full_rgba[off + 3] == 0 {
+                    continue;
+                }
+                if self.selection.active && !self.selection.is_selected(x, y) {
+                    continue;
+                }
+                min_x = min_x.min(x);
+                min_y = min_y.min(y);
+                max_x = max_x.max(x + 1);
+                max_y = max_y.max(y + 1);
+                found = true;
+            }
+        }
+        if !found {
+            return false;
+        }
+
+        let cw = max_x - min_x;
+        let ch = max_y - min_y;
+        let mut cutout_rgba = vec![0u8; (cw * ch * 4) as usize];
+        let mut base_rgba = full_rgba;
+
+        for y in min_y..max_y {
+            let src_row = (y * w) as usize;
+            let dst_row = ((y - min_y) * cw) as usize;
+            for x in min_x..max_x {
+                if self.selection.active && !self.selection.is_selected(x, y) {
+                    continue;
+                }
+                let s_off = (src_row + x as usize) * 4;
+                let d_off = (dst_row + (x - min_x) as usize) * 4;
+                cutout_rgba[d_off..d_off + 4].copy_from_slice(&base_rgba[s_off..s_off + 4]);
+                // Lift out of base layer
+                base_rgba[s_off..s_off + 4].fill(0);
+            }
+        }
+
+        // Snapshot EVERY tile coord in the canvas grid so undo/cancel restores cleanly
+        let tiles_x = self.width.div_ceil(TILE_SIZE);
+        let tiles_y = self.height.div_ceil(TILE_SIZE);
+        let mut all_coords = Vec::with_capacity((tiles_x * tiles_y) as usize);
+        for ty in 0..tiles_y {
+            for tx in 0..tiles_x {
+                all_coords.push(TileCoord::new(tx, ty));
+            }
+        }
+        let original_tiles = self.layers[idx].tiles.snapshot_tiles(&all_coords);
+
+        self.transform_session = Some(TransformSession {
+            layer_index: idx,
+            layer_id: self.layers[idx].id,
+            original_tiles,
+            base_rgba,
+            cutout_rgba,
+            cutout_x: min_x,
+            cutout_y: min_y,
+            cutout_w: cw,
+            cutout_h: ch,
+            canvas_w: w,
+            canvas_h: h,
+            params: TransformParams::default(),
+        });
+        true
+    }
+
+    /// Updates live transform parameters and renders the bilinear preview onto the target layer.
+    pub fn update_transform(
+        &mut self,
+        device: &wgpu::Device,
+        queue: &wgpu::Queue,
+        params: TransformParams,
+    ) -> bool {
+        let Some(session) = self.transform_session.as_mut() else {
+            return false;
+        };
+        session.params = params;
+        let layer_idx = session.layer_index;
+        let rendered = session.render_composite_rgba();
+        self.write_layer_pixels(layer_idx, device, queue, &rendered);
+        self.mark_all_occupied_dirty();
+        true
+    }
+
+    /// Commits the active Transform Session, pushing the pre-transform CoW snapshot to Undo history.
+    pub fn commit_transform(&mut self) -> bool {
+        let Some(session) = self.transform_session.take() else {
+            return false;
+        };
+        self.history
+            .push_tiles(session.layer_id, session.original_tiles, &mut self.tile_pool);
+        self.mark_all_occupied_dirty();
+        true
+    }
+
+    /// Cancels the active Transform Session and restores the pre-transform tiles in O(1).
+    pub fn cancel_transform(&mut self) -> bool {
+        let Some(session) = self.transform_session.take() else {
+            return false;
+        };
+        if let Some(layer) = self.layers.get_mut(session.layer_index) {
+            let discarded = layer.tiles.swap_tiles(session.original_tiles);
+            for (_, tile) in discarded {
+                self.tile_pool.release_opt(tile);
+            }
+        }
+        self.mark_all_occupied_dirty();
+        true
     }
 }
