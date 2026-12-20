@@ -17,4 +17,5 @@ origiri-panes = { workspace = true }
 anyhow = { workspace = true }
 directories = { workspace = true }
 glam = { workspace = true }
+serde = { workspace = true }
 serde_json = { workspace = true }

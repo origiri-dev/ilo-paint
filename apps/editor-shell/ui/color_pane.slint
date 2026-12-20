@@ -1,0 +1,140 @@
+import { Tokens, Ground } from "@origiri/tokens.slint";
+import {
+    ActionButton,
+    AdaptiveToggleGroup,
+    ColorSliders,
+    ColorSquare,
+    ColorSwatchRow,
+    ColorWheel,
+    Separator,
+    ToggleButton,
+} from "@origiri/widgets.slint";
+import { TablerIcons } from "@origiri-icons/icons.slint";
+
+export component ColorPane inherits Rectangle {
+    background: transparent;
+
+    in-out property <color> current-color: #1f1f26;
+    in property <color> main-color: #1f1f26;
+    in property <color> sub-color: #ffffff;
+    in property <string> active-color-slot: "main"; // "main" | "sub" | "transparent"
+    in-out property <string> picker-mode: "wheel"; // "wheel" | "square" | "sliders"
+    in property <[color]> palette: [];
+
+    callback color-selected(color);
+    callback color-slot-selected(string);
+    callback colors-swapped();
+
+    Flickable {
+        width: 100%;
+        height: 100%;
+        content-height: color-col.preferred-height;
+
+        color-col := VerticalLayout {
+            width: parent.width;
+            padding: Tokens.spacing-small;
+            spacing: Tokens.spacing-small;
+            alignment: start;
+
+            // Picker mode switcher (Wheel / Square / HSV Sliders)
+            AdaptiveToggleGroup {
+                width: 100%;
+                items: [
+                    { id: "wheel", label: "Wheel" },
+                    { id: "square", label: "Square" },
+                    { id: "sliders", label: "HSV" },
+                ];
+                selected-id <=> root.picker-mode;
+            }
+
+            // Active color picker widget
+            if root.picker-mode == "wheel": HorizontalLayout {
+                alignment: center;
+                ColorWheel {
+                    width: min(parent.width - Tokens.spacing-small * 2, 196px);
+                    height: self.width;
+                    color <=> root.current-color;
+                    edited(c) => { root.color-selected(c); }
+                }
+            }
+
+            if root.picker-mode == "square": HorizontalLayout {
+                alignment: center;
+                ColorSquare {
+                    width: min(parent.width - Tokens.spacing-small * 2, 196px);
+                    height: self.width + 24px;
+                    color <=> root.current-color;
+                    edited(c) => { root.color-selected(c); }
+                }
+            }
+
+            if root.picker-mode == "sliders": ColorSliders {
+                width: 100%;
+                color <=> root.current-color;
+                edited(c) => { root.color-selected(c); }
+            }
+
+            Separator {}
+
+            // Main / Sub / Transparent Color controls (X / C shortcuts)
+            HorizontalLayout {
+                spacing: Tokens.spacing-small;
+                alignment: start;
+
+                Rectangle {
+                    width: 24px;
+                    height: 24px;
+                    border-radius: 4px;
+                    background: root.main-color;
+                    border-width: root.active-color-slot == "main" ? 2px : 1px;
+                    border-color: root.active-color-slot == "main" ? Tokens.accent : Tokens.on(Ground.surface).border;
+
+                    TouchArea {
+                        mouse-cursor: pointer;
+                        clicked => { root.color-slot-selected("main"); }
+                    }
+                }
+
+                Rectangle {
+                    width: 24px;
+                    height: 24px;
+                    border-radius: 4px;
+                    background: root.sub-color;
+                    border-width: root.active-color-slot == "sub" ? 2px : 1px;
+                    border-color: root.active-color-slot == "sub" ? Tokens.accent : Tokens.on(Ground.surface).border;
+
+                    TouchArea {
+                        mouse-cursor: pointer;
+                        clicked => { root.color-slot-selected("sub"); }
+                    }
+                }
+
+                ActionButton {
+                    text: "Swap (X)";
+                    clicked => { root.colors-swapped(); }
+                }
+
+                ToggleButton {
+                    text: "Clear (C)";
+                    icon: TablerIcons.eraser;
+                    checked: root.active-color-slot == "transparent";
+                    toggled(_v) => { root.color-slot-selected("transparent"); }
+                }
+            }
+
+            Separator {}
+
+            // Quick color swatches
+            ColorSwatchRow {
+                ground: Ground.surface;
+                swatches: root.palette;
+                selected-color: root.current-color;
+                columns: 8;
+                picked(i) => {
+                    root.current-color = root.palette[i];
+                    root.color-selected(root.palette[i]);
+                }
+            }
+        }
+    }
+}

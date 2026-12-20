@@ -1,0 +1,228 @@
+import { Tokens, Ground } from "@origiri/tokens.slint";
+import {
+    AdaptiveToggleGroup,
+    Section,
+    SectionLabel,
+    ToggleSwitch,
+    ValueSlider,
+} from "@origiri/widgets.slint";
+
+export component ToolPropertyPane inherits Rectangle {
+    background: transparent;
+
+    in-out property <string> brush-tip-id: "round";
+    in-out property <string> brush-grain-id: "none";
+    in-out property <float> brush-size: 16.0;
+    in-out property <float> brush-hardness: 0.8;
+    in-out property <float> brush-spacing: 0.12;
+    in-out property <float> brush-aspect-ratio: 1.0;
+    in-out property <bool> brush-is-isotropic: true;
+    in-out property <float> brush-smudge-rate: 0.0;
+    in-out property <float> brush-color-rate: 1.0;
+    in-out property <float> brush-wet-edge: 0.0;
+    in-out property <float> brush-grain-depth: 0.5;
+    in-out property <string> brush-curve-preset: "Linear";
+    in-out property <bool> brush-airbrush-enabled: false;
+    in-out property <string> brush-smoother-name: "Stabilizer";
+
+    callback brush-tip-changed(string);
+    callback brush-grain-changed(string);
+    callback brush-size-changed(float);
+    callback brush-hardness-changed(float);
+    callback brush-spacing-changed(float);
+    callback brush-aspect-ratio-changed(float);
+    callback brush-isotropic-toggled(bool);
+    callback brush-smudge-rate-changed(float);
+    callback brush-color-rate-changed(float);
+    callback brush-wet-edge-changed(float);
+    callback brush-grain-depth-changed(float);
+    callback brush-curve-preset-changed(string);
+    callback brush-airbrush-toggled(bool);
+    callback brush-smoother-changed(string);
+
+    Flickable {
+        width: 100%;
+        height: 100%;
+        content-height: prop-content.preferred-height;
+
+        prop-content := VerticalLayout {
+            width: parent.width;
+            padding: Tokens.spacing-small;
+            spacing: Tokens.spacing-small;
+            alignment: start;
+
+            Section {
+                title: "Brush Size & Stabilization";
+                compact: true;
+                collapsible: true;
+
+                ValueSlider {
+                    label: "Diameter (px)";
+                    value <=> root.brush-size;
+                    minimum: 1.0;
+                    maximum: 250.0;
+                    step: 1.0;
+                    decimals: 0;
+                    value-changed(v) => { root.brush-size-changed(v); }
+                }
+
+                ValueSlider {
+                    label: "Hardness";
+                    value <=> root.brush-hardness;
+                    minimum: 0.0;
+                    maximum: 1.0;
+                    step: 0.05;
+                    decimals: 2;
+                    value-changed(v) => { root.brush-hardness-changed(v); }
+                }
+
+                AdaptiveToggleGroup {
+                    width: 100%;
+                    items: [
+                        { id: "Stabilizer", label: "Stabilizer" },
+                        { id: "Weighted", label: "Weighted" },
+                        { id: "None", label: "Raw" },
+                    ];
+                    selected-id <=> root.brush-smoother-name;
+                    selected(id) => { root.brush-smoother-changed(id); }
+                }
+            }
+
+            Section {
+                title: "Tip Shape & Geometry";
+                compact: true;
+                collapsible: true;
+
+                AdaptiveToggleGroup {
+                    width: 100%;
+                    items: [
+                        { id: "round", label: "Round" },
+                        { id: "gaussian", label: "Gaussian" },
+                        { id: "flat_chisel", label: "Chisel" },
+                        { id: "bristle", label: "Bristle" },
+                        { id: "chalk", label: "Chalk" },
+                        { id: "flat_bristle", label: "Flat" },
+                        { id: "splatter", label: "Splatter" },
+                    ];
+                    selected-id <=> root.brush-tip-id;
+                    selected(id) => { root.brush-tip-changed(id); }
+                }
+
+                ValueSlider {
+                    label: "Spacing";
+                    value <=> root.brush-spacing;
+                    minimum: 0.02;
+                    maximum: 0.40;
+                    step: 0.01;
+                    decimals: 2;
+                    value-changed(v) => { root.brush-spacing-changed(v); }
+                }
+
+                ValueSlider {
+                    label: "Aspect Ratio";
+                    value <=> root.brush-aspect-ratio;
+                    minimum: 1.0;
+                    maximum: 4.0;
+                    step: 0.1;
+                    decimals: 2;
+                    value-changed(v) => { root.brush-aspect-ratio-changed(v); }
+                }
+
+                ToggleSwitch {
+                    ground: Ground.surface;
+                    text: root.brush-is-isotropic ? "Isotropic Spacing" : "Anisotropic Spacing";
+                    checked <=> root.brush-is-isotropic;
+                    toggled(v) => { root.brush-isotropic-toggled(v); }
+                }
+            }
+
+            Section {
+                title: "Paper Grain & Wet Paint";
+                compact: true;
+                collapsible: true;
+
+                AdaptiveToggleGroup {
+                    width: 100%;
+                    items: [
+                        { id: "none", label: "None" },
+                        { id: "sketch_tooth", label: "Sketch" },
+                        { id: "watercolor_cold_press", label: "Water" },
+                        { id: "canvas_weave", label: "Canvas" },
+                        { id: "procedural", label: "Noise" },
+                    ];
+                    selected-id <=> root.brush-grain-id;
+                    selected(id) => { root.brush-grain-changed(id); }
+                }
+
+                ValueSlider {
+                    label: "Grain Depth";
+                    value <=> root.brush-grain-depth;
+                    minimum: 0.0;
+                    maximum: 1.0;
+                    step: 0.05;
+                    decimals: 2;
+                    value-changed(v) => { root.brush-grain-depth-changed(v); }
+                }
+
+                ValueSlider {
+                    label: "Smudge Rate";
+                    value <=> root.brush-smudge-rate;
+                    minimum: 0.0;
+                    maximum: 1.0;
+                    step: 0.05;
+                    decimals: 2;
+                    value-changed(v) => { root.brush-smudge-rate-changed(v); }
+                }
+
+                ValueSlider {
+                    label: "Color Rate";
+                    value <=> root.brush-color-rate;
+                    minimum: 0.0;
+                    maximum: 1.0;
+                    step: 0.05;
+                    decimals: 2;
+                    value-changed(v) => { root.brush-color-rate-changed(v); }
+                }
+
+                ValueSlider {
+                    label: "Wet Edge";
+                    value <=> root.brush-wet-edge;
+                    minimum: 0.0;
+                    maximum: 1.0;
+                    step: 0.05;
+                    decimals: 2;
+                    value-changed(v) => { root.brush-wet-edge-changed(v); }
+                }
+            }
+
+            Section {
+                title: "Pressure Curve & Spray";
+                compact: true;
+                collapsible: true;
+                has-switch: true;
+                switch-checked <=> root.brush-airbrush-enabled;
+                switch-toggled(v) => { root.brush-airbrush-toggled(v); }
+
+                AdaptiveToggleGroup {
+                    width: 100%;
+                    items: [
+                        { id: "Linear", label: "Linear" },
+                        { id: "Ease In", label: "Ease In" },
+                        { id: "Ease Out", label: "Ease Out" },
+                        { id: "S-Curve", label: "S-Curve" },
+                        { id: "Inverted", label: "Invert" },
+                    ];
+                    selected-id <=> root.brush-curve-preset;
+                    selected(id) => { root.brush-curve-preset-changed(id); }
+                }
+
+                SectionLabel {
+                    secondary: true;
+                    text: root.brush-airbrush-enabled
+                        ? "Airbrush Spray: 50 dabs/s"
+                        : "Airbrush Spray: Off (distance only)";
+                }
+            }
+        }
+    }
+}

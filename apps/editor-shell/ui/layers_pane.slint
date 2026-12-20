@@ -1,0 +1,141 @@
+import { Tokens, Ground } from "@origiri/tokens.slint";
+import {
+    ActionButton,
+    ButtonEmphasis,
+    IconButton,
+    PressableWash,
+    Separator,
+    ValueSlider,
+} from "@origiri/widgets.slint";
+import { TablerIcons } from "@origiri-icons/icons.slint";
+import { LayerRow } from "types.slint";
+
+export component LayersPane inherits Rectangle {
+    background: transparent;
+
+    in property <[LayerRow]> layer-rows: [];
+    in property <int> active-layer-index: 0;
+    in-out property <float> active-layer-opacity: 100.0;
+    in property <string> active-layer-blend: "Normal";
+
+    callback layer-selected(int);
+    callback layer-add-requested();
+    callback layer-remove-requested(int);
+    callback layer-visibility-toggled(int);
+    callback layer-blend-mode-cycle(int);
+    callback layer-opacity-changed(int, float);
+
+    VerticalLayout {
+        alignment: stretch;
+        spacing: 0px;
+
+        // Active layer blend & opacity header
+        VerticalLayout {
+            padding: Tokens.spacing-small;
+            spacing: Tokens.spacing-small;
+
+            HorizontalLayout {
+                spacing: Tokens.spacing-small;
+                alignment: start;
+
+                ActionButton {
+                    text: root.active-layer-blend;
+                    clicked => { root.layer-blend-mode-cycle(root.active-layer-index); }
+                }
+
+                Rectangle { horizontal-stretch: 1; }
+
+                ActionButton {
+                    text: "+ Layer";
+                    emphasis: ButtonEmphasis.primary;
+                    clicked => { root.layer-add-requested(); }
+                }
+
+                IconButton {
+                    ground: Ground.surface;
+                    size: Tokens.target-min;
+                    icon: TablerIcons.trash;
+                    icon-size: 14px;
+                    accessible-label: "Delete active layer";
+                    clicked => { root.layer-remove-requested(root.active-layer-index); }
+                }
+            }
+
+            ValueSlider {
+                label: "Opacity (%)";
+                value <=> root.active-layer-opacity;
+                minimum: 0.0;
+                maximum: 100.0;
+                step: 1.0;
+                decimals: 0;
+                value-changed(v) => { root.layer-opacity-changed(root.active-layer-index, v / 100.0); }
+            }
+        }
+
+        Separator {}
+
+        Flickable {
+            vertical-stretch: 1;
+            content-height: layers-list.preferred-height;
+
+            layers-list := VerticalLayout {
+                width: parent.width;
+                padding: Tokens.spacing-small;
+                spacing: 2px;
+                alignment: start;
+
+                for row[i] in root.layer-rows: PressableWash {
+                    ground: Ground.surface;
+                    selected: row.active;
+                    focus-ring-inset: true;
+                    height: max(Tokens.control-height + 2px, 32px);
+                    clicked => { root.layer-selected(i); }
+
+                    HorizontalLayout {
+                        padding-left: Tokens.spacing-small;
+                        padding-right: Tokens.spacing-small;
+                        spacing: Tokens.spacing-small;
+                        alignment: start;
+
+                        VerticalLayout {
+                            alignment: center;
+                            IconButton {
+                                ground: Ground.surface;
+                                size: Tokens.target-min;
+                                icon: row.visible ? TablerIcons.eye : TablerIcons.eye-off;
+                                icon-size: 14px;
+                                selected: row.visible;
+                                accessible-label: row.visible ? "Hide layer" : "Show layer";
+                                clicked => { root.layer-visibility-toggled(i); }
+                            }
+                        }
+
+                        Text {
+                            horizontal-stretch: 1;
+                            text: row.name;
+                            color: Tokens.text-primary;
+                            font-size: Tokens.font-size-small;
+                            font-weight: row.active ? 600 : 400;
+                            vertical-alignment: center;
+                            overflow: elide;
+                        }
+
+                        Text {
+                            text: row.blend_mode;
+                            color: Tokens.on(Ground.surface).text-secondary;
+                            font-size: Tokens.font-size-small;
+                            vertical-alignment: center;
+                        }
+
+                        Text {
+                            text: Math.round(row.opacity * 100) + "%";
+                            color: Tokens.on(Ground.surface).text-secondary;
+                            font-size: Tokens.font-size-small;
+                            vertical-alignment: center;
+                        }
+                    }
+                }
+            }
+        }
+    }
+}

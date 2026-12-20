@@ -10,33 +10,52 @@ use std::time::Instant;
 use anyhow::Result;
 use glam::Vec2;
 use laminis_brush::{
-    BezierCurve, BrushLibrary, BrushTipKind, DynamicSetting, PaperGrainKind, SensorKind,
-    SmoothingMode, StrokeInput, StrokePipeline, builtin_grain_textures, builtin_tip_textures,
+    BezierCurve, BrushCategory, BrushLibrary, BrushTipKind, DynamicSetting, PaperGrainKind,
+    SensorKind, SmoothingMode, StrokeInput, StrokePipeline, builtin_grain_textures,
+    builtin_tip_textures,
 };
 use laminis_canvas::layer::BlendMode;
 use laminis_canvas::{Canvas, CanvasBackground, StrokeBlendMode};
-use laminis_editor_shell::{AppWindow, BrushRow, LayerRow, PaneCell, relayout_panes};
-use laminis_shell_state::{AppPaths, CanvasEvent, PaneState};
+use laminis_editor_shell::{
+    AppWindow, BrushRow, LayerRow, PaneCell, ShortcutRow, relayout_panes,
+};
+use laminis_shell_state::{
+    ActiveColorSlot, AppPaths, CanvasEvent, KeyCombo, Keymap, PaneState, ShortcutAction, ToolId,
+};
 use laminis_tablet::{StylusButton, TabletEvent, TabletManager};
 use origiri_panes::layout::Rect;
 use origiri_viewport::ViewportBridge;
 use slint::{ComponentHandle, ModelRc, VecModel};
 
+const NAV_THUMB_SIZE: u32 = 192;
+
 struct CanvasGpu {
     canvas: Canvas,
     bridge: ViewportBridge,
+    nav_bridge: ViewportBridge,
     pipeline: StrokePipeline,
     brush_library: BrushLibrary,
     active_brush_id: String,
+    active_tool: ToolId,
     brushes_dir: Option<PathBuf>,
-    current_color: [f32; 4],
-    transparent_color: bool,
+    main_color: [f32; 4],
+    sub_color: [f32; 4],
+    color_slot: ActiveColorSlot,
+    last_paint_slot: ActiveColorSlot,
     start_time: Instant,
     needs_redraw: bool,
+    nav_dirty: bool,
     initialized: bool,
 }
 
 impl CanvasGpu {
+    fn effective_paint_color(&self) -> [f32; 4] {
+        match self.color_slot {
+            ActiveColorSlot::Sub => self.sub_color,
+            ActiveColorSlot::Main | ActiveColorSlot::Transparent => self.main_color,
+        }
+    }
+
     fn sync_cursor_metrics(&mut self) {
         let s = self.pipeline.settings();
         self.canvas.cursor.radius_px = (s.radius * self.canvas.transform.zoom).max(2.0);
@@ -45,34 +64,76 @@ impl CanvasGpu {
     }
 
     fn active_brush_is_eraser(&self) -> bool {
-        self.brush_library
-            .get(&self.active_brush_id)
-            .is_some_and(|b| b.is_eraser)
+        self.active_tool == ToolId::Eraser
+            || self
+                .brush_library
+                .get(&self.active_brush_id)
+                .is_some_and(|b| b.is_eraser)
     }
 
-    /// Re-applies the active `BrushDefinition` into `StrokePipeline` with resolved GPU texture indices.
     fn apply_active_brush_to_pipeline(&mut self) {
         let Some(def) = self.brush_library.get(&self.active_brush_id).cloned() else {
             return;
         };
         let tip_idx = self.canvas.resolve_tip_index(&def.tip);
         let grain_idx = self.canvas.resolve_grain_index(&def.grain);
-        let runtime = def.to_runtime_settings(self.current_color, tip_idx, grain_idx);
+        let color = self.effective_paint_color();
+        let runtime = def.to_runtime_settings(color, tip_idx, grain_idx);
         self.pipeline.set_settings(runtime);
         self.sync_cursor_metrics();
     }
 
-    /// Pushes the brush list and active brush settings into the Slint UI on the event loop.
+    fn sync_view_metrics(&self, app_weak: &slint::Weak<AppWindow>) {
+        let zoom_pct = self.canvas.transform.zoom * 100.0;
+        let rot_deg = self.canvas.transform.rotation.to_degrees().rem_euclid(360.0);
+        let flipped = self.canvas.transform.flip_x;
+        let nav_rect = self.canvas.navigator_viewport_rect();
+        let app_weak = app_weak.clone();
+
+        let _ = slint::invoke_from_event_loop(move || {
+            if let Some(app) = app_weak.upgrade() {
+                app.set_zoom_percent(zoom_pct);
+                app.set_rotation_deg(rot_deg);
+                app.set_canvas_flipped_x(flipped);
+                app.set_nav_rect_x(nav_rect[0]);
+                app.set_nav_rect_y(nav_rect[1]);
+                app.set_nav_rect_w(nav_rect[2]);
+                app.set_nav_rect_h(nav_rect[3]);
+            }
+        });
+    }
+
+    fn push_color_ui(&self, app_weak: &slint::Weak<AppWindow>) {
+        let main_c = rgba_to_slint(self.main_color);
+        let sub_c = rgba_to_slint(self.sub_color);
+        let cur_c = rgba_to_slint(self.effective_paint_color());
+        let slot = self.color_slot.as_str();
+        let transparent = self.color_slot == ActiveColorSlot::Transparent;
+        let app_weak = app_weak.clone();
+
+        let _ = slint::invoke_from_event_loop(move || {
+            if let Some(app) = app_weak.upgrade() {
+                app.set_main_color(main_c);
+                app.set_sub_color(sub_c);
+                app.set_current_color(cur_c);
+                app.set_active_color_slot(slot.into());
+                app.set_transparent_color_active(transparent);
+            }
+        });
+    }
+
     fn push_brush_ui(&self, app_weak: &slint::Weak<AppWindow>) {
         let rows = build_brush_rows(&self.brush_library, &self.active_brush_id);
         let active_id = self.active_brush_id.clone();
         let active_def = self.brush_library.get(&self.active_brush_id).cloned();
+        let active_tool = self.active_tool.as_str();
         let app_weak = app_weak.clone();
 
         let _ = slint::invoke_from_event_loop(move || {
             if let Some(app) = app_weak.upgrade() {
                 app.set_brush_rows(ModelRc::new(VecModel::from(rows)));
                 app.set_active_brush_id(active_id.into());
+                app.set_active_tool(active_tool.into());
                 if let Some(def) = active_def {
                     let s = &def.settings;
                     app.set_brush_preset_name(def.name.into());
@@ -98,6 +159,53 @@ impl CanvasGpu {
             }
         });
     }
+
+    fn tool_for_category(cat: BrushCategory, is_eraser: bool) -> ToolId {
+        if is_eraser {
+            return ToolId::Eraser;
+        }
+        match cat {
+            BrushCategory::Pen => ToolId::Pen,
+            BrushCategory::Pencil => ToolId::Pencil,
+            BrushCategory::Airbrush => ToolId::Airbrush,
+            BrushCategory::Paint | BrushCategory::Watercolor | BrushCategory::Custom => {
+                ToolId::Brush
+            }
+            BrushCategory::Eraser => ToolId::Eraser,
+        }
+    }
+
+    fn first_brush_for_tool(&self, tool: ToolId) -> Option<String> {
+        let matches_tool = |b: &laminis_brush::BrushDefinition| match tool {
+            ToolId::Pen => b.category == BrushCategory::Pen,
+            ToolId::Pencil => b.category == BrushCategory::Pencil,
+            ToolId::Brush => matches!(
+                b.category,
+                BrushCategory::Paint | BrushCategory::Watercolor | BrushCategory::Custom
+            ),
+            ToolId::Airbrush => b.category == BrushCategory::Airbrush,
+            ToolId::Eraser => b.category == BrushCategory::Eraser || b.is_eraser,
+            _ => false,
+        };
+        if !tool.is_paint_tool() {
+            return None;
+        }
+        // Keep current brush if it already belongs to this tool category
+        if let Some(cur) = self.brush_library.get(&self.active_brush_id) {
+            if matches_tool(cur) {
+                return Some(cur.id.clone());
+            }
+        }
+        self.brush_library
+            .all()
+            .iter()
+            .find(|b| matches_tool(b))
+            .map(|b| b.id.clone())
+    }
+}
+
+fn rgba_to_slint(c: [f32; 4]) -> slint::Color {
+    slint::Color::from_argb_f32(c[3], c[0], c[1], c[2])
 }
 
 fn build_layer_rows(canvas: &Canvas) -> Vec<LayerRow> {
@@ -116,6 +224,26 @@ fn build_layer_rows(canvas: &Canvas) -> Vec<LayerRow> {
         .collect()
 }
 
+fn push_layer_ui(canvas: &Canvas, app_weak: &slint::Weak<AppWindow>) {
+    let rows = build_layer_rows(canvas);
+    let active_idx = canvas.active_layer_idx as i32;
+    let (active_op, active_blend) = canvas
+        .layers
+        .get(canvas.active_layer_idx)
+        .map(|l| (l.opacity * 100.0, l.blend_mode.name()))
+        .unwrap_or((100.0, "Normal"));
+    let app_weak = app_weak.clone();
+
+    let _ = slint::invoke_from_event_loop(move || {
+        if let Some(app) = app_weak.upgrade() {
+            app.set_layer_rows(ModelRc::new(VecModel::from(rows)));
+            app.set_active_layer_index(active_idx);
+            app.set_active_layer_opacity(active_op);
+            app.set_active_layer_blend(active_blend.into());
+        }
+    });
+}
+
 fn build_brush_rows(library: &BrushLibrary, active_id: &str) -> Vec<BrushRow> {
     library
         .all()
@@ -131,6 +259,22 @@ fn build_brush_rows(library: &BrushLibrary, active_id: &str) -> Vec<BrushRow> {
         .collect()
 }
 
+fn build_shortcut_rows(keymap: &Keymap, capturing_id: &str) -> Vec<ShortcutRow> {
+    ShortcutAction::all()
+        .iter()
+        .map(|&action| {
+            let id = action.id();
+            ShortcutRow {
+                action_id: id.into(),
+                label: action.label().into(),
+                category: action.category().into(),
+                binding: keymap.binding_for(action).display_string().into(),
+                capturing: id == capturing_id,
+            }
+        })
+        .collect()
+}
+
 fn main() -> Result<()> {
     let app_paths = AppPaths::resolve();
     if let Some(ref paths) = app_paths {
@@ -139,6 +283,8 @@ fn main() -> Result<()> {
         }
     }
     let brushes_dir = app_paths.as_ref().map(|p| p.brushes_dir());
+    let workspace_path = app_paths.as_ref().map(|p| p.workspace_path());
+    let keymap_path = app_paths.as_ref().map(|p| p.keymap_path());
 
     slint::BackendSelector::new()
         .require_wgpu_30(slint::wgpu_30::WGPUConfiguration::Automatic(
@@ -150,13 +296,25 @@ fn main() -> Result<()> {
     laminis_editor_shell::theme::apply_native(&app);
     let _theme_watch = laminis_editor_shell::theme::watch_native(&app);
 
+    let keymap = Rc::new(RefCell::new(
+        keymap_path
+            .as_deref()
+            .map(Keymap::load_from_file)
+            .unwrap_or_default(),
+    ));
+    app.set_shortcut_rows(ModelRc::new(VecModel::from(build_shortcut_rows(
+        &keymap.borrow(),
+        "",
+    ))));
+
     let canvas_gpu: Rc<RefCell<Option<CanvasGpu>>> = Rc::new(RefCell::new(None));
     let canvas_events: Rc<RefCell<Vec<CanvasEvent>>> = Rc::new(RefCell::new(Vec::new()));
+    let pane_origin: Rc<RefCell<(f32, f32)>> = Rc::new(RefCell::new((44.0, 64.0)));
     let canvas_rect: Rc<RefCell<Rect>> = Rc::new(RefCell::new(Rect {
-        x: 0.0,
-        y: 0.0,
-        w: 1280.0 * 0.72,
-        h: 800.0,
+        x: 44.0 + 250.0,
+        y: 64.0,
+        w: 760.0,
+        h: 720.0,
     }));
 
     let window_handle = Arc::new(app.window().window_handle());
@@ -176,6 +334,7 @@ fn main() -> Result<()> {
         "Tablet: Fallback".into()
     });
 
+    // Pen tablet polling timer (125 Hz)
     let _tablet_timer = slint::Timer::default();
     _tablet_timer.start(slint::TimerMode::Repeated, std::time::Duration::from_millis(8), {
         let tablet = tablet_manager.clone();
@@ -272,11 +431,18 @@ fn main() -> Result<()> {
         }
     });
 
+    // Load persisted workspace layout (or default CLIP STUDIO 3-column dock)
     let cells_model: Rc<VecModel<PaneCell>> = Rc::new(VecModel::default());
-    let pane_state = Rc::new(RefCell::new(PaneState::new()));
+    let pane_state = Rc::new(RefCell::new(
+        workspace_path
+            .as_deref()
+            .map(PaneState::load_from_file)
+            .unwrap_or_default(),
+    ));
     app.set_pane_cells(ModelRc::from(cells_model.clone()));
-    relayout_panes(&pane_state, &canvas_rect, &cells_model);
+    relayout_panes(&pane_state, *pane_origin.borrow(), &canvas_rect, &cells_model);
 
+    // GPU rendering notifier
     let notifier_canvas = canvas_gpu.clone();
     let notifier_events = canvas_events.clone();
     let notifier_app = app.as_weak();
@@ -288,6 +454,7 @@ fn main() -> Result<()> {
         match state {
             slint::RenderingState::RenderingSetup => {
                 let bridge = ViewportBridge::new(960, 640);
+                let nav_bridge = ViewportBridge::new(NAV_THUMB_SIZE, NAV_THUMB_SIZE);
                 let mut canvas = Canvas::new(device, 2048, 2048, wgpu::TextureFormat::Rgba8Unorm);
                 let tips = builtin_tip_textures();
                 let grains = builtin_grain_textures();
@@ -306,22 +473,30 @@ fn main() -> Result<()> {
                 let mut created = CanvasGpu {
                     canvas,
                     bridge,
+                    nav_bridge,
                     pipeline: StrokePipeline::default(),
                     brush_library,
                     active_brush_id,
+                    active_tool: ToolId::Pen,
                     brushes_dir: setup_brushes_dir.clone(),
-                    current_color: [0.12, 0.12, 0.15, 1.0],
-                    transparent_color: false,
+                    main_color: [0.12, 0.12, 0.15, 1.0],
+                    sub_color: [1.0, 1.0, 1.0, 1.0],
+                    color_slot: ActiveColorSlot::Main,
+                    last_paint_slot: ActiveColorSlot::Main,
                     start_time: Instant::now(),
                     needs_redraw: true,
+                    nav_dirty: true,
                     initialized: false,
                 };
                 created.apply_active_brush_to_pipeline();
                 created.push_brush_ui(&notifier_app);
+                created.push_color_ui(&notifier_app);
+                created.sync_view_metrics(&notifier_app);
+                push_layer_ui(&created.canvas, &notifier_app);
 
                 if let Some(app) = notifier_app.upgrade() {
-                    app.set_layer_rows(ModelRc::new(VecModel::from(build_layer_rows(&created.canvas))));
-                    app.set_active_layer_index(0);
+                    app.set_canvas_width_px(created.canvas.width as i32);
+                    app.set_canvas_height_px(created.canvas.height as i32);
                     app.set_background_mode_name(created.canvas.background.name().into());
                     app.window().request_redraw();
                 }
@@ -336,6 +511,8 @@ fn main() -> Result<()> {
                     });
                     let mut did_paint = false;
                     let mut layers_changed = false;
+                    let mut view_changed = false;
+                    let mut last_cursor_canvas: Option<Vec2> = None;
 
                     for ev in events {
                         match ev {
@@ -348,11 +525,13 @@ fn main() -> Result<()> {
                                 }
                                 cg.sync_cursor_metrics();
                                 cg.needs_redraw = true;
+                                view_changed = true;
                             }
                             CanvasEvent::CursorMove { pos } => {
                                 cg.canvas.cursor.screen_pos = pos;
-                                cg.canvas.cursor.visible = true;
+                                cg.canvas.cursor.visible = cg.active_tool.is_paint_tool();
                                 cg.sync_cursor_metrics();
+                                last_cursor_canvas = Some(cg.canvas.transform.screen_to_canvas(pos));
                                 cg.needs_redraw = true;
                             }
                             CanvasEvent::CursorLeave => {
@@ -362,7 +541,9 @@ fn main() -> Result<()> {
                                 }
                             }
                             CanvasEvent::StrokeStart { pos, pressure, tilt, is_eraser } => {
-                                let erase = is_eraser || cg.active_brush_is_eraser() || cg.transparent_color;
+                                let erase = is_eraser
+                                    || cg.active_brush_is_eraser()
+                                    || cg.color_slot == ActiveColorSlot::Transparent;
                                 cg.canvas.begin_stroke(if erase {
                                     StrokeBlendMode::Erase
                                 } else {
@@ -373,7 +554,7 @@ fn main() -> Result<()> {
                                 settings.color = if erase {
                                     [1.0, 1.0, 1.0, 1.0]
                                 } else {
-                                    cg.current_color
+                                    cg.effective_paint_color()
                                 };
                                 cg.pipeline.set_settings(settings);
 
@@ -405,48 +586,66 @@ fn main() -> Result<()> {
                                 cg.canvas.render_dabs_with_smudge(device, queue, &mut encoder, &dabs, smudge_rate, color_rate);
                                 cg.canvas.commit_stroke(device, &mut encoder);
                                 cg.needs_redraw = true;
+                                cg.nav_dirty = true;
                                 did_paint = true;
                             }
                             CanvasEvent::Pan { delta } => {
                                 cg.canvas.transform.pan += delta;
                                 cg.needs_redraw = true;
+                                view_changed = true;
                             }
                             CanvasEvent::Zoom { delta } => {
                                 let factor = if delta > 0.0 { 1.15 } else { 0.85 };
-                                cg.canvas.transform.zoom = (cg.canvas.transform.zoom * factor).clamp(0.02, 50.0);
+                                cg.canvas.transform.zoom = (cg.canvas.transform.zoom * factor).clamp(0.05, 32.0);
                                 cg.sync_cursor_metrics();
                                 cg.needs_redraw = true;
+                                view_changed = true;
+                            }
+                            CanvasEvent::ZoomFactor { factor } => {
+                                cg.canvas.transform.zoom = (cg.canvas.transform.zoom * factor).clamp(0.05, 32.0);
+                                cg.sync_cursor_metrics();
+                                cg.needs_redraw = true;
+                                view_changed = true;
+                            }
+                            CanvasEvent::SetZoom { zoom } => {
+                                cg.canvas.transform.zoom = zoom.clamp(0.05, 32.0);
+                                cg.sync_cursor_metrics();
+                                cg.needs_redraw = true;
+                                view_changed = true;
                             }
                             CanvasEvent::Rotate { delta_rad } => {
                                 cg.canvas.transform.rotate_by(delta_rad);
                                 cg.sync_cursor_metrics();
                                 cg.needs_redraw = true;
+                                view_changed = true;
                             }
                             CanvasEvent::ResetRotation => {
                                 cg.canvas.transform.reset_rotation();
                                 cg.sync_cursor_metrics();
                                 cg.needs_redraw = true;
+                                view_changed = true;
                             }
                             CanvasEvent::ToggleFlipX => {
                                 cg.canvas.transform.toggle_flip_x();
-                                let flipped = cg.canvas.transform.flip_x;
-                                let app_weak = notifier_app.clone();
-                                let _ = slint::invoke_from_event_loop(move || {
-                                    if let Some(app) = app_weak.upgrade() {
-                                        app.set_canvas_flipped_x(flipped);
-                                    }
-                                });
                                 cg.needs_redraw = true;
+                                view_changed = true;
                             }
                             CanvasEvent::FitToViewport => {
                                 cg.canvas.transform.fit_to_viewport();
                                 cg.sync_cursor_metrics();
                                 cg.needs_redraw = true;
+                                view_changed = true;
                             }
                             CanvasEvent::ResetZoom100 => {
                                 cg.canvas.transform.reset_zoom_100();
                                 cg.sync_cursor_metrics();
                                 cg.needs_redraw = true;
+                                view_changed = true;
+                            }
+                            CanvasEvent::NavigatorPanTo { norm_x, norm_y } => {
+                                cg.canvas.pan_to_normalized(norm_x, norm_y);
+                                cg.needs_redraw = true;
+                                view_changed = true;
                             }
                             CanvasEvent::CycleBackground => {
                                 cg.canvas.background = match cg.canvas.background {
@@ -462,32 +661,99 @@ fn main() -> Result<()> {
                                     }
                                 });
                                 cg.needs_redraw = true;
+                                cg.nav_dirty = true;
                             }
-                            CanvasEvent::ToggleTransparentColor => {
-                                cg.transparent_color = !cg.transparent_color;
-                                let active = cg.transparent_color;
+                            CanvasEvent::SelectTool { tool } => {
+                                cg.active_tool = tool;
+                                if let Some(brush_id) = cg.first_brush_for_tool(tool) {
+                                    cg.active_brush_id = brush_id;
+                                    cg.apply_active_brush_to_pipeline();
+                                }
+                                cg.canvas.cursor.visible = cg.canvas.cursor.visible && tool.is_paint_tool();
+                                cg.push_brush_ui(&notifier_app);
+                                cg.needs_redraw = true;
+                            }
+                            CanvasEvent::StepBrushSize { delta_diameter } => {
+                                let cur_d = cg.pipeline.settings().radius * 2.0;
+                                let next_d = (cur_d + delta_diameter).clamp(1.0, 250.0);
+                                let next_r = next_d * 0.5;
+                                if let Some(def) = cg.brush_library.get_mut(&cg.active_brush_id) {
+                                    def.settings.radius = next_r;
+                                }
+                                let mut s = cg.pipeline.settings().clone();
+                                s.radius = next_r;
+                                cg.pipeline.set_settings(s);
+                                cg.sync_cursor_metrics();
+                                cg.needs_redraw = true;
                                 let app_weak = notifier_app.clone();
                                 let _ = slint::invoke_from_event_loop(move || {
                                     if let Some(app) = app_weak.upgrade() {
-                                        app.set_transparent_color_active(active);
+                                        app.set_brush_size(next_d);
                                     }
                                 });
+                            }
+                            CanvasEvent::SetActiveColor { color } => {
+                                if cg.color_slot == ActiveColorSlot::Transparent {
+                                    cg.color_slot = cg.last_paint_slot;
+                                }
+                                match cg.color_slot {
+                                    ActiveColorSlot::Sub => cg.sub_color = color,
+                                    ActiveColorSlot::Main | ActiveColorSlot::Transparent => {
+                                        cg.main_color = color;
+                                    }
+                                }
+                                let mut s = cg.pipeline.settings().clone();
+                                s.color = color;
+                                cg.pipeline.set_settings(s);
+                                cg.push_color_ui(&notifier_app);
+                            }
+                            CanvasEvent::SetColorSlot { slot } => {
+                                cg.color_slot = slot;
+                                if slot != ActiveColorSlot::Transparent {
+                                    cg.last_paint_slot = slot;
+                                }
+                                let mut s = cg.pipeline.settings().clone();
+                                s.color = cg.effective_paint_color();
+                                cg.pipeline.set_settings(s);
+                                cg.push_color_ui(&notifier_app);
+                            }
+                            CanvasEvent::SwapMainSubColor => {
+                                std::mem::swap(&mut cg.main_color, &mut cg.sub_color);
+                                if cg.color_slot == ActiveColorSlot::Transparent {
+                                    cg.color_slot = cg.last_paint_slot;
+                                }
+                                let mut s = cg.pipeline.settings().clone();
+                                s.color = cg.effective_paint_color();
+                                cg.pipeline.set_settings(s);
+                                cg.push_color_ui(&notifier_app);
+                            }
+                            CanvasEvent::ToggleTransparentColor => {
+                                if cg.color_slot == ActiveColorSlot::Transparent {
+                                    cg.color_slot = cg.last_paint_slot;
+                                } else {
+                                    cg.last_paint_slot = cg.color_slot;
+                                    cg.color_slot = ActiveColorSlot::Transparent;
+                                }
+                                cg.push_color_ui(&notifier_app);
                             }
                             CanvasEvent::Undo => {
                                 if cg.canvas.undo() {
                                     cg.needs_redraw = true;
+                                    cg.nav_dirty = true;
                                     did_paint = true;
                                 }
                             }
                             CanvasEvent::Redo => {
                                 if cg.canvas.redo() {
                                     cg.needs_redraw = true;
+                                    cg.nav_dirty = true;
                                     did_paint = true;
                                 }
                             }
                             CanvasEvent::SelectBrush { id } => {
-                                if cg.brush_library.get(&id).is_some() {
+                                if let Some(def) = cg.brush_library.get(&id).cloned() {
                                     cg.active_brush_id = id;
+                                    cg.active_tool = CanvasGpu::tool_for_category(def.category, def.is_eraser);
                                     cg.apply_active_brush_to_pipeline();
                                     cg.push_brush_ui(&notifier_app);
                                     cg.needs_redraw = true;
@@ -500,7 +766,9 @@ fn main() -> Result<()> {
                                         .iter()
                                         .position(|b| b.id == cg.active_brush_id)
                                         .unwrap_or(0);
-                                    let next_id = all[(idx + 1) % all.len()].id.clone();
+                                    let next = &all[(idx + 1) % all.len()];
+                                    let next_id = next.id.clone();
+                                    cg.active_tool = CanvasGpu::tool_for_category(next.category, next.is_eraser);
                                     cg.active_brush_id = next_id;
                                     cg.apply_active_brush_to_pipeline();
                                     cg.push_brush_ui(&notifier_app);
@@ -515,12 +783,7 @@ fn main() -> Result<()> {
                                     cg.active_brush_id = new_id;
                                     cg.apply_active_brush_to_pipeline();
                                     cg.push_brush_ui(&notifier_app);
-                                    let app_weak = notifier_app.clone();
-                                    let _ = slint::invoke_from_event_loop(move || {
-                                        if let Some(app) = app_weak.upgrade() {
-                                            app.set_status_message("Duplicated brush preset".into());
-                                        }
-                                    });
+                                    set_status(&notifier_app, "Duplicated brush preset");
                                 }
                             }
                             CanvasEvent::SaveActiveBrush => {
@@ -532,12 +795,7 @@ fn main() -> Result<()> {
                                 } else {
                                     "Brush directory unavailable".into()
                                 };
-                                let app_weak = notifier_app.clone();
-                                let _ = slint::invoke_from_event_loop(move || {
-                                    if let Some(app) = app_weak.upgrade() {
-                                        app.set_status_message(status.into());
-                                    }
-                                });
+                                set_status(&notifier_app, status);
                             }
                             CanvasEvent::DeleteBrush { id } => {
                                 if cg.brush_library.remove(&id) {
@@ -674,48 +932,35 @@ fn main() -> Result<()> {
                                 s.smoothing = mode;
                                 cg.pipeline.set_settings(s);
                             }
-                            CanvasEvent::ChangeColor { color } => {
-                                cg.current_color = color;
-                                cg.transparent_color = false;
-                                let mut s = cg.pipeline.settings().clone();
-                                s.color = color;
-                                cg.pipeline.set_settings(s);
-
-                                let app_weak = notifier_app.clone();
-                                let _ = slint::invoke_from_event_loop(move || {
-                                    if let Some(app) = app_weak.upgrade() {
-                                        app.set_transparent_color_active(false);
-                                    }
-                                });
-                            }
                             CanvasEvent::Eyedropper { pos } => {
                                 let canvas_pos = cg.canvas.transform.screen_to_canvas(pos);
                                 let color = cg.canvas.sample_color_at(device, queue, canvas_pos);
-                                cg.current_color = color;
-                                cg.transparent_color = false;
+                                if cg.color_slot == ActiveColorSlot::Transparent {
+                                    cg.color_slot = cg.last_paint_slot;
+                                }
+                                match cg.color_slot {
+                                    ActiveColorSlot::Sub => cg.sub_color = color,
+                                    ActiveColorSlot::Main | ActiveColorSlot::Transparent => {
+                                        cg.main_color = color;
+                                    }
+                                }
                                 let mut s = cg.pipeline.settings().clone();
                                 s.color = color;
                                 cg.pipeline.set_settings(s);
-
-                                let app_weak = notifier_app.clone();
-                                let slint_col = slint::Color::from_argb_f32(color[3], color[0], color[1], color[2]);
-                                let _ = slint::invoke_from_event_loop(move || {
-                                    if let Some(app) = app_weak.upgrade() {
-                                        app.set_current_color(slint_col);
-                                        app.set_transparent_color_active(false);
-                                    }
-                                });
+                                cg.push_color_ui(&notifier_app);
                             }
                             CanvasEvent::AddLayer => {
                                 let name = format!("Layer {}", cg.canvas.layers.len() + 1);
                                 cg.canvas.add_layer(device, &name);
                                 cg.needs_redraw = true;
+                                cg.nav_dirty = true;
                                 did_paint = true;
                                 layers_changed = true;
                             }
                             CanvasEvent::RemoveLayer { index } => {
                                 if cg.canvas.remove_layer(index) {
                                     cg.needs_redraw = true;
+                                    cg.nav_dirty = true;
                                     did_paint = true;
                                     layers_changed = true;
                                 }
@@ -729,6 +974,7 @@ fn main() -> Result<()> {
                                 if let Some(vis) = cg.canvas.layers.get(index).map(|l| !l.visible) {
                                     cg.canvas.set_layer_visibility(index, vis);
                                     cg.needs_redraw = true;
+                                    cg.nav_dirty = true;
                                     did_paint = true;
                                     layers_changed = true;
                                 }
@@ -744,6 +990,7 @@ fn main() -> Result<()> {
                                     };
                                     cg.canvas.set_layer_blend_mode(index, next);
                                     cg.needs_redraw = true;
+                                    cg.nav_dirty = true;
                                     did_paint = true;
                                     layers_changed = true;
                                 }
@@ -751,6 +998,7 @@ fn main() -> Result<()> {
                             CanvasEvent::ChangeLayerOpacity { index, opacity } => {
                                 cg.canvas.set_layer_opacity(index, opacity);
                                 cg.needs_redraw = true;
+                                cg.nav_dirty = true;
                                 did_paint = true;
                                 layers_changed = true;
                             }
@@ -767,12 +1015,7 @@ fn main() -> Result<()> {
                                 if let Ok(()) = laminis_project::save_project_to_file("exports/project.laminis", &project) {
                                     status = "Saved: exports/project.laminis".into();
                                 }
-                                let app_weak = notifier_app.clone();
-                                let _ = slint::invoke_from_event_loop(move || {
-                                    if let Some(app) = app_weak.upgrade() {
-                                        app.set_status_message(status.into());
-                                    }
-                                });
+                                set_status(&notifier_app, status);
                             }
                             CanvasEvent::LoadProject => {
                                 let mut status = "Load failed".to_string();
@@ -783,14 +1026,10 @@ fn main() -> Result<()> {
                                     layers_changed = true;
                                     did_paint = true;
                                     cg.needs_redraw = true;
+                                    cg.nav_dirty = true;
                                     status = "Loaded: exports/project.laminis".into();
                                 }
-                                let app_weak = notifier_app.clone();
-                                let _ = slint::invoke_from_event_loop(move || {
-                                    if let Some(app) = app_weak.upgrade() {
-                                        app.set_status_message(status.into());
-                                    }
-                                });
+                                set_status(&notifier_app, status);
                             }
                             CanvasEvent::ExportOra => {
                                 let _ = std::fs::create_dir_all("exports");
@@ -799,12 +1038,7 @@ fn main() -> Result<()> {
                                 if let Ok(()) = laminis_project::save_ora("exports/canvas.ora", &doc) {
                                     status = "Exported: exports/canvas.ora".into();
                                 }
-                                let app_weak = notifier_app.clone();
-                                let _ = slint::invoke_from_event_loop(move || {
-                                    if let Some(app) = app_weak.upgrade() {
-                                        app.set_status_message(status.into());
-                                    }
-                                });
+                                set_status(&notifier_app, status);
                             }
                             CanvasEvent::ExportPng => {
                                 let _ = std::fs::create_dir_all("exports");
@@ -820,24 +1054,25 @@ fn main() -> Result<()> {
                                 ) {
                                     status = "Exported: exports/canvas.png".into();
                                 }
-                                let app_weak = notifier_app.clone();
-                                let _ = slint::invoke_from_event_loop(move || {
-                                    if let Some(app) = app_weak.upgrade() {
-                                        app.set_status_message(status.into());
-                                    }
-                                });
+                                set_status(&notifier_app, status);
                             }
                         }
                     }
 
                     if layers_changed {
-                        let rows = build_layer_rows(&cg.canvas);
-                        let active_idx = cg.canvas.active_layer_idx as i32;
+                        push_layer_ui(&cg.canvas, &notifier_app);
+                    }
+                    if view_changed {
+                        cg.sync_view_metrics(&notifier_app);
+                    }
+                    if let Some(cpos) = last_cursor_canvas {
+                        let cx = cpos.x.round() as i32;
+                        let cy = cpos.y.round() as i32;
                         let app_weak = notifier_app.clone();
                         let _ = slint::invoke_from_event_loop(move || {
                             if let Some(app) = app_weak.upgrade() {
-                                app.set_layer_rows(ModelRc::new(VecModel::from(rows)));
-                                app.set_active_layer_index(active_idx);
+                                app.set_cursor_canvas_x(cx);
+                                app.set_cursor_canvas_y(cy);
                             }
                         });
                     }
@@ -861,44 +1096,176 @@ fn main() -> Result<()> {
                     } else {
                         queue.submit([encoder.finish()]);
                     }
+
+                    // Render live Navigator miniature in its own separate encoder submission
+                    // (only when pixels, layers, or background changed — zero CPU readback!)
+                    if cg.nav_dirty {
+                        cg.nav_dirty = false;
+                        let nav_res: Result<()> = (|| {
+                            let nav_frame = cg.nav_bridge.begin_frame(device);
+                            let nav_view = nav_frame.view();
+                            let mut nav_enc =
+                                device.create_command_encoder(&wgpu::CommandEncoderDescriptor {
+                                    label: Some("Navigator Thumbnail Encoder"),
+                                });
+                            cg.canvas.render_thumbnail(
+                                device,
+                                queue,
+                                &mut nav_enc,
+                                &nav_view,
+                                NAV_THUMB_SIZE,
+                                NAV_THUMB_SIZE,
+                            );
+                            if let Some(thumb) = nav_frame.submit(nav_enc, queue)? {
+                                if let Some(app) = notifier_app.upgrade() {
+                                    app.set_navigator_image(thumb);
+                                }
+                            }
+                            Ok(())
+                        })();
+                        if let Err(err) = nav_res {
+                            eprintln!("laminis: navigator thumbnail failed: {err:#}");
+                        }
+                    }
                 }
             }
             _ => {}
         }
     })?;
 
-    let relayout_state = pane_state.clone();
-    let relayout_canvas_rect = canvas_rect.clone();
-    let relayout_cells_model = cells_model.clone();
-    app.on_relayout(move |w, h| {
-        relayout_state.borrow_mut().viewport = Rect { x: 0.0, y: 0.0, w, h };
-        relayout_panes(&relayout_state, &relayout_canvas_rect, &relayout_cells_model);
-    });
+    // --- Pane Layout & Workspace Persistence Callbacks ---
+    {
+        let st = pane_state.clone();
+        let org = pane_origin.clone();
+        let crect = canvas_rect.clone();
+        let model = cells_model.clone();
+        app.on_relayout(move |ox, oy, w, h| {
+            *org.borrow_mut() = (ox, oy);
+            st.borrow_mut().viewport = Rect { x: 0.0, y: 0.0, w, h };
+            relayout_panes(&st, (ox, oy), &crect, &model);
+        });
+    }
 
-    let resize_start_state = pane_state.clone();
-    app.on_resize_divider_start(move |split_id, index| {
-        let mut st = resize_start_state.borrow_mut();
-        st.divider_drag = st.tree.divider_baseline(split_id, index as usize);
-    });
-
-    let resize_state = pane_state.clone();
-    let resize_canvas_rect = canvas_rect.clone();
-    let resize_cells_model = cells_model.clone();
-    app.on_resize_divider(move |split_id, _index, pair_px, delta_px| {
-        {
-            let mut st = resize_state.borrow_mut();
-            let baseline = st.divider_drag.filter(|b| b.split_id == split_id);
-            if let Some(baseline) = baseline {
-                st.tree.resize_pair(baseline, pair_px, delta_px);
+    {
+        let st = pane_state.clone();
+        let org = pane_origin.clone();
+        let crect = canvas_rect.clone();
+        let model = cells_model.clone();
+        let ws = workspace_path.clone();
+        app.on_select_pane_tab(move |group_id, idx| {
+            st.borrow_mut().select_tab(group_id, idx.max(0) as usize);
+            relayout_panes(&st, *org.borrow(), &crect, &model);
+            if let Some(ref p) = ws {
+                let _ = st.borrow().save_to_file(p);
             }
-        }
-        relayout_panes(&resize_state, &resize_canvas_rect, &resize_cells_model);
-    });
+        });
+    }
 
-    let resize_end_state = pane_state.clone();
-    app.on_resize_divider_end(move || {
-        resize_end_state.borrow_mut().divider_drag = None;
-    });
+    {
+        let st = pane_state.clone();
+        let org = pane_origin.clone();
+        let crect = canvas_rect.clone();
+        let model = cells_model.clone();
+        app.on_toggle_pane_drawer(move |drawer_id| {
+            st.borrow_mut().toggle_drawer(drawer_id);
+            relayout_panes(&st, *org.borrow(), &crect, &model);
+        });
+    }
+
+    {
+        let st = pane_state.clone();
+        let org = pane_origin.clone();
+        let crect = canvas_rect.clone();
+        let model = cells_model.clone();
+        app.on_convert_pane_group(move |group_id| {
+            st.borrow_mut().convert_group(group_id);
+            relayout_panes(&st, *org.borrow(), &crect, &model);
+        });
+    }
+
+    {
+        let st = pane_state.clone();
+        let org = pane_origin.clone();
+        let crect = canvas_rect.clone();
+        let model = cells_model.clone();
+        let aw = app.as_weak();
+        app.on_toggle_pane_maximize(move |leaf_id| {
+            st.borrow_mut().toggle_maximize(leaf_id);
+            let max_id = st.borrow().maximized_leaf_id.unwrap_or(-1);
+            if let Some(app) = aw.upgrade() {
+                app.set_maximized_leaf_id(max_id);
+            }
+            relayout_panes(&st, *org.borrow(), &crect, &model);
+        });
+    }
+
+    {
+        let st = pane_state.clone();
+        app.on_resize_divider_start(move |split_id, index| {
+            st.borrow_mut().start_resize_divider(split_id, index.max(0) as usize);
+        });
+    }
+
+    {
+        let st = pane_state.clone();
+        let org = pane_origin.clone();
+        let crect = canvas_rect.clone();
+        let model = cells_model.clone();
+        app.on_resize_divider(move |split_id, _index, pair_px, delta_px| {
+            st.borrow_mut().resize_divider(split_id, pair_px, delta_px);
+            relayout_panes(&st, *org.borrow(), &crect, &model);
+        });
+    }
+
+    {
+        let st = pane_state.clone();
+        let ws = workspace_path.clone();
+        app.on_resize_divider_end(move || {
+            st.borrow_mut().end_resize_divider();
+            if let Some(ref p) = ws {
+                let _ = st.borrow().save_to_file(p);
+            }
+        });
+    }
+
+    {
+        let st = pane_state.clone();
+        let org = pane_origin.clone();
+        let crect = canvas_rect.clone();
+        let model = cells_model.clone();
+        let ws = workspace_path.clone();
+        let aw = app.as_weak();
+        app.on_workspace_reset_requested(move || {
+            st.borrow_mut().reset_layout();
+            relayout_panes(&st, *org.borrow(), &crect, &model);
+            if let Some(ref p) = ws {
+                let _ = st.borrow().save_to_file(p);
+            }
+            if let Some(app) = aw.upgrade() {
+                app.set_maximized_leaf_id(-1);
+                app.set_status_message("Workspace reset to default layout".into());
+            }
+        });
+    }
+
+    {
+        let st = pane_state.clone();
+        let ws = workspace_path.clone();
+        let aw = app.as_weak();
+        app.on_workspace_save_requested(move || {
+            let msg = if let Some(ref p) = ws {
+                match st.borrow().save_to_file(p) {
+                    Ok(()) => "Workspace layout saved".to_string(),
+                    Err(e) => format!("Workspace save failed: {e}"),
+                }
+            } else {
+                "Workspace directory unavailable".to_string()
+            };
+            if let Some(app) = aw.upgrade() {
+                app.set_status_message(msg.into());
+            }
+        });
+    }
 
     // Helper macro to push a CanvasEvent and schedule redraw
     macro_rules! push_ev {
@@ -910,6 +1277,118 @@ fn main() -> Result<()> {
         }};
     }
 
+    // --- Rebindable Keymap Callbacks ---
+    {
+        let km = keymap.clone();
+        let ev = canvas_events.clone();
+        let aw = app.as_weak();
+        app.on_shortcut_key_pressed(move |text, ctrl, shift, alt| {
+            let Some(action) = km.borrow().match_key(text.as_str(), ctrl, shift, alt) else {
+                return;
+            };
+            let mapped = match action {
+                ShortcutAction::Undo => CanvasEvent::Undo,
+                ShortcutAction::Redo | ShortcutAction::RedoAlt => CanvasEvent::Redo,
+                ShortcutAction::SaveProject => CanvasEvent::SaveProject,
+                ShortcutAction::LoadProject => CanvasEvent::LoadProject,
+                ShortcutAction::ExportOra => CanvasEvent::ExportOra,
+                ShortcutAction::ExportPng => CanvasEvent::ExportPng,
+                ShortcutAction::ToolPen => CanvasEvent::SelectTool { tool: ToolId::Pen },
+                ShortcutAction::ToolBrush => CanvasEvent::SelectTool { tool: ToolId::Brush },
+                ShortcutAction::ToolEraser => CanvasEvent::SelectTool { tool: ToolId::Eraser },
+                ShortcutAction::ToolEyedropper => CanvasEvent::SelectTool { tool: ToolId::Eyedropper },
+                ShortcutAction::ToolZoom => CanvasEvent::SelectTool { tool: ToolId::Zoom },
+                ShortcutAction::SwapMainSubColor => CanvasEvent::SwapMainSubColor,
+                ShortcutAction::ToggleTransparentColor => CanvasEvent::ToggleTransparentColor,
+                ShortcutAction::BrushSizeDecrease => CanvasEvent::StepBrushSize { delta_diameter: -4.0 },
+                ShortcutAction::BrushSizeIncrease => CanvasEvent::StepBrushSize { delta_diameter: 4.0 },
+                ShortcutAction::FlipHorizontal => CanvasEvent::ToggleFlipX,
+                ShortcutAction::FitToWindow => CanvasEvent::FitToViewport,
+                ShortcutAction::Zoom100 => CanvasEvent::ResetZoom100,
+                ShortcutAction::ZoomIn => CanvasEvent::ZoomFactor { factor: 1.25 },
+                ShortcutAction::ZoomOut => CanvasEvent::ZoomFactor { factor: 0.8 },
+                ShortcutAction::RotateCcw => CanvasEvent::Rotate { delta_rad: -0.2617994 },
+                ShortcutAction::RotateCw => CanvasEvent::Rotate { delta_rad: 0.2617994 },
+                ShortcutAction::ResetRotation => CanvasEvent::ResetRotation,
+                ShortcutAction::CycleBackground => CanvasEvent::CycleBackground,
+            };
+            push_ev!(ev, aw, mapped);
+        });
+    }
+
+    {
+        let km = keymap.clone();
+        let aw = app.as_weak();
+        app.on_shortcut_capture_started(move |action_id| {
+            if let Some(app) = aw.upgrade() {
+                let id_str = action_id.to_string();
+                app.set_capturing_action_id(action_id);
+                app.set_shortcut_rows(ModelRc::new(VecModel::from(build_shortcut_rows(
+                    &km.borrow(),
+                    &id_str,
+                ))));
+            }
+        });
+    }
+
+    {
+        let km = keymap.clone();
+        let aw = app.as_weak();
+        app.on_shortcut_capture_cancelled(move || {
+            if let Some(app) = aw.upgrade() {
+                app.set_capturing_action_id("".into());
+                app.set_shortcut_rows(ModelRc::new(VecModel::from(build_shortcut_rows(
+                    &km.borrow(),
+                    "",
+                ))));
+            }
+        });
+    }
+
+    {
+        let km = keymap.clone();
+        let kp = keymap_path.clone();
+        let aw = app.as_weak();
+        app.on_shortcut_key_captured(move |action_id, key, ctrl, shift, alt| {
+            if let Some(action) = ShortcutAction::from_id(action_id.as_str()) {
+                let combo = KeyCombo::new(key.as_str(), ctrl, shift, alt);
+                km.borrow_mut().rebind(action, combo);
+                if let Some(ref p) = kp {
+                    let _ = km.borrow().save_to_file(p);
+                }
+            }
+            if let Some(app) = aw.upgrade() {
+                app.set_capturing_action_id("".into());
+                app.set_shortcut_rows(ModelRc::new(VecModel::from(build_shortcut_rows(
+                    &km.borrow(),
+                    "",
+                ))));
+                app.set_status_message("Shortcut updated".into());
+            }
+        });
+    }
+
+    {
+        let km = keymap.clone();
+        let kp = keymap_path.clone();
+        let aw = app.as_weak();
+        app.on_shortcut_reset_defaults(move || {
+            km.borrow_mut().reset_defaults();
+            if let Some(ref p) = kp {
+                let _ = km.borrow().save_to_file(p);
+            }
+            if let Some(app) = aw.upgrade() {
+                app.set_capturing_action_id("".into());
+                app.set_shortcut_rows(ModelRc::new(VecModel::from(build_shortcut_rows(
+                    &km.borrow(),
+                    "",
+                ))));
+                app.set_status_message("Shortcuts reset to CLIP STUDIO defaults".into());
+            }
+        });
+    }
+
+    // --- Canvas, Tool, Color, Brush, Layer & File Callbacks ---
     let ev = canvas_events.clone();
     let aw = app.as_weak();
     app.on_canvas_resized(move |w, h| {
@@ -972,6 +1451,24 @@ fn main() -> Result<()> {
 
     let ev = canvas_events.clone();
     let aw = app.as_weak();
+    app.on_canvas_zoom_factor(move |factor| {
+        push_ev!(ev, aw, CanvasEvent::ZoomFactor { factor });
+    });
+
+    let ev = canvas_events.clone();
+    let aw = app.as_weak();
+    app.on_zoom_percent_changed(move |pct| {
+        push_ev!(ev, aw, CanvasEvent::SetZoom { zoom: pct / 100.0 });
+    });
+
+    let ev = canvas_events.clone();
+    let aw = app.as_weak();
+    app.on_navigator_pan_to(move |nx, ny| {
+        push_ev!(ev, aw, CanvasEvent::NavigatorPanTo { norm_x: nx, norm_y: ny });
+    });
+
+    let ev = canvas_events.clone();
+    let aw = app.as_weak();
     app.on_canvas_rotated(move |delta_rad| {
         push_ev!(ev, aw, CanvasEvent::Rotate { delta_rad });
     });
@@ -1008,12 +1505,6 @@ fn main() -> Result<()> {
 
     let ev = canvas_events.clone();
     let aw = app.as_weak();
-    app.on_transparent_color_toggled(move || {
-        push_ev!(ev, aw, CanvasEvent::ToggleTransparentColor);
-    });
-
-    let ev = canvas_events.clone();
-    let aw = app.as_weak();
     app.on_canvas_undo(move || {
         push_ev!(ev, aw, CanvasEvent::Undo);
     });
@@ -1024,7 +1515,45 @@ fn main() -> Result<()> {
         push_ev!(ev, aw, CanvasEvent::Redo);
     });
 
-    // Data-driven brush library callbacks
+    let ev = canvas_events.clone();
+    let aw = app.as_weak();
+    app.on_tool_selected(move |tool_str| {
+        if let Some(tool) = ToolId::from_str_id(tool_str.as_str()) {
+            push_ev!(ev, aw, CanvasEvent::SelectTool { tool });
+        }
+    });
+
+    let ev = canvas_events.clone();
+    let aw = app.as_weak();
+    app.on_color_selected(move |col| {
+        let color = [
+            col.red() as f32 / 255.0,
+            col.green() as f32 / 255.0,
+            col.blue() as f32 / 255.0,
+            col.alpha() as f32 / 255.0,
+        ];
+        push_ev!(ev, aw, CanvasEvent::SetActiveColor { color });
+    });
+
+    let ev = canvas_events.clone();
+    let aw = app.as_weak();
+    app.on_color_slot_selected(move |slot_str| {
+        let slot = ActiveColorSlot::from_str_id(slot_str.as_str());
+        push_ev!(ev, aw, CanvasEvent::SetColorSlot { slot });
+    });
+
+    let ev = canvas_events.clone();
+    let aw = app.as_weak();
+    app.on_colors_swapped(move || {
+        push_ev!(ev, aw, CanvasEvent::SwapMainSubColor);
+    });
+
+    let ev = canvas_events.clone();
+    let aw = app.as_weak();
+    app.on_transparent_color_toggled(move || {
+        push_ev!(ev, aw, CanvasEvent::ToggleTransparentColor);
+    });
+
     let ev = canvas_events.clone();
     let aw = app.as_weak();
     app.on_brush_selected(move |id| {
@@ -1149,18 +1678,6 @@ fn main() -> Result<()> {
 
     let ev = canvas_events.clone();
     let aw = app.as_weak();
-    app.on_color_selected(move |col| {
-        let color = [
-            col.red() as f32 / 255.0,
-            col.green() as f32 / 255.0,
-            col.blue() as f32 / 255.0,
-            col.alpha() as f32 / 255.0,
-        ];
-        push_ev!(ev, aw, CanvasEvent::ChangeColor { color });
-    });
-
-    let ev = canvas_events.clone();
-    let aw = app.as_weak();
     app.on_layer_selected(move |idx| {
         push_ev!(ev, aw, CanvasEvent::SelectLayer { index: idx as usize });
     });
@@ -1221,4 +1738,14 @@ fn main() -> Result<()> {
 
     app.run()?;
     Ok(())
+}
+
+fn set_status(app_weak: &slint::Weak<AppWindow>, msg: impl Into<String>) {
+    let text = msg.into();
+    let app_weak = app_weak.clone();
+    let _ = slint::invoke_from_event_loop(move || {
+        if let Some(app) = app_weak.upgrade() {
+            app.set_status_message(text.into());
+        }
+    });
 }

@@ -1,24 +1,64 @@
-import { PaneHost, PaneGrounds, PaneCell } from "@origiri/widgets.slint";
-import { Tokens } from "@origiri/tokens.slint";
+import {
+    ActionButton,
+    Badge,
+    IconButton,
+    MenuBar,
+    MenuBarMenu,
+    MenuEntry,
+    PaneCell,
+    PaneGrounds,
+    PaneHost,
+    Separator,
+    StatusBar,
+    ToggleButton,
+    ToolBar,
+    ToolBarSeparator,
+} from "@origiri/widgets.slint";
+import { Tokens, Ground } from "@origiri/tokens.slint";
+import { TablerIcons } from "@origiri-icons/icons.slint";
 
-import { BrushRow, LayerRow } from "types.slint";
+import { BrushRow, LayerRow, ShortcutRow } from "types.slint";
 import { CanvasPane } from "canvas_pane.slint";
-import { SidebarPane } from "sidebar_pane.slint";
+import { ColorPane } from "color_pane.slint";
+import { LayersPane } from "layers_pane.slint";
+import { NavigatorPane } from "navigator_pane.slint";
+import { ShortcutDialog } from "shortcut_dialog.slint";
+import { SubToolsPane } from "subtools_pane.slint";
+import { ToolPropertyPane } from "tool_property_pane.slint";
+import { ToolStrip } from "tool_strip.slint";
 
 export { Tokens } from "@origiri/tokens.slint";
-export { BrushRow, LayerRow } from "types.slint";
+export { BrushRow, LayerRow, ShortcutRow } from "types.slint";
 
 export component AppWindow inherits Window {
     title: "Laminis";
-    preferred-width: 1280px;
-    preferred-height: 800px;
-    min-width: 640px;
-    min-height: 400px;
+    preferred-width: 1360px;
+    preferred-height: 840px;
+    min-width: 800px;
+    min-height: 520px;
     background: Tokens.window-background;
 
+    // --- Canvas & Navigator State ---
     in-out property <image> canvas-image;
+    in-out property <image> navigator-image;
+    in-out property <float> nav-rect-x: 0.0;
+    in-out property <float> nav-rect-y: 0.0;
+    in-out property <float> nav-rect-w: 1.0;
+    in-out property <float> nav-rect-h: 1.0;
+    in-out property <int> canvas-width-px: 2048;
+    in-out property <int> canvas-height-px: 2048;
+    in-out property <float> zoom-percent: 100.0;
+    in-out property <float> rotation-deg: 0.0;
+    in-out property <int> cursor-canvas-x: 0;
+    in-out property <int> cursor-canvas-y: 0;
+    in-out property <bool> canvas-flipped-x: false;
+    in-out property <string> background-mode-name: "White";
+
+    // --- Tool & Brush State ---
+    in-out property <string> active-tool: "pen";
     in-out property <[BrushRow]> brush-rows: [];
     in-out property <string> active-brush-id: "g-pen";
+    in-out property <string> brush-preset-name: "G-Pen";
     in-out property <string> brush-tip-id: "round";
     in-out property <string> brush-grain-id: "none";
     in-out property <float> brush-size: 16.0;
@@ -33,29 +73,55 @@ export component AppWindow inherits Window {
     in-out property <string> brush-curve-preset: "Linear";
     in-out property <bool> brush-airbrush-enabled: false;
     in-out property <string> brush-smoother-name: "Stabilizer";
-    in-out property <string> tablet-info: "Tablet: Ready";
-    in-out property <[PaneCell]> pane-cells: [];
 
-    in-out property <[LayerRow]> layer-rows: [];
-    in-out property <int> active-layer-index: 0;
-    in-out property <color> current-color: #000000;
+    // --- Color State (Main / Sub / Transparent) ---
+    in-out property <color> current-color: #1f1f26;
+    in-out property <color> main-color: #1f1f26;
+    in-out property <color> sub-color: #ffffff;
+    in-out property <string> active-color-slot: "main";
     in-out property <bool> transparent-color-active: false;
-    in-out property <bool> canvas-flipped-x: false;
-    in-out property <string> background-mode-name: "White";
-    in-out property <string> brush-preset-name: "G-Pen";
-    in-out property <string> sidebar-tab: "layers";
-    in-out property <string> status-message: "Ready";
     property <[color]> palette: [
-        #000000, #333333, #7f7f7f, #ffffff,
-        #e74c3c, #e67e22, #f1c40f, #2ecc71,
-        #1abc9c, #3498db, #9b59b6, #e91e63
+        #000000, #2c2c34, #5c5c66, #94949e, #cccccc, #ffffff, #f5e6d3, #d4a373,
+        #c0392b, #e74c3c, #e67e22, #f1c40f, #2ecc71, #1abc9c, #3498db, #9b59b6,
     ];
 
-    callback relayout(length, length);
+    // --- Layers State ---
+    in-out property <[LayerRow]> layer-rows: [];
+    in-out property <int> active-layer-index: 0;
+    in-out property <float> active-layer-opacity: 100.0;
+    in-out property <string> active-layer-blend: "Normal";
+
+    // --- Panes, Shortcuts & Status State ---
+    in-out property <[PaneCell]> pane-cells: [];
+    in-out property <int> maximized-leaf-id: -1;
+    in-out property <[ShortcutRow]> shortcut-rows: [];
+    in-out property <bool> shortcuts-open: false;
+    in-out property <string> capturing-action-id: "";
+    in-out property <string> tablet-info: "Tablet: Ready";
+    in-out property <string> status-message: "Ready";
+
+    property <bool> space-held: false;
+
+    // --- Pane Layout Callbacks ---
+    callback relayout(length, length, length, length); // (origin_x, origin_y, width, height)
+    callback select-pane-tab(int, int);
+    callback toggle-pane-drawer(int);
+    callback convert-pane-group(int);
+    callback toggle-pane-maximize(int);
     callback resize-divider-start(int, int);
     callback resize-divider(int, int, float, float);
     callback resize-divider-end();
+    callback workspace-reset-requested();
+    callback workspace-save-requested();
 
+    // --- Keyboard & Menu Callbacks ---
+    callback shortcut-key-pressed(string, bool, bool, bool);
+    callback shortcut-capture-started(string);
+    callback shortcut-capture-cancelled();
+    callback shortcut-key-captured(string, string, bool, bool, bool);
+    callback shortcut-reset-defaults();
+
+    // --- Canvas Callbacks ---
     callback canvas-resized(length, length);
     callback canvas-stroke-start(length, length, float);
     callback canvas-stroke-move(length, length, float);
@@ -64,16 +130,25 @@ export component AppWindow inherits Window {
     callback canvas-cursor-left();
     callback canvas-panned(length, length);
     callback canvas-zoomed(length);
+    callback canvas-zoom-factor(float);
+    callback zoom-percent-changed(float);
+    callback navigator-pan-to(float, float);
     callback canvas-rotated(float);
     callback canvas-rotation-reset();
     callback canvas-flip-x-toggled();
     callback canvas-fit-requested();
     callback canvas-zoom-100-requested();
     callback canvas-background-cycled();
-    callback transparent-color-toggled();
     callback canvas-undo();
     callback canvas-redo();
     callback canvas-eyedropper(length, length);
+
+    // --- Tool, Color & Brush Callbacks ---
+    callback tool-selected(string);
+    callback color-selected(color);
+    callback color-slot-selected(string);
+    callback colors-swapped();
+    callback transparent-color-toggled();
 
     callback brush-selected(string);
     callback brush-cycle-requested();
@@ -94,8 +169,8 @@ export component AppWindow inherits Window {
     callback brush-curve-preset-changed(string);
     callback brush-airbrush-toggled(bool);
     callback brush-smoother-changed(string);
-    callback color-selected(color);
 
+    // --- Layer Callbacks ---
     callback layer-selected(int);
     callback layer-add-requested();
     callback layer-remove-requested(int);
@@ -103,14 +178,320 @@ export component AppWindow inherits Window {
     callback layer-blend-mode-cycle(int);
     callback layer-opacity-changed(int, float);
 
+    // --- File Callbacks ---
     callback project-save-requested();
     callback project-load-requested();
     callback export-ora-requested();
     callback export-png-requested();
 
-    pane-area := Rectangle {
+    // Global key handler: manages CSP Space-hold navigation and dispatches
+    // rebindable shortcuts through the Rust Keymap.
+    global-keys := FocusScope {
         width: 100%;
         height: 100%;
+        init => { self.focus(); }
+
+        key-pressed(event) => {
+            if (root.shortcuts-open) {
+                return reject;
+            }
+            if (event.text == " " && !event.repeat) {
+                root.space-held = true;
+                return accept;
+            }
+            if (event.text == " ") {
+                return accept;
+            }
+            if (event.text != "") {
+                root.shortcut-key-pressed(
+                    event.text,
+                    event.modifiers.control,
+                    event.modifiers.shift,
+                    event.modifiers.alt,
+                );
+                return accept;
+            }
+            reject
+        }
+
+        key-released(event) => {
+            if (event.text == " ") {
+                root.space-held = false;
+                return accept;
+            }
+            reject
+        }
+    }
+
+    // 1. Top Menu Bar (z: 100, unclipped so dropdown menus float cleanly over the workspace)
+    menu-strip := Rectangle {
+        x: 0px;
+        y: 0px;
+        width: parent.width;
+        height: 28px;
+        z: 100;
+        background: Tokens.layer;
+
+        MenuBar {
+            x: Tokens.spacing-small;
+            y: 0px;
+            width: parent.width - Tokens.spacing-small * 2;
+            height: parent.height;
+            owner: "main-menu";
+            container-right: parent.width;
+            menus: [
+                {
+                    id: "file",
+                    label: "File",
+                    items: [
+                        { id: "open", label: "Open Project  (Ctrl+O)", enabled: true },
+                        { id: "save", label: "Save Project  (Ctrl+S)", enabled: true },
+                        { separator: true },
+                        { id: "export-ora", label: "Export OpenRaster (.ora)  (Ctrl+Shift+S)", enabled: true },
+                        { id: "export-png", label: "Export PNG  (Ctrl+E)", enabled: true },
+                    ],
+                },
+                {
+                    id: "edit",
+                    label: "Edit",
+                    items: [
+                        { id: "undo", label: "Undo  (Ctrl+Z)", enabled: true },
+                        { id: "redo", label: "Redo  (Ctrl+Y)", enabled: true },
+                        { separator: true },
+                        { id: "swap-color", label: "Swap Main / Sub Color  (X)", enabled: true },
+                        { id: "transparent-color", label: "Toggle Transparent Color  (C)", enabled: true, selected: root.transparent-color-active },
+                    ],
+                },
+                {
+                    id: "layer",
+                    label: "Layer",
+                    items: [
+                        { id: "add-layer", label: "New Raster Layer", enabled: true },
+                        { id: "delete-layer", label: "Delete Active Layer", enabled: true },
+                        { separator: true },
+                        { id: "toggle-vis", label: "Toggle Active Visibility", enabled: true },
+                        { id: "cycle-blend", label: "Cycle Blend Mode", enabled: true },
+                    ],
+                },
+                {
+                    id: "view",
+                    label: "View",
+                    items: [
+                        { id: "fit", label: "Fit to Window  (0)", enabled: true },
+                        { id: "zoom-100", label: "Actual Pixels 100%  (1)", enabled: true },
+                        { id: "zoom-in", label: "Zoom In  (Ctrl+=)", enabled: true },
+                        { id: "zoom-out", label: "Zoom Out  (Ctrl+-)", enabled: true },
+                        { separator: true },
+                        { id: "flip-x", label: "Flip Horizontal  (H)", enabled: true, selected: root.canvas-flipped-x },
+                        { id: "rotate-ccw", label: "Rotate Left 15°  (-)", enabled: true },
+                        { id: "rotate-cw", label: "Rotate Right 15°  (=)", enabled: true },
+                        { id: "rotate-reset", label: "Reset Rotation  (Shift+0)", enabled: true },
+                        { separator: true },
+                        { id: "cycle-bg", label: "Cycle Canvas Background  (Shift+B)", enabled: true },
+                    ],
+                },
+                {
+                    id: "window",
+                    label: "Window",
+                    items: [
+                        { id: "shortcuts", label: "Keyboard Shortcuts...", enabled: true },
+                        { separator: true },
+                        { id: "save-workspace", label: "Save Workspace Layout", enabled: true },
+                        { id: "reset-workspace", label: "Reset Default Workspace", enabled: true },
+                    ],
+                },
+            ];
+
+            triggered(_menu_id, item_id) => {
+                if (item_id == "open") { root.project-load-requested(); }
+                else if (item_id == "save") { root.project-save-requested(); }
+                else if (item_id == "export-ora") { root.export-ora-requested(); }
+                else if (item_id == "export-png") { root.export-png-requested(); }
+                else if (item_id == "undo") { root.canvas-undo(); }
+                else if (item_id == "redo") { root.canvas-redo(); }
+                else if (item_id == "swap-color") { root.colors-swapped(); }
+                else if (item_id == "transparent-color") { root.transparent-color-toggled(); }
+                else if (item_id == "add-layer") { root.layer-add-requested(); }
+                else if (item_id == "delete-layer") { root.layer-remove-requested(root.active-layer-index); }
+                else if (item_id == "toggle-vis") { root.layer-visibility-toggled(root.active-layer-index); }
+                else if (item_id == "cycle-blend") { root.layer-blend-mode-cycle(root.active-layer-index); }
+                else if (item_id == "fit") { root.canvas-fit-requested(); }
+                else if (item_id == "zoom-100") { root.canvas-zoom-100-requested(); }
+                else if (item_id == "zoom-in") { root.canvas-zoom-factor(1.25); }
+                else if (item_id == "zoom-out") { root.canvas-zoom-factor(0.8); }
+                else if (item_id == "flip-x") { root.canvas-flip-x-toggled(); }
+                else if (item_id == "rotate-ccw") { root.canvas-rotated(-0.2617994); }
+                else if (item_id == "rotate-cw") { root.canvas-rotated(0.2617994); }
+                else if (item_id == "rotate-reset") { root.canvas-rotation-reset(); }
+                else if (item_id == "cycle-bg") { root.canvas-background-cycled(); }
+                else if (item_id == "shortcuts") { root.shortcuts-open = true; }
+                else if (item_id == "save-workspace") { root.workspace-save-requested(); }
+                else if (item_id == "reset-workspace") { root.workspace-reset-requested(); }
+                global-keys.focus();
+            }
+        }
+
+        Separator {
+            y: parent.height - self.height;
+        }
+    }
+
+    // 2. Top Tool Options Bar (replaces the old floating canvas HUDs)
+    option-bar := ToolBar {
+        x: 0px;
+        y: menu-strip.height;
+        width: parent.width;
+        height: 36px;
+        z: 10;
+
+        IconButton {
+            ground: Ground.surface;
+            size: Tokens.target-min;
+            icon: TablerIcons.arrow-back-up;
+            icon-size: 16px;
+            accessible-label: "Undo (Ctrl+Z)";
+            clicked => { root.canvas-undo(); global-keys.focus(); }
+        }
+
+        IconButton {
+            ground: Ground.surface;
+            size: Tokens.target-min;
+            icon: TablerIcons.arrow-forward-up;
+            icon-size: 16px;
+            accessible-label: "Redo (Ctrl+Y)";
+            clicked => { root.canvas-redo(); global-keys.focus(); }
+        }
+
+        ToolBarSeparator {}
+
+        // Quick active sub-tool badge & diameter stepper
+        ActionButton {
+            text: root.brush-preset-name;
+            clicked => { root.brush-cycle-requested(); global-keys.focus(); }
+        }
+
+        IconButton {
+            ground: Ground.surface;
+            size: 24px;
+            icon: TablerIcons.circle-minus;
+            icon-size: 14px;
+            accessible-label: "Decrease Brush Size";
+            clicked => {
+                root.brush-size = max(1.0, root.brush-size - 4.0);
+                root.brush-size-changed(root.brush-size);
+                global-keys.focus();
+            }
+        }
+
+        Text {
+            text: Math.round(root.brush-size) + " px";
+            color: Tokens.text-primary;
+            font-size: Tokens.font-size-small;
+            vertical-alignment: center;
+        }
+
+        IconButton {
+            ground: Ground.surface;
+            size: 24px;
+            icon: TablerIcons.circle-plus;
+            icon-size: 14px;
+            accessible-label: "Increase Brush Size";
+            clicked => {
+                root.brush-size = min(250.0, root.brush-size + 4.0);
+                root.brush-size-changed(root.brush-size);
+                global-keys.focus();
+            }
+        }
+
+        ToolBarSeparator {}
+
+        ActionButton {
+            text: "Smooth: " + root.brush-smoother-name;
+            clicked => {
+                if (root.brush-smoother-name == "Stabilizer") {
+                    root.brush-smoother-name = "Weighted";
+                } else if (root.brush-smoother-name == "Weighted") {
+                    root.brush-smoother-name = "None";
+                } else {
+                    root.brush-smoother-name = "Stabilizer";
+                }
+                root.brush-smoother-changed(root.brush-smoother-name);
+                global-keys.focus();
+            }
+        }
+
+        ToolBarSeparator {}
+
+        ToggleButton {
+            text: "Flip";
+            icon: TablerIcons.flip-horizontal;
+            checked: root.canvas-flipped-x;
+            toggled(_v) => { root.canvas-flip-x-toggled(); global-keys.focus(); }
+        }
+
+        ActionButton {
+            text: "Fit";
+            clicked => { root.canvas-fit-requested(); global-keys.focus(); }
+        }
+
+        ActionButton {
+            text: Math.round(root.zoom-percent) + "%";
+            clicked => { root.canvas-zoom-100-requested(); global-keys.focus(); }
+        }
+
+        ActionButton {
+            text: Math.round(root.rotation-deg) + "°";
+            clicked => { root.canvas-rotation-reset(); global-keys.focus(); }
+        }
+
+        ActionButton {
+            text: "BG: " + root.background-mode-name;
+            clicked => { root.canvas-background-cycled(); global-keys.focus(); }
+        }
+
+        Rectangle { horizontal-stretch: 1; }
+
+        IconButton {
+            ground: Ground.surface;
+            size: Tokens.target-min;
+            icon: TablerIcons.keyboard;
+            icon-size: 16px;
+            accessible-label: "Keyboard Shortcuts";
+            clicked => { root.shortcuts-open = true; }
+        }
+
+        VerticalLayout {
+            alignment: center;
+            Badge {
+                text: root.tablet-info;
+                variant: root.tablet-info == "Tablet: Native" ? "success" : "neutral";
+            }
+        }
+    }
+
+    // 3. Far-Left CLIP STUDIO Tool Strip
+    tool-strip := ToolStrip {
+        x: 0px;
+        y: menu-strip.height + option-bar.height;
+        height: max(0px, parent.height - menu-strip.height - option-bar.height - status-bar.height);
+        z: 5;
+        active-tool: root.active-tool;
+        main-color: root.main-color;
+        sub-color: root.sub-color;
+        active-color-slot: root.active-color-slot;
+
+        tool-selected(t) => { root.tool-selected(t); global-keys.focus(); }
+        color-slot-selected(s) => { root.color-slot-selected(s); global-keys.focus(); }
+        colors-swapped => { root.colors-swapped(); global-keys.focus(); }
+    }
+
+    // 4. Dockable Pane Workspace (origiri-panes)
+    pane-area := Rectangle {
+        x: tool-strip.width;
+        y: menu-strip.height + option-bar.height;
+        width: max(0px, parent.width - tool-strip.width);
+        height: max(0px, parent.height - menu-strip.height - option-bar.height - status-bar.height);
+        z: 1;
         background: Tokens.window-background;
 
         PaneGrounds {
@@ -130,16 +511,8 @@ export component AppWindow inherits Window {
                 width: 100%;
                 height: 100%;
                 canvas-image: root.canvas-image;
-                brush-size <=> root.brush-size;
-                brush-preset-name <=> root.brush-preset-name;
-                brush-smoother-name <=> root.brush-smoother-name;
-                tablet-info: root.tablet-info;
-                current-color <=> root.current-color;
-                transparent-color-active <=> root.transparent-color-active;
-                canvas-flipped-x <=> root.canvas-flipped-x;
-                background-mode-name: root.background-mode-name;
-                palette: root.palette;
-                status-message: root.status-message;
+                active-tool: root.active-tool;
+                space-held: root.space-held;
 
                 canvas-resized(w, h) => { root.canvas-resized(w, h); }
                 canvas-stroke-start(x, y, p) => { root.canvas-stroke-start(x, y, p); }
@@ -149,34 +522,27 @@ export component AppWindow inherits Window {
                 canvas-cursor-left => { root.canvas-cursor-left(); }
                 canvas-panned(dx, dy) => { root.canvas-panned(dx, dy); }
                 canvas-zoomed(d) => { root.canvas-zoomed(d); }
+                canvas-zoom-factor(f) => { root.canvas-zoom-factor(f); }
                 canvas-rotated(r) => { root.canvas-rotated(r); }
-                canvas-rotation-reset => { root.canvas-rotation-reset(); }
-                canvas-flip-x-toggled => { root.canvas-flip-x-toggled(); }
-                canvas-fit-requested => { root.canvas-fit-requested(); }
-                canvas-zoom-100-requested => { root.canvas-zoom-100-requested(); }
-                canvas-background-cycled => { root.canvas-background-cycled(); }
-                transparent-color-toggled => { root.transparent-color-toggled(); }
-                canvas-undo => { root.canvas-undo(); }
-                canvas-redo => { root.canvas-redo(); }
                 canvas-eyedropper(x, y) => { root.canvas-eyedropper(x, y); }
-                brush-size-changed(v) => { root.brush-size-changed(v); }
-                brush-smoother-changed(m) => { root.brush-smoother-changed(m); }
-                brush-cycle-requested => { root.brush-cycle-requested(); }
-                color-selected(c) => { root.color-selected(c); }
-                project-save-requested => { root.project-save-requested(); }
-                project-load-requested => { root.project-load-requested(); }
-                export-ora-requested => { root.export-ora-requested(); }
-                export-png-requested => { root.export-png-requested(); }
+                focus-requested => { global-keys.focus(); }
             }
 
-            if cell.kind == "content" && cell.view-type == "sidebar": SidebarPane {
+            if cell.kind == "content" && cell.view-type == "subtools": SubToolsPane {
                 width: 100%;
                 height: 100%;
-                sidebar-tab <=> root.sidebar-tab;
-                layer-rows: root.layer-rows;
-                active-layer-index: root.active-layer-index;
                 brush-rows: root.brush-rows;
                 active-brush-id: root.active-brush-id;
+
+                brush-selected(id) => { root.brush-selected(id); global-keys.focus(); }
+                brush-duplicate-requested(id) => { root.brush-duplicate-requested(id); global-keys.focus(); }
+                brush-save-requested => { root.brush-save-requested(); global-keys.focus(); }
+                brush-delete-requested(id) => { root.brush-delete-requested(id); global-keys.focus(); }
+            }
+
+            if cell.kind == "content" && cell.view-type == "tool-property": ToolPropertyPane {
+                width: 100%;
+                height: 100%;
                 brush-tip-id <=> root.brush-tip-id;
                 brush-grain-id <=> root.brush-grain-id;
                 brush-size <=> root.brush-size;
@@ -190,17 +556,8 @@ export component AppWindow inherits Window {
                 brush-grain-depth <=> root.brush-grain-depth;
                 brush-curve-preset <=> root.brush-curve-preset;
                 brush-airbrush-enabled <=> root.brush-airbrush-enabled;
+                brush-smoother-name <=> root.brush-smoother-name;
 
-                layer-selected(i) => { root.layer-selected(i); }
-                layer-add-requested => { root.layer-add-requested(); }
-                layer-remove-requested(i) => { root.layer-remove-requested(i); }
-                layer-visibility-toggled(i) => { root.layer-visibility-toggled(i); }
-                layer-blend-mode-cycle(i) => { root.layer-blend-mode-cycle(i); }
-                layer-opacity-changed(i, v) => { root.layer-opacity-changed(i, v); }
-                brush-selected(id) => { root.brush-selected(id); }
-                brush-duplicate-requested(id) => { root.brush-duplicate-requested(id); }
-                brush-save-requested => { root.brush-save-requested(); }
-                brush-delete-requested(id) => { root.brush-delete-requested(id); }
                 brush-tip-changed(id) => { root.brush-tip-changed(id); }
                 brush-grain-changed(id) => { root.brush-grain-changed(id); }
                 brush-size-changed(v) => { root.brush-size-changed(v); }
@@ -214,6 +571,60 @@ export component AppWindow inherits Window {
                 brush-grain-depth-changed(v) => { root.brush-grain-depth-changed(v); }
                 brush-curve-preset-changed(p) => { root.brush-curve-preset-changed(p); }
                 brush-airbrush-toggled(v) => { root.brush-airbrush-toggled(v); }
+                brush-smoother-changed(m) => { root.brush-smoother-changed(m); }
+            }
+
+            if cell.kind == "content" && cell.view-type == "color": ColorPane {
+                width: 100%;
+                height: 100%;
+                current-color <=> root.current-color;
+                main-color: root.main-color;
+                sub-color: root.sub-color;
+                active-color-slot: root.active-color-slot;
+                palette: root.palette;
+
+                color-selected(c) => { root.color-selected(c); }
+                color-slot-selected(s) => { root.color-slot-selected(s); global-keys.focus(); }
+                colors-swapped => { root.colors-swapped(); global-keys.focus(); }
+            }
+
+            if cell.kind == "content" && cell.view-type == "navigator": NavigatorPane {
+                width: 100%;
+                height: 100%;
+                navigator-image: root.navigator-image;
+                nav-rect-x: root.nav-rect-x;
+                nav-rect-y: root.nav-rect-y;
+                nav-rect-w: root.nav-rect-w;
+                nav-rect-h: root.nav-rect-h;
+                zoom-percent <=> root.zoom-percent;
+                rotation-deg: root.rotation-deg;
+                canvas-flipped-x: root.canvas-flipped-x;
+                background-mode-name: root.background-mode-name;
+
+                navigator-pan-to(nx, ny) => { root.navigator-pan-to(nx, ny); }
+                zoom-percent-changed(z) => { root.zoom-percent-changed(z); }
+                canvas-fit-requested => { root.canvas-fit-requested(); }
+                canvas-zoom-100-requested => { root.canvas-zoom-100-requested(); }
+                canvas-rotated(r) => { root.canvas-rotated(r); }
+                canvas-rotation-reset => { root.canvas-rotation-reset(); }
+                canvas-flip-x-toggled => { root.canvas-flip-x-toggled(); }
+                canvas-background-cycled => { root.canvas-background-cycled(); }
+            }
+
+            if cell.kind == "content" && cell.view-type == "layers": LayersPane {
+                width: 100%;
+                height: 100%;
+                layer-rows: root.layer-rows;
+                active-layer-index: root.active-layer-index;
+                active-layer-opacity <=> root.active-layer-opacity;
+                active-layer-blend: root.active-layer-blend;
+
+                layer-selected(i) => { root.layer-selected(i); }
+                layer-add-requested => { root.layer-add-requested(); }
+                layer-remove-requested(i) => { root.layer-remove-requested(i); }
+                layer-visibility-toggled(i) => { root.layer-visibility-toggled(i); }
+                layer-blend-mode-cycle(i) => { root.layer-blend-mode-cycle(i); }
+                layer-opacity-changed(i, v) => { root.layer-opacity-changed(i, v); }
             }
         }
 
@@ -221,11 +632,54 @@ export component AppWindow inherits Window {
             width: 100%;
             height: 100%;
             cells: root.pane-cells;
+            maximized-leaf-id: root.maximized-leaf-id;
 
-            relayout(w, h) => { root.relayout(w, h); }
+            relayout(w, h) => { root.relayout(pane-area.x, pane-area.y, w, h); }
+            select-tab(group_id, idx) => { root.select-pane-tab(group_id, idx); }
+            toggle-drawer(drawer_id) => { root.toggle-pane-drawer(drawer_id); }
+            convert-group(group_id) => { root.convert-pane-group(group_id); }
+            toggle-maximize(leaf_id) => { root.toggle-pane-maximize(leaf_id); }
             resize-divider-start(id, index) => { root.resize-divider-start(id, index); }
             resize-divider(id, index, extra, delta) => { root.resize-divider(id, index, extra, delta); }
             resize-divider-end => { root.resize-divider-end(); }
+        }
+    }
+
+    // 5. Bottom Status Bar
+    status-bar := StatusBar {
+        x: 0px;
+        y: parent.height - self.height;
+        width: parent.width;
+        z: 10;
+        status-text: root.status-message;
+        status-type: "normal";
+        center-text: root.canvas-width-px + "×" + root.canvas-height-px + " px  •  "
+            + Math.round(root.zoom-percent) + "%  •  "
+            + Math.round(root.rotation-deg) + "°"
+            + (root.canvas-flipped-x ? "  •  Flipped" : "")
+            + "  •  X: " + root.cursor-canvas-x + " Y: " + root.cursor-canvas-y;
+        right-info-text: (root.transparent-color-active ? "Transparent (Eraser)  •  " : "")
+            + root.brush-preset-name + " (" + Math.round(root.brush-size) + "px)";
+    }
+
+    // 6. Modal Keyboard Shortcuts Editor
+    if root.shortcuts-open: ShortcutDialog {
+        x: 0px;
+        y: 0px;
+        width: parent.width;
+        height: parent.height;
+        z: 200;
+        rows: root.shortcut-rows;
+        capturing-action-id: root.capturing-action-id;
+
+        start-capture(id) => { root.shortcut-capture-started(id); }
+        cancel-capture => { root.shortcut-capture-cancelled(); }
+        key-captured(id, key, ctrl, shift, alt) => { root.shortcut-key-captured(id, key, ctrl, shift, alt); }
+        reset-defaults => { root.shortcut-reset-defaults(); }
+        closed => {
+            root.capturing-action-id = "";
+            root.shortcuts-open = false;
+            global-keys.focus();
         }
     }
 }

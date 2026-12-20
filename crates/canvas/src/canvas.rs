@@ -479,6 +479,87 @@ impl Canvas {
         );
     }
 
+    /// Renders a GPU-composited full-canvas miniature (without brush cursor) into `thumb_view`
+    /// for the Navigator panel. Must be submitted in its own command encoder after `composite()`
+    /// so dynamic uniform writes do not overlap.
+    pub fn render_thumbnail(
+        &mut self,
+        device: &wgpu::Device,
+        queue: &wgpu::Queue,
+        encoder: &mut wgpu::CommandEncoder,
+        thumb_view: &wgpu::TextureView,
+        thumb_w: u32,
+        thumb_h: u32,
+    ) {
+        if self.width == 0 || self.height == 0 || thumb_w == 0 || thumb_h == 0 {
+            return;
+        }
+        // Flush any dirty tiles across the entire canvas so the miniature is always up to date
+        if !self.dirty_tiles.is_empty() {
+            let dirty_all: Vec<TileCoord> = self.dirty_tiles.iter().copied().collect();
+            self.update_composite_tiles(device, queue, encoder, &dirty_all);
+        }
+
+        let all_tiles: Vec<(TileCoord, &TileTexture)> = self
+            .composite_tiles
+            .iter()
+            .map(|(c, t)| (c, t.as_ref()))
+            .collect();
+
+        let cw = self.width as f32;
+        let ch = self.height as f32;
+        let tw = thumb_w as f32;
+        let th = thumb_h as f32;
+        let scale = (tw / cw).min(th / ch);
+        let thumb_transform = CanvasTransform {
+            canvas_size: Vec2::new(cw, ch),
+            viewport_size: Vec2::new(tw, th),
+            pan: Vec2::ZERO,
+            zoom: scale,
+            rotation: 0.0,
+            flip_x: false,
+            flip_y: false,
+        };
+
+        self.composite_pipeline.draw_display(
+            device,
+            queue,
+            encoder,
+            thumb_view,
+            &all_tiles,
+            &thumb_transform,
+            self.background,
+            None,
+        );
+    }
+
+    /// Returns the currently visible canvas region normalized to `[0.0, 1.0]` as `[x, y, w, h]`
+    /// for rendering the viewport rectangle inside the Navigator panel.
+    pub fn navigator_viewport_rect(&self) -> [f32; 4] {
+        let cw = self.width.max(1) as f32;
+        let ch = self.height.max(1) as f32;
+        let (min_pt, max_pt) = self.transform.visible_canvas_bounds();
+        let x0 = (min_pt.x / cw).clamp(0.0, 1.0);
+        let y0 = (min_pt.y / ch).clamp(0.0, 1.0);
+        let x1 = (max_pt.x / cw).clamp(0.0, 1.0);
+        let y1 = (max_pt.y / ch).clamp(0.0, 1.0);
+        [x0, y0, (x1 - x0).max(0.02), (y1 - y0).max(0.02)]
+    }
+
+    /// Centers the canvas viewport on the normalized canvas coordinate `(norm_x, norm_y) ∈ [0, 1]`.
+    pub fn pan_to_normalized(&mut self, norm_x: f32, norm_y: f32) {
+        let target_canvas = Vec2::new(
+            norm_x.clamp(0.0, 1.0) * self.width as f32,
+            norm_y.clamp(0.0, 1.0) * self.height as f32,
+        );
+        // Compute where target_canvas would appear with pan == ZERO, then shift pan so it lands on viewport center
+        let mut zero_pan = self.transform;
+        zero_pan.pan = Vec2::ZERO;
+        let screen_at_zero = zero_pan.canvas_to_screen(target_canvas);
+        let view_center = self.transform.viewport_size * 0.5;
+        self.transform.pan = view_center - screen_at_zero;
+    }
+
     /// Samples the displayed sRGB color `[r, g, b, a]` at canvas pixel `pos` (composited over background).
     pub fn sample_color_at(
         &mut self,

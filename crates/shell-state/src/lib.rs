@@ -1,15 +1,19 @@
-//! Pure shell state, pane layout, application paths, and event definitions for Laminis.
+//! Pure shell state, pane layout, application paths, keymap, and event definitions for Laminis.
 
+pub mod keymap;
 pub mod paths;
 
+pub use keymap::{ActiveColorSlot, KeyCombo, Keymap, ShortcutAction, ToolId};
 pub use paths::AppPaths;
+
+use std::path::Path;
 
 use glam::Vec2;
 use laminis_brush::SmoothingMode;
 use laminis_tablet::TabletEvent;
 use origiri_panes::edit::DividerDragBaseline;
 use origiri_panes::layout::{CellKind, LayoutMetrics, PaneRect, Rect, layout_tree};
-use origiri_panes::pane_tree::{PaneNode, PaneTree, SplitChild};
+use origiri_panes::pane_tree::{GroupChild, PaneNode, PaneTree, SplitChild};
 
 /// Events passed to the 2D canvas GPU engine.
 #[derive(Debug, Clone)]
@@ -22,12 +26,20 @@ pub enum CanvasEvent {
     CursorLeave,
     Pan { delta: Vec2 },
     Zoom { delta: f32 },
+    ZoomFactor { factor: f32 },
+    SetZoom { zoom: f32 },
     Rotate { delta_rad: f32 },
     ResetRotation,
     ToggleFlipX,
     FitToViewport,
     ResetZoom100,
+    NavigatorPanTo { norm_x: f32, norm_y: f32 },
     CycleBackground,
+    SelectTool { tool: ToolId },
+    StepBrushSize { delta_diameter: f32 },
+    SetActiveColor { color: [f32; 4] },
+    SetColorSlot { slot: ActiveColorSlot },
+    SwapMainSubColor,
     ToggleTransparentColor,
     Undo,
     Redo,
@@ -50,7 +62,6 @@ pub enum CanvasEvent {
     DeleteBrush { id: String },
     ChangeTipKind { tip_id: String },
     ChangeGrainKind { grain_id: String },
-    ChangeColor { color: [f32; 4] },
     Eyedropper { pos: Vec2 },
     AddLayer,
     RemoveLayer { index: usize },
@@ -113,31 +124,107 @@ pub fn to_cell_info(r: &PaneRect) -> CellInfo {
     }
 }
 
-/// Builds the default 2D illustration workspace pane tree.
+/// Builds the default CLIP STUDIO PAINT-style 3-column 2D illustration workspace:
+/// - Left column: Sub Tools (top) + Tool Property (bottom)
+/// - Center column: Canvas (unobstructed drawing viewport)
+/// - Right column: Color / Navigator tabs (top) + Layers (bottom)
 pub fn build_pane_tree() -> PaneNode {
     PaneNode::Split {
         id: Some(1),
         orientation: "horizontal".into(),
         children: vec![
             SplitChild {
-                size: 0.72,
+                size: 0.19,
+                node: PaneNode::Split {
+                    id: Some(2),
+                    orientation: "vertical".into(),
+                    children: vec![
+                        SplitChild {
+                            size: 0.44,
+                            node: PaneNode::Pane {
+                                id: 10,
+                                title: "Sub Tools".into(),
+                                view_type: "subtools".into(),
+                                props: serde_json::json!({}),
+                            },
+                        },
+                        SplitChild {
+                            size: 0.56,
+                            node: PaneNode::Pane {
+                                id: 11,
+                                title: "Tool Property".into(),
+                                view_type: "tool-property".into(),
+                                props: serde_json::json!({}),
+                            },
+                        },
+                    ],
+                },
+            },
+            SplitChild {
+                size: 0.57,
                 node: PaneNode::Pane {
-                    id: 2,
+                    id: 20,
                     title: "Canvas".into(),
                     view_type: "canvas".into(),
                     props: serde_json::json!({}),
                 },
             },
             SplitChild {
-                size: 0.28,
-                node: PaneNode::Pane {
-                    id: 3,
-                    title: "Sidebar".into(),
-                    view_type: "sidebar".into(),
-                    props: serde_json::json!({}),
+                size: 0.24,
+                node: PaneNode::Split {
+                    id: Some(3),
+                    orientation: "vertical".into(),
+                    children: vec![
+                        SplitChild {
+                            size: 0.52,
+                            node: PaneNode::Tabs {
+                                id: 30,
+                                current_index: 0,
+                                children: vec![
+                                    GroupChild {
+                                        node: PaneNode::Pane {
+                                            id: 31,
+                                            title: "Color".into(),
+                                            view_type: "color".into(),
+                                            props: serde_json::json!({}),
+                                        },
+                                    },
+                                    GroupChild {
+                                        node: PaneNode::Pane {
+                                            id: 32,
+                                            title: "Navigator".into(),
+                                            view_type: "navigator".into(),
+                                            props: serde_json::json!({}),
+                                        },
+                                    },
+                                ],
+                            },
+                        },
+                        SplitChild {
+                            size: 0.48,
+                            node: PaneNode::Pane {
+                                id: 33,
+                                title: "Layers".into(),
+                                view_type: "layers".into(),
+                                props: serde_json::json!({}),
+                            },
+                        },
+                    ],
                 },
             },
         ],
+    }
+}
+
+fn tree_contains_view(node: &PaneNode, target: &str) -> bool {
+    match node {
+        PaneNode::Pane { view_type, .. } => view_type == target,
+        PaneNode::Split { children, .. } => {
+            children.iter().any(|c| tree_contains_view(&c.node, target))
+        }
+        PaneNode::Tabs { children, .. } | PaneNode::Drawer { children, .. } => {
+            children.iter().any(|c| tree_contains_view(&c.node, target))
+        }
     }
 }
 
@@ -160,11 +247,46 @@ impl PaneState {
     pub fn new() -> Self {
         Self {
             tree: PaneTree::new(Some(build_pane_tree())),
-            viewport: Rect { x: 0.0, y: 0.0, w: 1280.0, h: 800.0 },
+            viewport: Rect { x: 0.0, y: 0.0, w: 1280.0, h: 720.0 },
             metrics: LayoutMetrics { grid_unit: 20.0 },
             maximized_leaf_id: None,
             divider_drag: None,
         }
+    }
+
+    /// Loads a persisted workspace layout JSON from disk, falling back to the
+    /// default CSP dock layout if the file is missing, invalid, or uses legacy view types.
+    pub fn load_from_file(path: &Path) -> Self {
+        let mut state = Self::new();
+        let Ok(raw) = std::fs::read_to_string(path) else {
+            return state;
+        };
+        if let Ok(root) = serde_json::from_str::<PaneNode>(&raw) {
+            if tree_contains_view(&root, "canvas") && !tree_contains_view(&root, "sidebar") {
+                state.tree = PaneTree::new(Some(root));
+            }
+        }
+        state
+    }
+
+    /// Saves the current pane tree layout to disk as pretty JSON.
+    pub fn save_to_file(&self, path: &Path) -> std::io::Result<()> {
+        let Some(root) = self.tree.root.as_ref() else {
+            return Ok(());
+        };
+        if let Some(parent) = path.parent() {
+            std::fs::create_dir_all(parent)?;
+        }
+        let json = serde_json::to_string_pretty(root)
+            .map_err(|e| std::io::Error::new(std::io::ErrorKind::InvalidData, e))?;
+        std::fs::write(path, json)
+    }
+
+    /// Restores the default 3-column CLIP STUDIO-style dock layout.
+    pub fn reset_layout(&mut self) {
+        self.tree = PaneTree::new(Some(build_pane_tree()));
+        self.maximized_leaf_id = None;
+        self.divider_drag = None;
     }
 
     pub fn compute_cells(&self, canvas_rect: &mut Rect) -> Vec<CellInfo> {
@@ -298,8 +420,32 @@ mod tests {
         let cells = state.compute_cells(&mut canvas_rect);
         assert!(!cells.is_empty());
         assert!(cells.iter().any(|c| c.view_type == "canvas"));
-        assert!(cells.iter().any(|c| c.view_type == "sidebar"));
+        assert!(cells.iter().any(|c| c.view_type == "subtools"));
+        assert!(cells.iter().any(|c| c.view_type == "tool-property"));
+        assert!(cells.iter().any(|c| c.view_type == "color"));
+        assert!(cells.iter().any(|c| c.view_type == "layers"));
         assert!(!cells.iter().any(|c| c.view_type == "viewport"));
         assert!(canvas_rect.w > 0.0);
+    }
+
+    #[test]
+    fn test_workspace_persistence_roundtrip() {
+        let dir = std::env::temp_dir().join(format!(
+            "laminis-workspace-test-{}",
+            std::process::id()
+        ));
+        let path = dir.join("workspace.json");
+        let _ = std::fs::remove_dir_all(&dir);
+
+        let mut state = PaneState::new();
+        state.select_tab(30, 1); // Switch Color/Navigator tab to Navigator
+        state.save_to_file(&path).expect("save workspace");
+
+        let loaded = PaneState::load_from_file(&path);
+        let mut canvas_rect = Rect::new(0.0, 0.0, 0.0, 0.0);
+        let cells = loaded.compute_cells(&mut canvas_rect);
+        assert!(cells.iter().any(|c| c.kind == "content" && c.view_type == "navigator"));
+
+        let _ = std::fs::remove_dir_all(&dir);
     }
 }

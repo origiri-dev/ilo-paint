@@ -1,0 +1,176 @@
+import { Tokens, Ground } from "@origiri/tokens.slint";
+import {
+    ActionButton,
+    IconButton,
+    Separator,
+    ToggleButton,
+    ValueSlider,
+} from "@origiri/widgets.slint";
+import { TablerIcons } from "@origiri-icons/icons.slint";
+
+export component NavigatorPane inherits Rectangle {
+    background: transparent;
+
+    in property <image> navigator-image;
+    in property <float> nav-rect-x: 0.0;
+    in property <float> nav-rect-y: 0.0;
+    in property <float> nav-rect-w: 1.0;
+    in property <float> nav-rect-h: 1.0;
+
+    in-out property <float> zoom-percent: 100.0;
+    in property <float> rotation-deg: 0.0;
+    in property <bool> canvas-flipped-x: false;
+    in property <string> background-mode-name: "White";
+
+    callback navigator-pan-to(float, float);
+    callback zoom-percent-changed(float);
+    callback canvas-fit-requested();
+    callback canvas-zoom-100-requested();
+    callback canvas-rotated(float);
+    callback canvas-rotation-reset();
+    callback canvas-flip-x-toggled();
+    callback canvas-background-cycled();
+
+    Flickable {
+        width: 100%;
+        height: 100%;
+        content-height: nav-col.preferred-height;
+
+        nav-col := VerticalLayout {
+            width: parent.width;
+            padding: Tokens.spacing-small;
+            spacing: Tokens.spacing-small;
+            alignment: start;
+
+            // Live GPU-composited thumbnail preview with interactive viewport frame
+            HorizontalLayout {
+                alignment: center;
+
+                thumb-box := Rectangle {
+                    width: min(parent.width - Tokens.spacing-small * 2, 184px);
+                    height: self.width;
+                    background: Tokens.window-background;
+                    border-width: 1px;
+                    border-color: Tokens.on(Ground.surface).border;
+                    border-radius: 3px;
+                    clip: true;
+
+                    Image {
+                        width: 100%;
+                        height: 100%;
+                        source: root.navigator-image;
+                        image-fit: contain;
+                    }
+
+                    // Visible viewport frame overlay
+                    Rectangle {
+                        x: root.nav-rect-x * parent.width;
+                        y: root.nav-rect-y * parent.height;
+                        width: max(6px, root.nav-rect-w * parent.width);
+                        height: max(6px, root.nav-rect-h * parent.height);
+                        border-width: 1.5px;
+                        border-color: Tokens.accent;
+                        background: Tokens.accent.with-alpha(0.10);
+                    }
+
+                    nav-touch := TouchArea {
+                        width: 100%;
+                        height: 100%;
+                        mouse-cursor: grab;
+                        property <bool> dragging: false;
+
+                        pointer-event(event) => {
+                            if (event.kind == PointerEventKind.down && event.button == PointerEventButton.left) {
+                                dragging = true;
+                                root.navigator-pan-to(
+                                    clamp(self.mouse-x / max(1px, parent.width), 0.0, 1.0),
+                                    clamp(self.mouse-y / max(1px, parent.height), 0.0, 1.0),
+                                );
+                            } else if (event.kind == PointerEventKind.up || event.kind == PointerEventKind.cancel) {
+                                dragging = false;
+                            }
+                        }
+
+                        moved => {
+                            if (dragging) {
+                                root.navigator-pan-to(
+                                    clamp(self.mouse-x / max(1px, parent.width), 0.0, 1.0),
+                                    clamp(self.mouse-y / max(1px, parent.height), 0.0, 1.0),
+                                );
+                            }
+                        }
+                    }
+                }
+            }
+
+            ValueSlider {
+                label: "Zoom (%)";
+                value <=> root.zoom-percent;
+                minimum: 10.0;
+                maximum: 800.0;
+                step: 5.0;
+                decimals: 0;
+                value-changed(v) => { root.zoom-percent-changed(v); }
+            }
+
+            HorizontalLayout {
+                spacing: 4px;
+                alignment: start;
+
+                ActionButton {
+                    text: "Fit (0)";
+                    clicked => { root.canvas-fit-requested(); }
+                }
+
+                ActionButton {
+                    text: "100% (1)";
+                    clicked => { root.canvas-zoom-100-requested(); }
+                }
+
+                ToggleButton {
+                    text: "Flip";
+                    icon: TablerIcons.flip-horizontal;
+                    checked: root.canvas-flipped-x;
+                    toggled(_v) => { root.canvas-flip-x-toggled(); }
+                }
+            }
+
+            Separator {}
+
+            HorizontalLayout {
+                spacing: 4px;
+                alignment: start;
+
+                IconButton {
+                    ground: Ground.surface;
+                    size: Tokens.target-min;
+                    icon: TablerIcons.rotate-2;
+                    icon-size: 15px;
+                    accessible-label: "Rotate Left 15 degrees";
+                    clicked => { root.canvas-rotated(-0.2617994); }
+                }
+
+                ActionButton {
+                    text: Math.round(root.rotation-deg) + "°";
+                    clicked => { root.canvas-rotation-reset(); }
+                }
+
+                IconButton {
+                    ground: Ground.surface;
+                    size: Tokens.target-min;
+                    icon: TablerIcons.rotate-clockwise-2;
+                    icon-size: 15px;
+                    accessible-label: "Rotate Right 15 degrees";
+                    clicked => { root.canvas-rotated(0.2617994); }
+                }
+
+                Rectangle { horizontal-stretch: 1; }
+
+                ActionButton {
+                    text: "BG: " + root.background-mode-name;
+                    clicked => { root.canvas-background-cycled(); }
+                }
+            }
+        }
+    }
+}

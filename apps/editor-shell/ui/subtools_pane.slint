@@ -1,0 +1,131 @@
+import { Tokens, Ground } from "@origiri/tokens.slint";
+import {
+    ActionButton,
+    Badge,
+    ButtonEmphasis,
+    IconButton,
+    PressableWash,
+    Separator,
+} from "@origiri/widgets.slint";
+import { Icon, TablerIcons } from "@origiri-icons/icons.slint";
+import { BrushRow } from "types.slint";
+
+component SubToolRow inherits PressableWash {
+    in property <string> icon-name: "brush";
+    in property <string> label;
+    in property <string> badge-text: "";
+
+    ground: Ground.surface;
+    focus-ring-inset: true;
+    height: Tokens.control-height;
+
+    HorizontalLayout {
+        padding-left: Tokens.spacing-medium;
+        padding-right: Tokens.spacing-small;
+        spacing: Tokens.spacing-small;
+        alignment: start;
+
+        VerticalLayout {
+            alignment: center;
+            Icon {
+                source: root.icon-name == "fountain" ? TablerIcons.fountain
+                    : root.icon-name == "pencil" ? TablerIcons.pencil
+                    : root.icon-name == "spray" ? TablerIcons.spray
+                    : root.icon-name == "writing" ? TablerIcons.writing
+                    : root.icon-name == "droplet" ? TablerIcons.droplet
+                    : root.icon-name == "palette" ? TablerIcons.palette
+                    : root.icon-name == "eraser" ? TablerIcons.eraser
+                    : TablerIcons.brush;
+                colorize: root.selected ? Tokens.accent : Tokens.on(Ground.surface).text-secondary;
+                width: 15px;
+                height: 15px;
+            }
+        }
+
+        Text {
+            horizontal-stretch: 1;
+            text: root.label;
+            color: Tokens.text-primary;
+            font-size: Tokens.font-size-small;
+            font-weight: root.selected ? 600 : 400;
+            vertical-alignment: center;
+            overflow: elide;
+        }
+
+        if root.badge-text != "": VerticalLayout {
+            alignment: center;
+            Badge {
+                text: root.badge-text;
+                variant: "neutral";
+            }
+        }
+    }
+}
+
+export component SubToolsPane inherits Rectangle {
+    background: transparent;
+
+    in property <[BrushRow]> brush-rows: [];
+    in property <string> active-brush-id: "g-pen";
+
+    callback brush-selected(string);
+    callback brush-duplicate-requested(string);
+    callback brush-save-requested();
+    callback brush-delete-requested(string);
+
+    VerticalLayout {
+        alignment: stretch;
+        spacing: 0px;
+
+        // Compact Sub-Tool action bar
+        HorizontalLayout {
+            padding: Tokens.spacing-small;
+            spacing: 4px;
+            alignment: start;
+
+            ActionButton {
+                text: "Dup";
+                clicked => { root.brush-duplicate-requested(root.active-brush-id); }
+            }
+
+            ActionButton {
+                text: "Save";
+                emphasis: ButtonEmphasis.primary;
+                clicked => { root.brush-save-requested(); }
+            }
+
+            Rectangle { horizontal-stretch: 1; }
+
+            IconButton {
+                ground: Ground.surface;
+                size: Tokens.target-min;
+                icon: TablerIcons.trash;
+                icon-size: 14px;
+                accessible-label: "Delete Sub-Tool";
+                clicked => { root.brush-delete-requested(root.active-brush-id); }
+            }
+        }
+
+        Separator {}
+
+        Flickable {
+            vertical-stretch: 1;
+            content-height: list-col.preferred-height;
+
+            list-col := VerticalLayout {
+                width: parent.width;
+                padding: Tokens.spacing-small;
+                spacing: 2px;
+                alignment: start;
+
+                for b in root.brush-rows: SubToolRow {
+                    icon-name: b.icon;
+                    label: b.name;
+                    badge-text: b.category;
+                    selected: b.active;
+                    clicked => { root.brush-selected(b.id); }
+                }
+            }
+        }
+    }
+}
