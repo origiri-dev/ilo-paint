@@ -1,9 +1,11 @@
-//! GPU pipeline for rendering brush dabs into sparse `256 × 256` `Rgba16Float` tiles.
+//! GPU pipeline for rendering brush dabs into sparse `256 × 256` `Rgba16Float` tiles,
+//! supporting custom grayscale brush tip images and world-locked seamless paper grain textures.
 
+use std::collections::HashMap;
 use std::mem::size_of;
 
 use bytemuck::{Pod, Zeroable};
-use laminis_brush::DabInstance;
+use laminis_brush::{DabInstance, GRAIN_TEX_SIZE, GrayscaleTexture, TIP_TEX_SIZE};
 
 use crate::tile::{TILE_FORMAT, TILE_SIZE, TileCoord, TileTexture};
 
@@ -23,6 +25,14 @@ pub struct DabPipeline {
     bind_group_layout: wgpu::BindGroupLayout,
     uniform_buffer: wgpu::Buffer,
     uniform_capacity: usize,
+    tip_sampler: wgpu::Sampler,
+    grain_sampler: wgpu::Sampler,
+    _tip_array_tex: wgpu::Texture,
+    tip_array_view: wgpu::TextureView,
+    _grain_array_tex: wgpu::Texture,
+    grain_array_view: wgpu::TextureView,
+    tip_indices: HashMap<String, u32>,
+    grain_indices: HashMap<String, u32>,
     bind_group: wgpu::BindGroup,
     instance_buffer: wgpu::Buffer,
     instance_capacity: usize,
@@ -37,17 +47,72 @@ impl DabPipeline {
 
         let bind_group_layout = device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
             label: Some("Tile Dab Bind Group Layout"),
-            entries: &[wgpu::BindGroupLayoutEntry {
-                binding: 0,
-                visibility: wgpu::ShaderStages::VERTEX,
-                ty: wgpu::BindingType::Buffer {
-                    ty: wgpu::BufferBindingType::Uniform,
-                    has_dynamic_offset: true,
-                    min_binding_size: wgpu::BufferSize::new(size_of::<TileDabUniforms>() as u64),
+            entries: &[
+                wgpu::BindGroupLayoutEntry {
+                    binding: 0,
+                    visibility: wgpu::ShaderStages::VERTEX,
+                    ty: wgpu::BindingType::Buffer {
+                        ty: wgpu::BufferBindingType::Uniform,
+                        has_dynamic_offset: true,
+                        min_binding_size: wgpu::BufferSize::new(size_of::<TileDabUniforms>() as u64),
+                    },
+                    count: None,
                 },
-                count: None,
-            }],
+                wgpu::BindGroupLayoutEntry {
+                    binding: 1,
+                    visibility: wgpu::ShaderStages::FRAGMENT,
+                    ty: wgpu::BindingType::Texture {
+                        sample_type: wgpu::TextureSampleType::Float { filterable: true },
+                        view_dimension: wgpu::TextureViewDimension::D2Array,
+                        multisampled: false,
+                    },
+                    count: None,
+                },
+                wgpu::BindGroupLayoutEntry {
+                    binding: 2,
+                    visibility: wgpu::ShaderStages::FRAGMENT,
+                    ty: wgpu::BindingType::Sampler(wgpu::SamplerBindingType::Filtering),
+                    count: None,
+                },
+                wgpu::BindGroupLayoutEntry {
+                    binding: 3,
+                    visibility: wgpu::ShaderStages::FRAGMENT,
+                    ty: wgpu::BindingType::Texture {
+                        sample_type: wgpu::TextureSampleType::Float { filterable: true },
+                        view_dimension: wgpu::TextureViewDimension::D2Array,
+                        multisampled: false,
+                    },
+                    count: None,
+                },
+                wgpu::BindGroupLayoutEntry {
+                    binding: 4,
+                    visibility: wgpu::ShaderStages::FRAGMENT,
+                    ty: wgpu::BindingType::Sampler(wgpu::SamplerBindingType::Filtering),
+                    count: None,
+                },
+            ],
         });
+
+        let tip_sampler = device.create_sampler(&wgpu::SamplerDescriptor {
+            label: Some("Brush Tip Sampler"),
+            address_mode_u: wgpu::AddressMode::ClampToEdge,
+            address_mode_v: wgpu::AddressMode::ClampToEdge,
+            mag_filter: wgpu::FilterMode::Linear,
+            min_filter: wgpu::FilterMode::Linear,
+            ..Default::default()
+        });
+
+        let grain_sampler = device.create_sampler(&wgpu::SamplerDescriptor {
+            label: Some("Paper Grain Repeat Sampler"),
+            address_mode_u: wgpu::AddressMode::Repeat,
+            address_mode_v: wgpu::AddressMode::Repeat,
+            mag_filter: wgpu::FilterMode::Linear,
+            min_filter: wgpu::FilterMode::Linear,
+            ..Default::default()
+        });
+
+        let (tip_array_tex, tip_array_view) = Self::create_r8_array(device, TIP_TEX_SIZE, 1, "Brush Tip Array");
+        let (grain_array_tex, grain_array_view) = Self::create_r8_array(device, GRAIN_TEX_SIZE, 1, "Paper Grain Array");
 
         let uniform_capacity = 256;
         let uniform_buffer = device.create_buffer(&wgpu::BufferDescriptor {
@@ -57,7 +122,15 @@ impl DabPipeline {
             mapped_at_creation: false,
         });
 
-        let bind_group = Self::create_bind_group(device, &bind_group_layout, &uniform_buffer);
+        let bind_group = Self::create_bind_group(
+            device,
+            &bind_group_layout,
+            &uniform_buffer,
+            &tip_array_view,
+            &tip_sampler,
+            &grain_array_view,
+            &grain_sampler,
+        );
 
         let pipeline_layout = device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
             label: Some("Tile Dab Pipeline Layout"),
@@ -119,10 +192,19 @@ impl DabPipeline {
                     shader_location: 9,
                     format: wgpu::VertexFormat::Float32,
                 },
+                wgpu::VertexAttribute {
+                    offset: 56,
+                    shader_location: 10,
+                    format: wgpu::VertexFormat::Float32,
+                },
+                wgpu::VertexAttribute {
+                    offset: 60,
+                    shader_location: 11,
+                    format: wgpu::VertexFormat::Float32,
+                },
             ],
         };
 
-        // Premultiplied Source-Over blend state for Rgba16Float tiles
         let premul_over = wgpu::BlendState {
             color: wgpu::BlendComponent {
                 src_factor: wgpu::BlendFactor::One,
@@ -178,28 +260,186 @@ impl DabPipeline {
             bind_group_layout,
             uniform_buffer,
             uniform_capacity,
+            tip_sampler,
+            grain_sampler,
+            _tip_array_tex: tip_array_tex,
+            tip_array_view,
+            _grain_array_tex: grain_array_tex,
+            grain_array_view,
+            tip_indices: HashMap::new(),
+            grain_indices: HashMap::new(),
             bind_group,
             instance_buffer,
             instance_capacity,
         }
     }
 
+    fn create_r8_array(
+        device: &wgpu::Device,
+        size: u32,
+        layers: u32,
+        label: &'static str,
+    ) -> (wgpu::Texture, wgpu::TextureView) {
+        let count = layers.max(1);
+        let tex = device.create_texture(&wgpu::TextureDescriptor {
+            label: Some(label),
+            size: wgpu::Extent3d {
+                width: size,
+                height: size,
+                depth_or_array_layers: count,
+            },
+            mip_level_count: 1,
+            sample_count: 1,
+            dimension: wgpu::TextureDimension::D2,
+            format: wgpu::TextureFormat::R8Unorm,
+            usage: wgpu::TextureUsages::TEXTURE_BINDING | wgpu::TextureUsages::COPY_DST,
+            view_formats: &[],
+        });
+        let view = tex.create_view(&wgpu::TextureViewDescriptor {
+            dimension: Some(wgpu::TextureViewDimension::D2Array),
+            array_layer_count: Some(count),
+            ..Default::default()
+        });
+        (tex, view)
+    }
+
+    fn upload_r8_layer(
+        queue: &wgpu::Queue,
+        tex: &wgpu::Texture,
+        layer_idx: u32,
+        size: u32,
+        data: &[u8],
+    ) {
+        let align = wgpu::COPY_BYTES_PER_ROW_ALIGNMENT;
+        let padded_row = size.div_ceil(align) * align;
+        let mut padded = vec![0u8; (padded_row * size) as usize];
+        for y in 0..size {
+            let src_start = (y * size) as usize;
+            let dst_start = (y * padded_row) as usize;
+            padded[dst_start..dst_start + size as usize]
+                .copy_from_slice(&data[src_start..src_start + size as usize]);
+        }
+
+        queue.write_texture(
+            wgpu::TexelCopyTextureInfo {
+                texture: tex,
+                mip_level: 0,
+                origin: wgpu::Origin3d {
+                    x: 0,
+                    y: 0,
+                    z: layer_idx,
+                },
+                aspect: wgpu::TextureAspect::All,
+            },
+            &padded,
+            wgpu::TexelCopyBufferLayout {
+                offset: 0,
+                bytes_per_row: Some(padded_row),
+                rows_per_image: Some(size),
+            },
+            wgpu::Extent3d {
+                width: size,
+                height: size,
+                depth_or_array_layers: 1,
+            },
+        );
+    }
+
+    /// Uploads sets of grayscale brush tip textures and tileable paper grain textures
+    /// into GPU `Texture2DArray`s and updates their lookup tables.
+    pub fn load_textures(
+        &mut self,
+        device: &wgpu::Device,
+        queue: &wgpu::Queue,
+        tips: &[GrayscaleTexture],
+        grains: &[GrayscaleTexture],
+    ) {
+        let (tip_tex, tip_view) =
+            Self::create_r8_array(device, TIP_TEX_SIZE, tips.len() as u32, "Brush Tip Array");
+        self.tip_indices.clear();
+        for (i, t) in tips.iter().enumerate() {
+            let resized = t.resized(TIP_TEX_SIZE, TIP_TEX_SIZE);
+            Self::upload_r8_layer(queue, &tip_tex, i as u32, TIP_TEX_SIZE, &resized.alpha);
+            self.tip_indices.insert(t.id.clone(), i as u32);
+        }
+        self._tip_array_tex = tip_tex;
+        self.tip_array_view = tip_view;
+
+        let (grain_tex, grain_view) = Self::create_r8_array(
+            device,
+            GRAIN_TEX_SIZE,
+            grains.len() as u32,
+            "Paper Grain Array",
+        );
+        self.grain_indices.clear();
+        for (i, g) in grains.iter().enumerate() {
+            let resized = g.resized(GRAIN_TEX_SIZE, GRAIN_TEX_SIZE);
+            Self::upload_r8_layer(queue, &grain_tex, i as u32, GRAIN_TEX_SIZE, &resized.alpha);
+            self.grain_indices.insert(g.id.clone(), i as u32);
+        }
+        self._grain_array_tex = grain_tex;
+        self.grain_array_view = grain_view;
+
+        self.bind_group = Self::create_bind_group(
+            device,
+            &self.bind_group_layout,
+            &self.uniform_buffer,
+            &self.tip_array_view,
+            &self.tip_sampler,
+            &self.grain_array_view,
+            &self.grain_sampler,
+        );
+    }
+
+    /// Resolves a registered brush tip texture ID to its GPU array layer index.
+    pub fn tip_index(&self, id: &str) -> Option<u32> {
+        self.tip_indices.get(id).copied()
+    }
+
+    /// Resolves a registered paper grain texture ID to its GPU array layer index.
+    pub fn grain_index(&self, id: &str) -> Option<u32> {
+        self.grain_indices.get(id).copied()
+    }
+
+    #[allow(clippy::too_many_arguments)]
     fn create_bind_group(
         device: &wgpu::Device,
         layout: &wgpu::BindGroupLayout,
         buffer: &wgpu::Buffer,
+        tip_view: &wgpu::TextureView,
+        tip_sampler: &wgpu::Sampler,
+        grain_view: &wgpu::TextureView,
+        grain_sampler: &wgpu::Sampler,
     ) -> wgpu::BindGroup {
         device.create_bind_group(&wgpu::BindGroupDescriptor {
             label: Some("Tile Dab Bind Group"),
             layout,
-            entries: &[wgpu::BindGroupEntry {
-                binding: 0,
-                resource: wgpu::BindingResource::Buffer(wgpu::BufferBinding {
-                    buffer,
-                    offset: 0,
-                    size: wgpu::BufferSize::new(size_of::<TileDabUniforms>() as u64),
-                }),
-            }],
+            entries: &[
+                wgpu::BindGroupEntry {
+                    binding: 0,
+                    resource: wgpu::BindingResource::Buffer(wgpu::BufferBinding {
+                        buffer,
+                        offset: 0,
+                        size: wgpu::BufferSize::new(size_of::<TileDabUniforms>() as u64),
+                    }),
+                },
+                wgpu::BindGroupEntry {
+                    binding: 1,
+                    resource: wgpu::BindingResource::TextureView(tip_view),
+                },
+                wgpu::BindGroupEntry {
+                    binding: 2,
+                    resource: wgpu::BindingResource::Sampler(tip_sampler),
+                },
+                wgpu::BindGroupEntry {
+                    binding: 3,
+                    resource: wgpu::BindingResource::TextureView(grain_view),
+                },
+                wgpu::BindGroupEntry {
+                    binding: 4,
+                    resource: wgpu::BindingResource::Sampler(grain_sampler),
+                },
+            ],
         })
     }
 
@@ -235,7 +475,15 @@ impl DabPipeline {
                 usage: wgpu::BufferUsages::UNIFORM | wgpu::BufferUsages::COPY_DST,
                 mapped_at_creation: false,
             });
-            self.bind_group = Self::create_bind_group(device, &self.bind_group_layout, &self.uniform_buffer);
+            self.bind_group = Self::create_bind_group(
+                device,
+                &self.bind_group_layout,
+                &self.uniform_buffer,
+                &self.tip_array_view,
+                &self.tip_sampler,
+                &self.grain_array_view,
+                &self.grain_sampler,
+            );
         }
 
         let mut staging = vec![0u8; targets.len() * UNIFORM_STRIDE];

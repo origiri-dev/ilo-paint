@@ -1,4 +1,5 @@
 use glam::Vec2;
+use serde::{Deserialize, Serialize};
 use crate::dynamic::DynamicSetting;
 use crate::dynamics::BrushDynamics;
 use crate::sensor::SensorSnapshot;
@@ -6,7 +7,8 @@ use crate::smoother::SmoothingMode;
 use crate::spacing::SpacingInfo;
 
 /// Comprehensive settings defining a brush's behavior and stamp parameters.
-#[derive(Clone, Debug, PartialEq)]
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(default)]
 pub struct BrushSettings {
     /// Nominal radius of the brush in canvas pixels.
     pub radius: f32,
@@ -50,6 +52,12 @@ pub struct BrushSettings {
     pub spacing_dynamic: Option<DynamicSetting>,
     /// Stroke smoothing and stabilizer configuration.
     pub smoothing: SmoothingMode,
+    /// Runtime-resolved GPU brush tip array layer index (`None` = procedural SDF).
+    #[serde(skip)]
+    pub tip_tex_index: Option<u32>,
+    /// Runtime-resolved GPU paper grain array layer index (`None` = procedural grain).
+    #[serde(skip)]
+    pub grain_tex_index: Option<u32>,
 }
 
 impl Default for BrushSettings {
@@ -76,6 +84,8 @@ impl Default for BrushSettings {
             scatter_dynamic: None,
             spacing_dynamic: None,
             smoothing: SmoothingMode::Weighted { factor: 0.35 },
+            tip_tex_index: None,
+            grain_tex_index: None,
         }
     }
 }

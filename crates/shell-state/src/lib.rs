@@ -6,7 +6,6 @@ pub use paths::AppPaths;
 
 use glam::Vec2;
 use laminis_brush::SmoothingMode;
-use laminis_brush::presets::BrushPreset;
 use laminis_tablet::TabletEvent;
 use origiri_panes::edit::DividerDragBaseline;
 use origiri_panes::layout::{CellKind, LayoutMetrics, PaneRect, Rect, layout_tree};
@@ -44,7 +43,13 @@ pub enum CanvasEvent {
     ChangeCurvePreset { preset_name: String },
     ToggleAirbrush { enabled: bool },
     ChangeSmoother { mode: SmoothingMode },
-    ChangePreset { preset: BrushPreset },
+    SelectBrush { id: String },
+    CycleBrush,
+    DuplicateBrush { id: String },
+    SaveActiveBrush,
+    DeleteBrush { id: String },
+    ChangeTipKind { tip_id: String },
+    ChangeGrainKind { grain_id: String },
     ChangeColor { color: [f32; 4] },
     Eyedropper { pos: Vec2 },
     AddLayer,

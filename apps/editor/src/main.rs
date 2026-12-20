@@ -2,17 +2,20 @@
 static GLOBAL: mimalloc::MiMalloc = mimalloc::MiMalloc;
 
 use std::cell::RefCell;
+use std::path::PathBuf;
 use std::rc::Rc;
 use std::sync::Arc;
 use std::time::Instant;
 
 use anyhow::Result;
 use glam::Vec2;
-use laminis_brush::presets::BrushPreset;
-use laminis_brush::{BezierCurve, DynamicSetting, SensorKind, SmoothingMode, StrokeInput, StrokePipeline};
+use laminis_brush::{
+    BezierCurve, BrushLibrary, BrushTipKind, DynamicSetting, PaperGrainKind, SensorKind,
+    SmoothingMode, StrokeInput, StrokePipeline, builtin_grain_textures, builtin_tip_textures,
+};
 use laminis_canvas::layer::BlendMode;
 use laminis_canvas::{Canvas, CanvasBackground, StrokeBlendMode};
-use laminis_editor_shell::{AppWindow, LayerRow, PaneCell, relayout_panes};
+use laminis_editor_shell::{AppWindow, BrushRow, LayerRow, PaneCell, relayout_panes};
 use laminis_shell_state::{AppPaths, CanvasEvent, PaneState};
 use laminis_tablet::{StylusButton, TabletEvent, TabletManager};
 use origiri_panes::layout::Rect;
@@ -23,8 +26,10 @@ struct CanvasGpu {
     canvas: Canvas,
     bridge: ViewportBridge,
     pipeline: StrokePipeline,
+    brush_library: BrushLibrary,
+    active_brush_id: String,
+    brushes_dir: Option<PathBuf>,
     current_color: [f32; 4],
-    current_preset: BrushPreset,
     transparent_color: bool,
     start_time: Instant,
     needs_redraw: bool,
@@ -37,6 +42,61 @@ impl CanvasGpu {
         self.canvas.cursor.radius_px = (s.radius * self.canvas.transform.zoom).max(2.0);
         self.canvas.cursor.aspect_ratio = s.aspect_ratio;
         self.canvas.cursor.rotation = self.canvas.transform.rotation;
+    }
+
+    fn active_brush_is_eraser(&self) -> bool {
+        self.brush_library
+            .get(&self.active_brush_id)
+            .is_some_and(|b| b.is_eraser)
+    }
+
+    /// Re-applies the active `BrushDefinition` into `StrokePipeline` with resolved GPU texture indices.
+    fn apply_active_brush_to_pipeline(&mut self) {
+        let Some(def) = self.brush_library.get(&self.active_brush_id).cloned() else {
+            return;
+        };
+        let tip_idx = self.canvas.resolve_tip_index(&def.tip);
+        let grain_idx = self.canvas.resolve_grain_index(&def.grain);
+        let runtime = def.to_runtime_settings(self.current_color, tip_idx, grain_idx);
+        self.pipeline.set_settings(runtime);
+        self.sync_cursor_metrics();
+    }
+
+    /// Pushes the brush list and active brush settings into the Slint UI on the event loop.
+    fn push_brush_ui(&self, app_weak: &slint::Weak<AppWindow>) {
+        let rows = build_brush_rows(&self.brush_library, &self.active_brush_id);
+        let active_id = self.active_brush_id.clone();
+        let active_def = self.brush_library.get(&self.active_brush_id).cloned();
+        let app_weak = app_weak.clone();
+
+        let _ = slint::invoke_from_event_loop(move || {
+            if let Some(app) = app_weak.upgrade() {
+                app.set_brush_rows(ModelRc::new(VecModel::from(rows)));
+                app.set_active_brush_id(active_id.into());
+                if let Some(def) = active_def {
+                    let s = &def.settings;
+                    app.set_brush_preset_name(def.name.into());
+                    app.set_brush_tip_id(def.tip.id_label().into());
+                    app.set_brush_grain_id(def.grain.id_label().into());
+                    app.set_brush_size(s.radius * 2.0);
+                    app.set_brush_hardness(s.hardness);
+                    app.set_brush_spacing(s.spacing_ratio);
+                    app.set_brush_aspect_ratio(s.aspect_ratio);
+                    app.set_brush_is_isotropic(s.is_isotropic);
+                    app.set_brush_smudge_rate(s.smudge_rate);
+                    app.set_brush_color_rate(s.color_rate);
+                    app.set_brush_wet_edge(s.wet_edge);
+                    app.set_brush_grain_depth(s.grain_depth);
+                    app.set_brush_airbrush_enabled(s.airbrush_rate.is_some());
+                    let smoother_name = match s.smoothing {
+                        SmoothingMode::None => "None",
+                        SmoothingMode::Weighted { .. } => "Weighted",
+                        SmoothingMode::Stabilizer { .. } => "Stabilizer",
+                    };
+                    app.set_brush_smoother_name(smoother_name.into());
+                }
+            }
+        });
     }
 }
 
@@ -56,12 +116,29 @@ fn build_layer_rows(canvas: &Canvas) -> Vec<LayerRow> {
         .collect()
 }
 
+fn build_brush_rows(library: &BrushLibrary, active_id: &str) -> Vec<BrushRow> {
+    library
+        .all()
+        .iter()
+        .map(|b| BrushRow {
+            id: b.id.clone().into(),
+            name: b.name.clone().into(),
+            category: b.category.name().into(),
+            icon: b.icon.clone().into(),
+            is_eraser: b.is_eraser,
+            active: b.id == active_id,
+        })
+        .collect()
+}
+
 fn main() -> Result<()> {
-    if let Some(paths) = AppPaths::resolve() {
+    let app_paths = AppPaths::resolve();
+    if let Some(ref paths) = app_paths {
         if let Err(err) = paths.ensure_dirs() {
             eprintln!("[laminis] Failed to initialize user data directories: {err}");
         }
     }
+    let brushes_dir = app_paths.as_ref().map(|p| p.brushes_dir());
 
     slint::BackendSelector::new()
         .require_wgpu_30(slint::wgpu_30::WGPUConfiguration::Automatic(
@@ -203,6 +280,7 @@ fn main() -> Result<()> {
     let notifier_canvas = canvas_gpu.clone();
     let notifier_events = canvas_events.clone();
     let notifier_app = app.as_weak();
+    let setup_brushes_dir = brushes_dir.clone();
     app.window().set_rendering_notifier(move |state, graphics_api| {
         let slint::GraphicsAPI::WGPU30 { device, queue, .. } = graphics_api else {
             return;
@@ -210,22 +288,37 @@ fn main() -> Result<()> {
         match state {
             slint::RenderingState::RenderingSetup => {
                 let bridge = ViewportBridge::new(960, 640);
-                let canvas = Canvas::new(device, 2048, 2048, wgpu::TextureFormat::Rgba8Unorm);
-                let preset = BrushPreset::HardRound;
-                let settings = preset.create_settings([0.12, 0.12, 0.15, 1.0], 16.0);
-                let pipeline = StrokePipeline::new(settings);
+                let mut canvas = Canvas::new(device, 2048, 2048, wgpu::TextureFormat::Rgba8Unorm);
+                let tips = builtin_tip_textures();
+                let grains = builtin_grain_textures();
+                canvas.load_brush_textures(device, queue, &tips, &grains);
+
+                let brush_library = setup_brushes_dir
+                    .as_deref()
+                    .map(BrushLibrary::load_from_dir)
+                    .unwrap_or_else(BrushLibrary::with_defaults);
+                let active_brush_id = brush_library
+                    .all()
+                    .first()
+                    .map(|b| b.id.clone())
+                    .unwrap_or_else(|| "g-pen".to_string());
+
                 let mut created = CanvasGpu {
                     canvas,
                     bridge,
-                    pipeline,
+                    pipeline: StrokePipeline::default(),
+                    brush_library,
+                    active_brush_id,
+                    brushes_dir: setup_brushes_dir.clone(),
                     current_color: [0.12, 0.12, 0.15, 1.0],
-                    current_preset: preset,
                     transparent_color: false,
                     start_time: Instant::now(),
                     needs_redraw: true,
                     initialized: false,
                 };
-                created.sync_cursor_metrics();
+                created.apply_active_brush_to_pipeline();
+                created.push_brush_ui(&notifier_app);
+
                 if let Some(app) = notifier_app.upgrade() {
                     app.set_layer_rows(ModelRc::new(VecModel::from(build_layer_rows(&created.canvas))));
                     app.set_active_layer_index(0);
@@ -269,9 +362,7 @@ fn main() -> Result<()> {
                                 }
                             }
                             CanvasEvent::StrokeStart { pos, pressure, tilt, is_eraser } => {
-                                let erase = is_eraser
-                                    || cg.current_preset == BrushPreset::Eraser
-                                    || cg.transparent_color;
+                                let erase = is_eraser || cg.active_brush_is_eraser() || cg.transparent_color;
                                 cg.canvas.begin_stroke(if erase {
                                     StrokeBlendMode::Erase
                                 } else {
@@ -279,12 +370,11 @@ fn main() -> Result<()> {
                                 });
 
                                 let mut settings = cg.pipeline.settings().clone();
-                                if erase {
-                                    // Eraser uses alpha mask in Destination-Out mode
-                                    settings.color = [1.0, 1.0, 1.0, 1.0];
+                                settings.color = if erase {
+                                    [1.0, 1.0, 1.0, 1.0]
                                 } else {
-                                    settings.color = cg.current_color;
-                                }
+                                    cg.current_color
+                                };
                                 cg.pipeline.set_settings(settings);
 
                                 let canvas_pos = cg.canvas.transform.screen_to_canvas(pos);
@@ -395,7 +485,90 @@ fn main() -> Result<()> {
                                     did_paint = true;
                                 }
                             }
+                            CanvasEvent::SelectBrush { id } => {
+                                if cg.brush_library.get(&id).is_some() {
+                                    cg.active_brush_id = id;
+                                    cg.apply_active_brush_to_pipeline();
+                                    cg.push_brush_ui(&notifier_app);
+                                    cg.needs_redraw = true;
+                                }
+                            }
+                            CanvasEvent::CycleBrush => {
+                                let all = cg.brush_library.all();
+                                if !all.is_empty() {
+                                    let idx = all
+                                        .iter()
+                                        .position(|b| b.id == cg.active_brush_id)
+                                        .unwrap_or(0);
+                                    let next_id = all[(idx + 1) % all.len()].id.clone();
+                                    cg.active_brush_id = next_id;
+                                    cg.apply_active_brush_to_pipeline();
+                                    cg.push_brush_ui(&notifier_app);
+                                    cg.needs_redraw = true;
+                                }
+                            }
+                            CanvasEvent::DuplicateBrush { id } => {
+                                if let Some(new_id) = cg.brush_library.duplicate(&id).map(|b| b.id.clone()) {
+                                    if let Some(ref dir) = cg.brushes_dir {
+                                        let _ = cg.brush_library.save_brush(&new_id, dir);
+                                    }
+                                    cg.active_brush_id = new_id;
+                                    cg.apply_active_brush_to_pipeline();
+                                    cg.push_brush_ui(&notifier_app);
+                                    let app_weak = notifier_app.clone();
+                                    let _ = slint::invoke_from_event_loop(move || {
+                                        if let Some(app) = app_weak.upgrade() {
+                                            app.set_status_message("Duplicated brush preset".into());
+                                        }
+                                    });
+                                }
+                            }
+                            CanvasEvent::SaveActiveBrush => {
+                                let status = if let Some(ref dir) = cg.brushes_dir {
+                                    match cg.brush_library.save_brush(&cg.active_brush_id, dir) {
+                                        Ok(()) => format!("Saved brush: {}", cg.active_brush_id),
+                                        Err(e) => format!("Brush save failed: {e}"),
+                                    }
+                                } else {
+                                    "Brush directory unavailable".into()
+                                };
+                                let app_weak = notifier_app.clone();
+                                let _ = slint::invoke_from_event_loop(move || {
+                                    if let Some(app) = app_weak.upgrade() {
+                                        app.set_status_message(status.into());
+                                    }
+                                });
+                            }
+                            CanvasEvent::DeleteBrush { id } => {
+                                if cg.brush_library.remove(&id) {
+                                    if let Some(ref dir) = cg.brushes_dir {
+                                        let _ = BrushLibrary::delete_brush_file(&id, dir);
+                                    }
+                                    if cg.active_brush_id == id {
+                                        if let Some(first) = cg.brush_library.all().first() {
+                                            cg.active_brush_id = first.id.clone();
+                                        }
+                                    }
+                                    cg.apply_active_brush_to_pipeline();
+                                    cg.push_brush_ui(&notifier_app);
+                                }
+                            }
+                            CanvasEvent::ChangeTipKind { tip_id } => {
+                                if let Some(def) = cg.brush_library.get_mut(&cg.active_brush_id) {
+                                    def.tip = BrushTipKind::from_id_label(&tip_id);
+                                }
+                                cg.apply_active_brush_to_pipeline();
+                            }
+                            CanvasEvent::ChangeGrainKind { grain_id } => {
+                                if let Some(def) = cg.brush_library.get_mut(&cg.active_brush_id) {
+                                    def.grain = PaperGrainKind::from_id_label(&grain_id);
+                                }
+                                cg.apply_active_brush_to_pipeline();
+                            }
                             CanvasEvent::ChangeSize { radius } => {
+                                if let Some(def) = cg.brush_library.get_mut(&cg.active_brush_id) {
+                                    def.settings.radius = radius;
+                                }
                                 let mut s = cg.pipeline.settings().clone();
                                 s.radius = radius;
                                 cg.pipeline.set_settings(s);
@@ -403,16 +576,25 @@ fn main() -> Result<()> {
                                 cg.needs_redraw = true;
                             }
                             CanvasEvent::ChangeHardness { hardness } => {
+                                if let Some(def) = cg.brush_library.get_mut(&cg.active_brush_id) {
+                                    def.settings.hardness = hardness;
+                                }
                                 let mut s = cg.pipeline.settings().clone();
                                 s.hardness = hardness;
                                 cg.pipeline.set_settings(s);
                             }
                             CanvasEvent::ChangeSpacing { spacing } => {
+                                if let Some(def) = cg.brush_library.get_mut(&cg.active_brush_id) {
+                                    def.settings.spacing_ratio = spacing;
+                                }
                                 let mut s = cg.pipeline.settings().clone();
                                 s.spacing_ratio = spacing;
                                 cg.pipeline.set_settings(s);
                             }
                             CanvasEvent::ChangeAspectRatio { aspect_ratio } => {
+                                if let Some(def) = cg.brush_library.get_mut(&cg.active_brush_id) {
+                                    def.settings.aspect_ratio = aspect_ratio;
+                                }
                                 let mut s = cg.pipeline.settings().clone();
                                 s.aspect_ratio = aspect_ratio;
                                 cg.pipeline.set_settings(s);
@@ -420,32 +602,46 @@ fn main() -> Result<()> {
                                 cg.needs_redraw = true;
                             }
                             CanvasEvent::ToggleIsotropic { is_isotropic } => {
+                                if let Some(def) = cg.brush_library.get_mut(&cg.active_brush_id) {
+                                    def.settings.is_isotropic = is_isotropic;
+                                }
                                 let mut s = cg.pipeline.settings().clone();
                                 s.is_isotropic = is_isotropic;
                                 cg.pipeline.set_settings(s);
                             }
                             CanvasEvent::ChangeSmudgeRate { smudge_rate } => {
+                                if let Some(def) = cg.brush_library.get_mut(&cg.active_brush_id) {
+                                    def.settings.smudge_rate = smudge_rate;
+                                }
                                 let mut s = cg.pipeline.settings().clone();
                                 s.smudge_rate = smudge_rate;
                                 cg.pipeline.set_settings(s);
                             }
                             CanvasEvent::ChangeColorRate { color_rate } => {
+                                if let Some(def) = cg.brush_library.get_mut(&cg.active_brush_id) {
+                                    def.settings.color_rate = color_rate;
+                                }
                                 let mut s = cg.pipeline.settings().clone();
                                 s.color_rate = color_rate;
                                 cg.pipeline.set_settings(s);
                             }
                             CanvasEvent::ChangeWetEdge { wet_edge } => {
+                                if let Some(def) = cg.brush_library.get_mut(&cg.active_brush_id) {
+                                    def.settings.wet_edge = wet_edge;
+                                }
                                 let mut s = cg.pipeline.settings().clone();
                                 s.wet_edge = wet_edge;
                                 cg.pipeline.set_settings(s);
                             }
                             CanvasEvent::ChangeGrainDepth { grain_depth } => {
+                                if let Some(def) = cg.brush_library.get_mut(&cg.active_brush_id) {
+                                    def.settings.grain_depth = grain_depth;
+                                }
                                 let mut s = cg.pipeline.settings().clone();
                                 s.grain_depth = grain_depth;
                                 cg.pipeline.set_settings(s);
                             }
                             CanvasEvent::ChangeCurvePreset { preset_name } => {
-                                let mut s = cg.pipeline.settings().clone();
                                 let curve = match preset_name.as_str() {
                                     "Ease In" => BezierCurve::ease_in(),
                                     "Ease Out" => BezierCurve::ease_out(),
@@ -453,41 +649,30 @@ fn main() -> Result<()> {
                                     "Inverted" => BezierCurve::inverted(),
                                     _ => BezierCurve::linear(),
                                 };
-                                s.size_dynamic = Some(DynamicSetting::single(SensorKind::Pressure, curve, 0.1));
+                                let dyn_setting = Some(DynamicSetting::single(SensorKind::Pressure, curve, 0.1));
+                                if let Some(def) = cg.brush_library.get_mut(&cg.active_brush_id) {
+                                    def.settings.size_dynamic = dyn_setting.clone();
+                                }
+                                let mut s = cg.pipeline.settings().clone();
+                                s.size_dynamic = dyn_setting;
                                 cg.pipeline.set_settings(s);
                             }
                             CanvasEvent::ToggleAirbrush { enabled } => {
+                                let rate = if enabled { Some(50.0) } else { None };
+                                if let Some(def) = cg.brush_library.get_mut(&cg.active_brush_id) {
+                                    def.settings.airbrush_rate = rate;
+                                }
                                 let mut s = cg.pipeline.settings().clone();
-                                s.airbrush_rate = if enabled { Some(50.0) } else { None };
+                                s.airbrush_rate = rate;
                                 cg.pipeline.set_settings(s);
                             }
                             CanvasEvent::ChangeSmoother { mode } => {
+                                if let Some(def) = cg.brush_library.get_mut(&cg.active_brush_id) {
+                                    def.settings.smoothing = mode;
+                                }
                                 let mut s = cg.pipeline.settings().clone();
                                 s.smoothing = mode;
                                 cg.pipeline.set_settings(s);
-                            }
-                            CanvasEvent::ChangePreset { preset } => {
-                                cg.current_preset = preset;
-                                let current_size = cg.pipeline.settings().radius;
-                                let s = preset.create_settings(cg.current_color, current_size);
-                                cg.pipeline.set_settings(s.clone());
-                                cg.sync_cursor_metrics();
-
-                                let app_weak = notifier_app.clone();
-                                let _ = slint::invoke_from_event_loop(move || {
-                                    if let Some(app) = app_weak.upgrade() {
-                                        app.set_brush_preset_name(preset.name().into());
-                                        app.set_brush_hardness(s.hardness);
-                                        app.set_brush_spacing(s.spacing_ratio);
-                                        app.set_brush_aspect_ratio(s.aspect_ratio);
-                                        app.set_brush_is_isotropic(s.is_isotropic);
-                                        app.set_brush_smudge_rate(s.smudge_rate);
-                                        app.set_brush_color_rate(s.color_rate);
-                                        app.set_brush_wet_edge(s.wet_edge);
-                                        app.set_brush_grain_depth(s.grain_depth);
-                                        app.set_brush_airbrush_enabled(s.airbrush_rate.is_some());
-                                    }
-                                });
                             }
                             CanvasEvent::ChangeColor { color } => {
                                 cg.current_color = color;
@@ -715,212 +900,181 @@ fn main() -> Result<()> {
         resize_end_state.borrow_mut().divider_drag = None;
     });
 
-    // 2D Canvas event listeners
-    let ev_resize = canvas_events.clone();
-    let app_weak = app.as_weak();
+    // Helper macro to push a CanvasEvent and schedule redraw
+    macro_rules! push_ev {
+        ($events:expr, $app:expr, $ev:expr) => {{
+            $events.borrow_mut().push($ev);
+            if let Some(app) = $app.upgrade() {
+                app.window().request_redraw();
+            }
+        }};
+    }
+
+    let ev = canvas_events.clone();
+    let aw = app.as_weak();
     app.on_canvas_resized(move |w, h| {
-        ev_resize.borrow_mut().push(CanvasEvent::Resize {
-            width: (w as u32).max(1),
-            height: (h as u32).max(1),
-        });
-        if let Some(app) = app_weak.upgrade() {
-            app.window().request_redraw();
-        }
+        push_ev!(ev, aw, CanvasEvent::Resize { width: (w as u32).max(1), height: (h as u32).max(1) });
     });
 
-    let ev_cur = canvas_events.clone();
-    let app_weak = app.as_weak();
+    let ev = canvas_events.clone();
+    let aw = app.as_weak();
     app.on_canvas_cursor_moved(move |x, y| {
-        ev_cur.borrow_mut().push(CanvasEvent::CursorMove { pos: Vec2::new(x, y) });
-        if let Some(app) = app_weak.upgrade() {
-            app.window().request_redraw();
-        }
+        push_ev!(ev, aw, CanvasEvent::CursorMove { pos: Vec2::new(x, y) });
     });
 
-    let ev_leave = canvas_events.clone();
-    let app_weak = app.as_weak();
+    let ev = canvas_events.clone();
+    let aw = app.as_weak();
     app.on_canvas_cursor_left(move || {
-        ev_leave.borrow_mut().push(CanvasEvent::CursorLeave);
-        if let Some(app) = app_weak.upgrade() {
-            app.window().request_redraw();
-        }
+        push_ev!(ev, aw, CanvasEvent::CursorLeave);
     });
 
-    let ev_start = canvas_events.clone();
-    let app_weak = app.as_weak();
-    let tablet_start = tablet_manager.clone();
+    let ev = canvas_events.clone();
+    let aw = app.as_weak();
+    let tm = tablet_manager.clone();
     app.on_canvas_stroke_start(move |x, y, pressure| {
-        if tablet_start.borrow().is_drawing() {
-            return;
-        }
-        ev_start.borrow_mut().push(CanvasEvent::StrokeStart {
-            pos: Vec2::new(x, y),
-            pressure,
-            tilt: Vec2::ZERO,
-            is_eraser: false,
-        });
-        if let Some(app) = app_weak.upgrade() {
-            app.window().request_redraw();
-        }
+        if tm.borrow().is_drawing() { return; }
+        push_ev!(ev, aw, CanvasEvent::StrokeStart { pos: Vec2::new(x, y), pressure, tilt: Vec2::ZERO, is_eraser: false });
     });
 
-    let ev_move = canvas_events.clone();
-    let app_weak = app.as_weak();
-    let tablet_move = tablet_manager.clone();
+    let ev = canvas_events.clone();
+    let aw = app.as_weak();
+    let tm = tablet_manager.clone();
     app.on_canvas_stroke_move(move |x, y, pressure| {
-        if tablet_move.borrow().is_drawing() {
-            return;
-        }
-        ev_move.borrow_mut().push(CanvasEvent::StrokeMove {
-            pos: Vec2::new(x, y),
-            pressure,
-            tilt: Vec2::ZERO,
-        });
-        if let Some(app) = app_weak.upgrade() {
-            app.window().request_redraw();
-        }
+        if tm.borrow().is_drawing() { return; }
+        push_ev!(ev, aw, CanvasEvent::StrokeMove { pos: Vec2::new(x, y), pressure, tilt: Vec2::ZERO });
     });
 
-    let ev_end = canvas_events.clone();
-    let app_weak = app.as_weak();
-    let tablet_end = tablet_manager.clone();
+    let ev = canvas_events.clone();
+    let aw = app.as_weak();
+    let tm = tablet_manager.clone();
     app.on_canvas_stroke_end(move |x, y| {
-        if tablet_end.borrow().is_drawing() {
-            return;
-        }
-        ev_end.borrow_mut().push(CanvasEvent::StrokeEnd {
-            pos: Vec2::new(x, y),
-        });
-        if let Some(app) = app_weak.upgrade() {
-            app.window().request_redraw();
-        }
+        if tm.borrow().is_drawing() { return; }
+        push_ev!(ev, aw, CanvasEvent::StrokeEnd { pos: Vec2::new(x, y) });
     });
 
-    let ev_eyedropper = canvas_events.clone();
-    let app_weak = app.as_weak();
+    let ev = canvas_events.clone();
+    let aw = app.as_weak();
     app.on_canvas_eyedropper(move |x, y| {
-        ev_eyedropper.borrow_mut().push(CanvasEvent::Eyedropper {
-            pos: Vec2::new(x, y),
-        });
-        if let Some(app) = app_weak.upgrade() {
-            app.window().request_redraw();
-        }
+        push_ev!(ev, aw, CanvasEvent::Eyedropper { pos: Vec2::new(x, y) });
     });
 
-    let ev_pan = canvas_events.clone();
-    let app_weak = app.as_weak();
+    let ev = canvas_events.clone();
+    let aw = app.as_weak();
     app.on_canvas_panned(move |dx, dy| {
-        ev_pan.borrow_mut().push(CanvasEvent::Pan {
-            delta: Vec2::new(dx, dy),
-        });
-        if let Some(app) = app_weak.upgrade() {
-            app.window().request_redraw();
-        }
+        push_ev!(ev, aw, CanvasEvent::Pan { delta: Vec2::new(dx, dy) });
     });
 
-    let ev_zoom = canvas_events.clone();
-    let app_weak = app.as_weak();
+    let ev = canvas_events.clone();
+    let aw = app.as_weak();
     app.on_canvas_zoomed(move |delta| {
-        ev_zoom.borrow_mut().push(CanvasEvent::Zoom { delta });
-        if let Some(app) = app_weak.upgrade() {
-            app.window().request_redraw();
-        }
+        push_ev!(ev, aw, CanvasEvent::Zoom { delta });
     });
 
-    let ev_rot = canvas_events.clone();
-    let app_weak = app.as_weak();
+    let ev = canvas_events.clone();
+    let aw = app.as_weak();
     app.on_canvas_rotated(move |delta_rad| {
-        ev_rot.borrow_mut().push(CanvasEvent::Rotate { delta_rad });
-        if let Some(app) = app_weak.upgrade() {
-            app.window().request_redraw();
-        }
+        push_ev!(ev, aw, CanvasEvent::Rotate { delta_rad });
     });
 
-    let ev_rot_reset = canvas_events.clone();
-    let app_weak = app.as_weak();
+    let ev = canvas_events.clone();
+    let aw = app.as_weak();
     app.on_canvas_rotation_reset(move || {
-        ev_rot_reset.borrow_mut().push(CanvasEvent::ResetRotation);
-        if let Some(app) = app_weak.upgrade() {
-            app.window().request_redraw();
-        }
+        push_ev!(ev, aw, CanvasEvent::ResetRotation);
     });
 
-    let ev_flip = canvas_events.clone();
-    let app_weak = app.as_weak();
+    let ev = canvas_events.clone();
+    let aw = app.as_weak();
     app.on_canvas_flip_x_toggled(move || {
-        ev_flip.borrow_mut().push(CanvasEvent::ToggleFlipX);
-        if let Some(app) = app_weak.upgrade() {
-            app.window().request_redraw();
-        }
+        push_ev!(ev, aw, CanvasEvent::ToggleFlipX);
     });
 
-    let ev_fit = canvas_events.clone();
-    let app_weak = app.as_weak();
+    let ev = canvas_events.clone();
+    let aw = app.as_weak();
     app.on_canvas_fit_requested(move || {
-        ev_fit.borrow_mut().push(CanvasEvent::FitToViewport);
-        if let Some(app) = app_weak.upgrade() {
-            app.window().request_redraw();
-        }
+        push_ev!(ev, aw, CanvasEvent::FitToViewport);
     });
 
-    let ev_z100 = canvas_events.clone();
-    let app_weak = app.as_weak();
+    let ev = canvas_events.clone();
+    let aw = app.as_weak();
     app.on_canvas_zoom_100_requested(move || {
-        ev_z100.borrow_mut().push(CanvasEvent::ResetZoom100);
-        if let Some(app) = app_weak.upgrade() {
-            app.window().request_redraw();
-        }
+        push_ev!(ev, aw, CanvasEvent::ResetZoom100);
     });
 
-    let ev_bg = canvas_events.clone();
-    let app_weak = app.as_weak();
+    let ev = canvas_events.clone();
+    let aw = app.as_weak();
     app.on_canvas_background_cycled(move || {
-        ev_bg.borrow_mut().push(CanvasEvent::CycleBackground);
-        if let Some(app) = app_weak.upgrade() {
-            app.window().request_redraw();
-        }
+        push_ev!(ev, aw, CanvasEvent::CycleBackground);
     });
 
-    let ev_trans = canvas_events.clone();
-    let app_weak = app.as_weak();
+    let ev = canvas_events.clone();
+    let aw = app.as_weak();
     app.on_transparent_color_toggled(move || {
-        ev_trans.borrow_mut().push(CanvasEvent::ToggleTransparentColor);
-        if let Some(app) = app_weak.upgrade() {
-            app.window().request_redraw();
-        }
+        push_ev!(ev, aw, CanvasEvent::ToggleTransparentColor);
     });
 
-    let ev_undo = canvas_events.clone();
-    let app_weak = app.as_weak();
+    let ev = canvas_events.clone();
+    let aw = app.as_weak();
     app.on_canvas_undo(move || {
-        ev_undo.borrow_mut().push(CanvasEvent::Undo);
-        if let Some(app) = app_weak.upgrade() {
-            app.window().request_redraw();
-        }
+        push_ev!(ev, aw, CanvasEvent::Undo);
     });
 
-    let ev_redo = canvas_events.clone();
-    let app_weak = app.as_weak();
+    let ev = canvas_events.clone();
+    let aw = app.as_weak();
     app.on_canvas_redo(move || {
-        ev_redo.borrow_mut().push(CanvasEvent::Redo);
-        if let Some(app) = app_weak.upgrade() {
-            app.window().request_redraw();
-        }
+        push_ev!(ev, aw, CanvasEvent::Redo);
     });
 
-    let ev_size = canvas_events.clone();
-    let app_weak = app.as_weak();
+    // Data-driven brush library callbacks
+    let ev = canvas_events.clone();
+    let aw = app.as_weak();
+    app.on_brush_selected(move |id| {
+        push_ev!(ev, aw, CanvasEvent::SelectBrush { id: id.to_string() });
+    });
+
+    let ev = canvas_events.clone();
+    let aw = app.as_weak();
+    app.on_brush_cycle_requested(move || {
+        push_ev!(ev, aw, CanvasEvent::CycleBrush);
+    });
+
+    let ev = canvas_events.clone();
+    let aw = app.as_weak();
+    app.on_brush_duplicate_requested(move |id| {
+        push_ev!(ev, aw, CanvasEvent::DuplicateBrush { id: id.to_string() });
+    });
+
+    let ev = canvas_events.clone();
+    let aw = app.as_weak();
+    app.on_brush_save_requested(move || {
+        push_ev!(ev, aw, CanvasEvent::SaveActiveBrush);
+    });
+
+    let ev = canvas_events.clone();
+    let aw = app.as_weak();
+    app.on_brush_delete_requested(move |id| {
+        push_ev!(ev, aw, CanvasEvent::DeleteBrush { id: id.to_string() });
+    });
+
+    let ev = canvas_events.clone();
+    let aw = app.as_weak();
+    app.on_brush_tip_changed(move |tip_id| {
+        push_ev!(ev, aw, CanvasEvent::ChangeTipKind { tip_id: tip_id.to_string() });
+    });
+
+    let ev = canvas_events.clone();
+    let aw = app.as_weak();
+    app.on_brush_grain_changed(move |grain_id| {
+        push_ev!(ev, aw, CanvasEvent::ChangeGrainKind { grain_id: grain_id.to_string() });
+    });
+
+    let ev = canvas_events.clone();
+    let aw = app.as_weak();
     app.on_brush_size_changed(move |size| {
-        ev_size.borrow_mut().push(CanvasEvent::ChangeSize {
-            radius: size * 0.5,
-        });
-        if let Some(app) = app_weak.upgrade() {
-            app.window().request_redraw();
-        }
+        push_ev!(ev, aw, CanvasEvent::ChangeSize { radius: size * 0.5 });
     });
 
-    let ev_smoother = canvas_events.clone();
-    let app_weak = app.as_weak();
+    let ev = canvas_events.clone();
+    let aw = app.as_weak();
     app.on_brush_smoother_changed(move |name| {
         let mode = match name.as_str() {
             "None" => SmoothingMode::None,
@@ -930,194 +1084,139 @@ fn main() -> Result<()> {
                 smoothness: 0.8,
             },
         };
-        ev_smoother.borrow_mut().push(CanvasEvent::ChangeSmoother { mode });
-        if let Some(app) = app_weak.upgrade() {
-            app.window().request_redraw();
-        }
-    });
-
-    let ev_preset = canvas_events.clone();
-    let app_weak = app.as_weak();
-    app.on_preset_selected(move |name| {
-        let preset = match name.as_str() {
-            "Soft Airbrush" => BrushPreset::SoftAirbrush,
-            "Chalk / Pencil" | "Pencil" => BrushPreset::Pencil,
-            "Calligraphy Chisel" | "Calligraphy" => BrushPreset::Calligraphy,
-            "Watercolor Wet" | "Watercolor" => BrushPreset::Watercolor,
-            "Oil Paint Smudge" | "OilSmudge" => BrushPreset::OilSmudge,
-            "Eraser" => BrushPreset::Eraser,
-            _ => BrushPreset::HardRound,
-        };
-        ev_preset.borrow_mut().push(CanvasEvent::ChangePreset { preset });
-        if let Some(app) = app_weak.upgrade() {
-            app.window().request_redraw();
-        }
+        push_ev!(ev, aw, CanvasEvent::ChangeSmoother { mode });
     });
 
     let ev = canvas_events.clone();
-    let app_weak = app.as_weak();
+    let aw = app.as_weak();
     app.on_brush_hardness_changed(move |hardness| {
-        ev.borrow_mut().push(CanvasEvent::ChangeHardness { hardness });
-        if let Some(app) = app_weak.upgrade() { app.window().request_redraw(); }
+        push_ev!(ev, aw, CanvasEvent::ChangeHardness { hardness });
     });
 
     let ev = canvas_events.clone();
-    let app_weak = app.as_weak();
+    let aw = app.as_weak();
     app.on_brush_spacing_changed(move |spacing| {
-        ev.borrow_mut().push(CanvasEvent::ChangeSpacing { spacing });
-        if let Some(app) = app_weak.upgrade() { app.window().request_redraw(); }
+        push_ev!(ev, aw, CanvasEvent::ChangeSpacing { spacing });
     });
 
     let ev = canvas_events.clone();
-    let app_weak = app.as_weak();
+    let aw = app.as_weak();
     app.on_brush_aspect_ratio_changed(move |aspect_ratio| {
-        ev.borrow_mut().push(CanvasEvent::ChangeAspectRatio { aspect_ratio });
-        if let Some(app) = app_weak.upgrade() { app.window().request_redraw(); }
+        push_ev!(ev, aw, CanvasEvent::ChangeAspectRatio { aspect_ratio });
     });
 
     let ev = canvas_events.clone();
-    let app_weak = app.as_weak();
+    let aw = app.as_weak();
     app.on_brush_isotropic_toggled(move |is_isotropic| {
-        ev.borrow_mut().push(CanvasEvent::ToggleIsotropic { is_isotropic });
-        if let Some(app) = app_weak.upgrade() { app.window().request_redraw(); }
+        push_ev!(ev, aw, CanvasEvent::ToggleIsotropic { is_isotropic });
     });
 
     let ev = canvas_events.clone();
-    let app_weak = app.as_weak();
+    let aw = app.as_weak();
     app.on_brush_smudge_rate_changed(move |smudge_rate| {
-        ev.borrow_mut().push(CanvasEvent::ChangeSmudgeRate { smudge_rate });
-        if let Some(app) = app_weak.upgrade() { app.window().request_redraw(); }
+        push_ev!(ev, aw, CanvasEvent::ChangeSmudgeRate { smudge_rate });
     });
 
     let ev = canvas_events.clone();
-    let app_weak = app.as_weak();
+    let aw = app.as_weak();
     app.on_brush_color_rate_changed(move |color_rate| {
-        ev.borrow_mut().push(CanvasEvent::ChangeColorRate { color_rate });
-        if let Some(app) = app_weak.upgrade() { app.window().request_redraw(); }
+        push_ev!(ev, aw, CanvasEvent::ChangeColorRate { color_rate });
     });
 
     let ev = canvas_events.clone();
-    let app_weak = app.as_weak();
+    let aw = app.as_weak();
     app.on_brush_wet_edge_changed(move |wet_edge| {
-        ev.borrow_mut().push(CanvasEvent::ChangeWetEdge { wet_edge });
-        if let Some(app) = app_weak.upgrade() { app.window().request_redraw(); }
+        push_ev!(ev, aw, CanvasEvent::ChangeWetEdge { wet_edge });
     });
 
     let ev = canvas_events.clone();
-    let app_weak = app.as_weak();
+    let aw = app.as_weak();
     app.on_brush_grain_depth_changed(move |grain_depth| {
-        ev.borrow_mut().push(CanvasEvent::ChangeGrainDepth { grain_depth });
-        if let Some(app) = app_weak.upgrade() { app.window().request_redraw(); }
+        push_ev!(ev, aw, CanvasEvent::ChangeGrainDepth { grain_depth });
     });
 
     let ev = canvas_events.clone();
-    let app_weak = app.as_weak();
+    let aw = app.as_weak();
     app.on_brush_curve_preset_changed(move |preset_name| {
-        ev.borrow_mut().push(CanvasEvent::ChangeCurvePreset { preset_name: preset_name.to_string() });
-        if let Some(app) = app_weak.upgrade() { app.window().request_redraw(); }
+        push_ev!(ev, aw, CanvasEvent::ChangeCurvePreset { preset_name: preset_name.to_string() });
     });
 
     let ev = canvas_events.clone();
-    let app_weak = app.as_weak();
+    let aw = app.as_weak();
     app.on_brush_airbrush_toggled(move |enabled| {
-        ev.borrow_mut().push(CanvasEvent::ToggleAirbrush { enabled });
-        if let Some(app) = app_weak.upgrade() { app.window().request_redraw(); }
+        push_ev!(ev, aw, CanvasEvent::ToggleAirbrush { enabled });
     });
 
-    let ev_color = canvas_events.clone();
-    let app_weak = app.as_weak();
+    let ev = canvas_events.clone();
+    let aw = app.as_weak();
     app.on_color_selected(move |col| {
-        let r = col.red() as f32 / 255.0;
-        let g = col.green() as f32 / 255.0;
-        let b = col.blue() as f32 / 255.0;
-        let a = col.alpha() as f32 / 255.0;
-        ev_color.borrow_mut().push(CanvasEvent::ChangeColor { color: [r, g, b, a] });
-        if let Some(app) = app_weak.upgrade() {
-            app.window().request_redraw();
-        }
+        let color = [
+            col.red() as f32 / 255.0,
+            col.green() as f32 / 255.0,
+            col.blue() as f32 / 255.0,
+            col.alpha() as f32 / 255.0,
+        ];
+        push_ev!(ev, aw, CanvasEvent::ChangeColor { color });
     });
 
-    let ev_layer_sel = canvas_events.clone();
-    let app_weak = app.as_weak();
+    let ev = canvas_events.clone();
+    let aw = app.as_weak();
     app.on_layer_selected(move |idx| {
-        ev_layer_sel.borrow_mut().push(CanvasEvent::SelectLayer { index: idx as usize });
-        if let Some(app) = app_weak.upgrade() {
-            app.window().request_redraw();
-        }
+        push_ev!(ev, aw, CanvasEvent::SelectLayer { index: idx as usize });
     });
 
-    let ev_layer_add = canvas_events.clone();
-    let app_weak = app.as_weak();
+    let ev = canvas_events.clone();
+    let aw = app.as_weak();
     app.on_layer_add_requested(move || {
-        ev_layer_add.borrow_mut().push(CanvasEvent::AddLayer);
-        if let Some(app) = app_weak.upgrade() {
-            app.window().request_redraw();
-        }
+        push_ev!(ev, aw, CanvasEvent::AddLayer);
     });
 
-    let ev_layer_rem = canvas_events.clone();
-    let app_weak = app.as_weak();
+    let ev = canvas_events.clone();
+    let aw = app.as_weak();
     app.on_layer_remove_requested(move |idx| {
-        ev_layer_rem.borrow_mut().push(CanvasEvent::RemoveLayer { index: idx as usize });
-        if let Some(app) = app_weak.upgrade() {
-            app.window().request_redraw();
-        }
+        push_ev!(ev, aw, CanvasEvent::RemoveLayer { index: idx as usize });
     });
 
-    let ev_layer_vis = canvas_events.clone();
-    let app_weak = app.as_weak();
+    let ev = canvas_events.clone();
+    let aw = app.as_weak();
     app.on_layer_visibility_toggled(move |idx| {
-        ev_layer_vis.borrow_mut().push(CanvasEvent::ToggleLayerVisibility { index: idx as usize });
-        if let Some(app) = app_weak.upgrade() {
-            app.window().request_redraw();
-        }
+        push_ev!(ev, aw, CanvasEvent::ToggleLayerVisibility { index: idx as usize });
     });
 
-    let ev_layer_blend = canvas_events.clone();
-    let app_weak = app.as_weak();
+    let ev = canvas_events.clone();
+    let aw = app.as_weak();
     app.on_layer_blend_mode_cycle(move |idx| {
-        ev_layer_blend.borrow_mut().push(CanvasEvent::CycleLayerBlendMode { index: idx as usize });
-        if let Some(app) = app_weak.upgrade() {
-            app.window().request_redraw();
-        }
+        push_ev!(ev, aw, CanvasEvent::CycleLayerBlendMode { index: idx as usize });
     });
 
-    let ev_layer_op = canvas_events.clone();
-    let app_weak = app.as_weak();
+    let ev = canvas_events.clone();
+    let aw = app.as_weak();
     app.on_layer_opacity_changed(move |idx, op| {
-        ev_layer_op.borrow_mut().push(CanvasEvent::ChangeLayerOpacity { index: idx as usize, opacity: op });
-        if let Some(app) = app_weak.upgrade() {
-            app.window().request_redraw();
-        }
+        push_ev!(ev, aw, CanvasEvent::ChangeLayerOpacity { index: idx as usize, opacity: op });
     });
 
-    // Project persistence & export callbacks
-    let ev_save = canvas_events.clone();
-    let app_weak = app.as_weak();
+    let ev = canvas_events.clone();
+    let aw = app.as_weak();
     app.on_project_save_requested(move || {
-        ev_save.borrow_mut().push(CanvasEvent::SaveProject);
-        if let Some(app) = app_weak.upgrade() { app.window().request_redraw(); }
+        push_ev!(ev, aw, CanvasEvent::SaveProject);
     });
 
-    let ev_load = canvas_events.clone();
-    let app_weak = app.as_weak();
+    let ev = canvas_events.clone();
+    let aw = app.as_weak();
     app.on_project_load_requested(move || {
-        ev_load.borrow_mut().push(CanvasEvent::LoadProject);
-        if let Some(app) = app_weak.upgrade() { app.window().request_redraw(); }
+        push_ev!(ev, aw, CanvasEvent::LoadProject);
     });
 
-    let ev_ora = canvas_events.clone();
-    let app_weak = app.as_weak();
+    let ev = canvas_events.clone();
+    let aw = app.as_weak();
     app.on_export_ora_requested(move || {
-        ev_ora.borrow_mut().push(CanvasEvent::ExportOra);
-        if let Some(app) = app_weak.upgrade() { app.window().request_redraw(); }
+        push_ev!(ev, aw, CanvasEvent::ExportOra);
     });
 
-    let ev_png = canvas_events.clone();
-    let app_weak = app.as_weak();
+    let ev = canvas_events.clone();
+    let aw = app.as_weak();
     app.on_export_png_requested(move || {
-        ev_png.borrow_mut().push(CanvasEvent::ExportPng);
-        if let Some(app) = app_weak.upgrade() { app.window().request_redraw(); }
+        push_ev!(ev, aw, CanvasEvent::ExportPng);
     });
 
     app.run()?;

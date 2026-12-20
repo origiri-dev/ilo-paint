@@ -1,8 +1,9 @@
 use glam::Vec2;
+use serde::{Deserialize, Serialize};
 
 /// A cubic Bézier curve segment defined on [0, 1] x [0, 1] with control points
 /// P0 = (0, 0), P1 = (x1, y1), P2 = (x2, y2), P3 = (1, 1).
-#[derive(Clone, Copy, Debug, PartialEq)]
+#[derive(Clone, Copy, Debug, PartialEq, Serialize, Deserialize)]
 pub struct BezierCurve {
     pub p1: Vec2,
     pub p2: Vec2,

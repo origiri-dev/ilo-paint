@@ -43,7 +43,7 @@ export component CanvasPane inherits FocusScope {
     callback canvas-eyedropper(length, length);
     callback brush-size-changed(float);
     callback brush-smoother-changed(string);
-    callback preset-selected(string);
+    callback brush-cycle-requested();
     callback color-selected(color);
 
     callback project-save-requested();
@@ -214,24 +214,7 @@ export component CanvasPane inherits FocusScope {
 
                 ActionButton {
                     text: root.brush-preset-name;
-                    clicked => {
-                        if (root.brush-preset-name == "Ink Pen" || root.brush-preset-name == "Hard Round") {
-                            root.brush-preset-name = "Soft Airbrush";
-                        } else if (root.brush-preset-name == "Soft Airbrush") {
-                            root.brush-preset-name = "Chalk / Pencil";
-                        } else if (root.brush-preset-name == "Chalk / Pencil" || root.brush-preset-name == "Pencil") {
-                            root.brush-preset-name = "Calligraphy Chisel";
-                        } else if (root.brush-preset-name == "Calligraphy Chisel" || root.brush-preset-name == "Calligraphy") {
-                            root.brush-preset-name = "Watercolor Wet";
-                        } else if (root.brush-preset-name == "Watercolor Wet") {
-                            root.brush-preset-name = "Oil Paint Smudge";
-                        } else if (root.brush-preset-name == "Oil Paint Smudge") {
-                            root.brush-preset-name = "Eraser";
-                        } else {
-                            root.brush-preset-name = "Ink Pen";
-                        }
-                        root.preset-selected(root.brush-preset-name);
-                    }
+                    clicked => { root.brush-cycle-requested(); }
                 }
 
                 Text {

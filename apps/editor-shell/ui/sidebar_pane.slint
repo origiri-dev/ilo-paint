@@ -2,6 +2,7 @@ import { Tokens, Ground } from "@origiri/tokens.slint";
 import {
     ActionButton,
     AdaptiveToggleGroup,
+    Badge,
     ButtonEmphasis,
     IconButton,
     PressableWash,
@@ -13,11 +14,12 @@ import {
     ValueSlider,
 } from "@origiri/widgets.slint";
 import { Icon, TablerIcons } from "@origiri-icons/icons.slint";
-import { LayerRow } from "types.slint";
+import { BrushRow, LayerRow } from "types.slint";
 
 component PresetRow inherits PressableWash {
-    in property <image> icon;
+    in property <string> icon-name: "brush";
     in property <string> label;
+    in property <string> badge-text: "";
 
     ground: Ground.surface;
     focus-ring-inset: true;
@@ -32,7 +34,14 @@ component PresetRow inherits PressableWash {
         VerticalLayout {
             alignment: center;
             Icon {
-                source: root.icon;
+                source: root.icon-name == "fountain" ? TablerIcons.fountain
+                    : root.icon-name == "pencil" ? TablerIcons.pencil
+                    : root.icon-name == "spray" ? TablerIcons.spray
+                    : root.icon-name == "writing" ? TablerIcons.writing
+                    : root.icon-name == "droplet" ? TablerIcons.droplet
+                    : root.icon-name == "palette" ? TablerIcons.palette
+                    : root.icon-name == "eraser" ? TablerIcons.eraser
+                    : TablerIcons.brush;
                 colorize: root.selected ? Tokens.accent : Tokens.on(Ground.surface).text-secondary;
                 width: 15px;
                 height: 15px;
@@ -48,6 +57,14 @@ component PresetRow inherits PressableWash {
             vertical-alignment: center;
             overflow: elide;
         }
+
+        if root.badge-text != "": VerticalLayout {
+            alignment: center;
+            Badge {
+                text: root.badge-text;
+                variant: "neutral";
+            }
+        }
     }
 }
 
@@ -58,8 +75,11 @@ export component SidebarPane inherits Rectangle {
     in-out property <string> sidebar-tab: "layers";
     in property <[LayerRow]> layer-rows: [];
     in property <int> active-layer-index: 0;
+    in property <[BrushRow]> brush-rows: [];
+    in property <string> active-brush-id: "g-pen";
 
-    in-out property <string> brush-preset-name: "Ink Pen";
+    in-out property <string> brush-tip-id: "round";
+    in-out property <string> brush-grain-id: "none";
     in-out property <float> brush-size: 16.0;
     in-out property <float> brush-hardness: 0.8;
     in-out property <float> brush-spacing: 0.12;
@@ -79,7 +99,12 @@ export component SidebarPane inherits Rectangle {
     callback layer-blend-mode-cycle(int);
     callback layer-opacity-changed(int, float);
 
-    callback preset-selected(string);
+    callback brush-selected(string);
+    callback brush-duplicate-requested(string);
+    callback brush-save-requested();
+    callback brush-delete-requested(string);
+    callback brush-tip-changed(string);
+    callback brush-grain-changed(string);
     callback brush-size-changed(float);
     callback brush-hardness-changed(float);
     callback brush-spacing-changed(float);
@@ -224,68 +249,70 @@ export component SidebarPane inherits Rectangle {
                 alignment: start;
 
                 Section {
-                    title: "Brush Presets";
+                    title: "Sub-Tools & Presets";
                     compact: true;
                     collapsible: true;
+
+                    HorizontalLayout {
+                        spacing: Tokens.spacing-small;
+                        alignment: start;
+
+                        ActionButton {
+                            text: "Duplicate";
+                            clicked => { root.brush-duplicate-requested(root.active-brush-id); }
+                        }
+
+                        ActionButton {
+                            text: "Save";
+                            emphasis: ButtonEmphasis.primary;
+                            clicked => { root.brush-save-requested(); }
+                        }
+
+                        ActionButton {
+                            text: "Delete";
+                            emphasis: ButtonEmphasis.destructive;
+                            clicked => { root.brush-delete-requested(root.active-brush-id); }
+                        }
+                    }
 
                     VerticalLayout {
                         spacing: Tokens.spacing-small / 2;
 
-                        PresetRow {
-                            icon: TablerIcons.fountain;
-                            label: "Ink Pen (Inking & Lineart)";
-                            selected: root.brush-preset-name == "Ink Pen" || root.brush-preset-name == "Hard Round";
-                            clicked => { root.preset-selected("Ink Pen"); }
-                        }
-                        PresetRow {
-                            icon: TablerIcons.spray;
-                            label: "Soft Airbrush (Continuous Spray)";
-                            selected: root.brush-preset-name == "Soft Airbrush";
-                            clicked => { root.preset-selected("Soft Airbrush"); }
-                        }
-                        PresetRow {
-                            icon: TablerIcons.pencil;
-                            label: "Chalk / Pencil (Paper Tooth)";
-                            selected: root.brush-preset-name == "Chalk / Pencil" || root.brush-preset-name == "Pencil";
-                            clicked => { root.preset-selected("Chalk / Pencil"); }
-                        }
-                        PresetRow {
-                            icon: TablerIcons.writing;
-                            label: "Calligraphy Chisel (Elliptic)";
-                            selected: root.brush-preset-name == "Calligraphy Chisel" || root.brush-preset-name == "Calligraphy";
-                            clicked => { root.preset-selected("Calligraphy Chisel"); }
-                        }
-                        PresetRow {
-                            icon: TablerIcons.droplet;
-                            label: "Watercolor Wet (Wet Edge)";
-                            selected: root.brush-preset-name == "Watercolor Wet";
-                            clicked => { root.preset-selected("Watercolor Wet"); }
-                        }
-                        PresetRow {
-                            icon: TablerIcons.palette;
-                            label: "Oil Paint Smudge (Color Pickup)";
-                            selected: root.brush-preset-name == "Oil Paint Smudge";
-                            clicked => { root.preset-selected("Oil Paint Smudge"); }
-                        }
-                        PresetRow {
-                            icon: TablerIcons.eraser;
-                            label: "Eraser";
-                            selected: root.brush-preset-name == "Eraser";
-                            clicked => { root.preset-selected("Eraser"); }
+                        for b in root.brush-rows: PresetRow {
+                            icon-name: b.icon;
+                            label: b.name;
+                            badge-text: b.category;
+                            selected: b.active;
+                            clicked => { root.brush-selected(b.id); }
                         }
                     }
                 }
 
                 Section {
-                    title: "Tip Geometry";
+                    title: "Tip Shape & Geometry";
                     compact: true;
                     collapsible: true;
 
+                    AdaptiveToggleGroup {
+                        width: 100%;
+                        items: [
+                            { id: "round", label: "Round" },
+                            { id: "gaussian", label: "Gaussian" },
+                            { id: "flat_chisel", label: "Chisel" },
+                            { id: "bristle", label: "Bristle" },
+                            { id: "chalk", label: "Chalk" },
+                            { id: "flat_bristle", label: "Flat Bristle" },
+                            { id: "splatter", label: "Splatter" },
+                        ];
+                        selected-id <=> root.brush-tip-id;
+                        selected(id) => { root.brush-tip-changed(id); }
+                    }
+
                     ValueSlider {
-                        label: "Radius (px)";
+                        label: "Diameter (px)";
                         value <=> root.brush-size;
                         minimum: 2.0;
-                        maximum: 120.0;
+                        maximum: 200.0;
                         step: 1.0;
                         decimals: 0;
                         value-changed(v) => { root.brush-size-changed(v); }
@@ -330,9 +357,32 @@ export component SidebarPane inherits Rectangle {
                 }
 
                 Section {
-                    title: "Wet Paint & Color Pickup";
+                    title: "Paper Grain & Wet Paint";
                     compact: true;
                     collapsible: true;
+
+                    AdaptiveToggleGroup {
+                        width: 100%;
+                        items: [
+                            { id: "none", label: "No Grain" },
+                            { id: "sketch_tooth", label: "Sketchbook" },
+                            { id: "watercolor_cold_press", label: "Watercolor" },
+                            { id: "canvas_weave", label: "Canvas" },
+                            { id: "procedural", label: "Procedural" },
+                        ];
+                        selected-id <=> root.brush-grain-id;
+                        selected(id) => { root.brush-grain-changed(id); }
+                    }
+
+                    ValueSlider {
+                        label: "Paper Tooth Grain";
+                        value <=> root.brush-grain-depth;
+                        minimum: 0.0;
+                        maximum: 1.0;
+                        step: 0.05;
+                        decimals: 2;
+                        value-changed(v) => { root.brush-grain-depth-changed(v); }
+                    }
 
                     ValueSlider {
                         label: "Smudge Rate";
@@ -362,16 +412,6 @@ export component SidebarPane inherits Rectangle {
                         step: 0.05;
                         decimals: 2;
                         value-changed(v) => { root.brush-wet-edge-changed(v); }
-                    }
-
-                    ValueSlider {
-                        label: "Paper Tooth Grain";
-                        value <=> root.brush-grain-depth;
-                        minimum: 0.0;
-                        maximum: 1.0;
-                        step: 0.05;
-                        decimals: 2;
-                        value-changed(v) => { root.brush-grain-depth-changed(v); }
                     }
                 }
 

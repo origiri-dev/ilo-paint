@@ -1,8 +1,9 @@
 use glam::Vec2;
+use serde::{Deserialize, Serialize};
 use std::time::Duration;
 
 /// The physical or procedural sensor modulating dynamic brush options.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, Serialize, Deserialize)]
 pub enum SensorKind {
     /// Stylus contact force [0.0, 1.0].
     Pressure,

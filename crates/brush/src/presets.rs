@@ -73,6 +73,7 @@ impl BrushPreset {
                     delay_radius: 10.0,
                     smoothness: 0.75,
                 },
+                ..Default::default()
             },
             Self::SoftAirbrush => BrushSettings {
                 radius: size * 1.5,
@@ -103,6 +104,7 @@ impl BrushPreset {
                 scatter_dynamic: None,
                 spacing_dynamic: None,
                 smoothing: SmoothingMode::Weighted { factor: 0.25 },
+                ..Default::default()
             },
             Self::Pencil => BrushSettings {
                 radius: size * 0.85,
@@ -133,6 +135,7 @@ impl BrushPreset {
                 scatter_dynamic: None,
                 spacing_dynamic: None,
                 smoothing: SmoothingMode::Weighted { factor: 0.15 },
+                ..Default::default()
             },
             Self::Calligraphy => BrushSettings {
                 radius: size * 1.25,
@@ -166,6 +169,7 @@ impl BrushPreset {
                     delay_radius: 14.0,
                     smoothness: 0.85,
                 },
+                ..Default::default()
             },
             Self::Watercolor => BrushSettings {
                 radius: size * 1.3,
@@ -196,6 +200,7 @@ impl BrushPreset {
                 scatter_dynamic: None,
                 spacing_dynamic: None,
                 smoothing: SmoothingMode::Weighted { factor: 0.3 },
+                ..Default::default()
             },
             Self::OilSmudge => BrushSettings {
                 radius: size * 1.1,
@@ -229,6 +234,7 @@ impl BrushPreset {
                     delay_radius: 8.0,
                     smoothness: 0.7,
                 },
+                ..Default::default()
             },
             Self::Eraser => BrushSettings {
                 radius: size * 1.5,
@@ -259,6 +265,7 @@ impl BrushPreset {
                 scatter_dynamic: None,
                 spacing_dynamic: None,
                 smoothing: SmoothingMode::Weighted { factor: 0.25 },
+                ..Default::default()
             },
         }
     }

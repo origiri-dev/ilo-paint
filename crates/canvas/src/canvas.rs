@@ -99,6 +99,33 @@ impl Canvas {
         &mut self.layers[self.active_layer_idx]
     }
 
+    /// Uploads custom/built-in brush tip images and seamless paper grain textures to the GPU dab pipeline.
+    pub fn load_brush_textures(
+        &mut self,
+        device: &wgpu::Device,
+        queue: &wgpu::Queue,
+        tips: &[laminis_brush::GrayscaleTexture],
+        grains: &[laminis_brush::GrayscaleTexture],
+    ) {
+        self.dab_pipeline.load_textures(device, queue, tips, grains);
+    }
+
+    /// Resolves a `BrushTipKind` to its GPU array layer index (`None` for procedural tips).
+    pub fn resolve_tip_index(&self, tip: &laminis_brush::BrushTipKind) -> Option<u32> {
+        match tip {
+            laminis_brush::BrushTipKind::Textured { id } => self.dab_pipeline.tip_index(id),
+            _ => None,
+        }
+    }
+
+    /// Resolves a `PaperGrainKind` to its GPU array layer index (`None` for none/procedural).
+    pub fn resolve_grain_index(&self, grain: &laminis_brush::PaperGrainKind) -> Option<u32> {
+        match grain {
+            laminis_brush::PaperGrainKind::Textured { id } => self.dab_pipeline.grain_index(id),
+            _ => None,
+        }
+    }
+
     /// Marks every tile currently occupied by any layer or cached composite as dirty.
     pub fn mark_all_occupied_dirty(&mut self) {
         let mut coords: HashSet<TileCoord> = self.composite_tiles.coords().collect();

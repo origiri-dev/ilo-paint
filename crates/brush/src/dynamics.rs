@@ -1,13 +1,15 @@
 
+use serde::{Deserialize, Serialize};
+
 /// A point along a dynamic curve from input [0.0, 1.0] to output [0.0, 1.0].
-#[derive(Clone, Copy, Debug, PartialEq)]
+#[derive(Clone, Copy, Debug, PartialEq, Serialize, Deserialize)]
 pub struct CurvePoint {
     pub input: f32,
     pub output: f32,
 }
 
 /// A monotonic spline curve for response evaluation (e.g. pressure curves).
-#[derive(Clone, Debug, PartialEq)]
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub struct DynamicsCurve {
     points: Vec<CurvePoint>,
 }
@@ -71,7 +73,8 @@ impl DynamicsCurve {
 }
 
 /// Dynamic properties configured for a brush.
-#[derive(Clone, Debug, PartialEq)]
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(default)]
 pub struct BrushDynamics {
     /// Whether pen pressure scales the dab size.
     pub pressure_size: bool,

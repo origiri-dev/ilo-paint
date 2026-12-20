@@ -1,8 +1,9 @@
+use serde::{Deserialize, Serialize};
 use crate::curve::BezierCurve;
 use crate::sensor::{SensorKind, SensorSnapshot};
 
 /// A single sensor channel that modulates a property through a Bézier curve.
-#[derive(Clone, Copy, Debug, PartialEq)]
+#[derive(Clone, Copy, Debug, PartialEq, Serialize, Deserialize)]
 pub struct DynamicChannel {
     pub sensor: SensorKind,
     pub curve: BezierCurve,
@@ -26,7 +27,7 @@ impl DynamicChannel {
 
 /// A dynamic setting that modulates a scalar property (size, opacity, flow)
 /// between a minimum ratio and its base value.
-#[derive(Clone, Debug, PartialEq)]
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub struct DynamicSetting {
     pub channels: Vec<DynamicChannel>,
     pub min_ratio: f32,

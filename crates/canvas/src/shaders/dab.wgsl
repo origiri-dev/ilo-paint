@@ -3,12 +3,15 @@ struct TileDabUniforms {
     tile_size: vec2<f32>,
 };
 
-@group(0) @binding(0)
-var<uniform> u_tile: TileDabUniforms;
+@group(0) @binding(0) var<uniform> u_tile: TileDabUniforms;
+@group(0) @binding(1) var t_tips: texture_2d_array<f32>;
+@group(0) @binding(2) var s_tip: sampler;
+@group(0) @binding(3) var t_grains: texture_2d_array<f32>;
+@group(0) @binding(4) var s_grain: sampler;
 
 struct VertexInput {
     @builtin(vertex_index) vertex_index: u32,
-    // Instance attributes
+    // Instance attributes (64 bytes)
     @location(0) inst_pos: vec2<f32>,
     @location(1) inst_radius: f32,
     @location(2) inst_hardness: f32,
@@ -19,6 +22,8 @@ struct VertexInput {
     @location(7) inst_grain_scale: f32,
     @location(8) inst_grain_depth: f32,
     @location(9) inst_wet_edge: f32,
+    @location(10) inst_tip_tex_index: f32,
+    @location(11) inst_grain_tex_index: f32,
 };
 
 struct VertexOutput {
@@ -32,6 +37,8 @@ struct VertexOutput {
     @location(6) world_pixel: vec2<f32>,
     @location(7) @interpolate(flat) grain_depth: f32,
     @location(8) @interpolate(flat) wet_edge: f32,
+    @location(9) @interpolate(flat) tip_tex_index: f32,
+    @location(10) @interpolate(flat) grain_tex_index: f32,
 };
 
 fn srgb_channel_to_linear(c: f32) -> f32 {
@@ -90,6 +97,8 @@ fn vs_main(in: VertexInput) -> VertexOutput {
     out.world_pixel = pixel_pos;
     out.grain_depth = in.inst_grain_depth;
     out.wet_edge = in.inst_wet_edge;
+    out.tip_tex_index = in.inst_tip_tex_index;
+    out.grain_tex_index = in.inst_grain_tex_index;
     return out;
 }
 
@@ -110,30 +119,48 @@ fn paper_tooth(coord: vec2<f32>, scale: f32) -> f32 {
 @fragment
 fn fs_main(in: VertexOutput) -> @location(0) vec4<f32> {
     let dist = length(in.uv);
-    if (dist > 1.0) {
-        discard;
-    }
+    // Evaluate texture samples uniformly before any conditional discard
+    let tip_uv = in.uv * 0.5 + vec2<f32>(0.5, 0.5);
+    let tip_layer = max(i32(round(in.tip_tex_index)), 0);
+    let sampled_tip = textureSample(t_tips, s_tip, tip_uv, tip_layer).r;
+
+    let grain_uv = fract(in.world_pixel * max(in.grain_scale, 0.1) / 256.0);
+    let grain_layer = max(i32(round(in.grain_tex_index)), 0);
+    let sampled_grain = textureSample(t_grains, s_grain, grain_uv, grain_layer).r;
 
     var alpha = 1.0;
-    if (in.tip_mode > 1.5 && in.tip_mode < 2.5) {
-        alpha = exp(-3.0 * dist * dist);
+    if (in.tip_tex_index >= -0.5) {
+        // Textured brush tip image (modulated slightly by hardness contrast)
+        let gamma = mix(1.6, 0.65, clamp(in.hardness, 0.0, 1.0));
+        alpha = pow(clamp(sampled_tip, 0.0, 1.0), gamma);
     } else {
-        let edge = clamp(in.hardness * 0.999, 0.0, 0.999);
-        alpha = 1.0 - smoothstep(edge, 1.0, dist);
+        if (dist > 1.0) {
+            discard;
+        }
+        if (in.tip_mode > 1.5 && in.tip_mode < 2.5) {
+            alpha = exp(-3.0 * dist * dist);
+        } else {
+            let edge = clamp(in.hardness * 0.999, 0.0, 0.999);
+            alpha = 1.0 - smoothstep(edge, 1.0, dist);
+        }
     }
 
     if (in.wet_edge > 0.01) {
-        let edge_factor = pow(dist, 2.5);
+        let edge_factor = pow(min(dist, 1.0), 2.5);
         let fringe = 1.0 + in.wet_edge * 2.2 * edge_factor;
         alpha *= fringe;
     }
 
-    if (in.grain_depth > 0.01 || (in.tip_mode > 0.5 && in.tip_mode < 1.5)) {
-        let depth = max(in.grain_depth, select(0.0, 0.65, in.tip_mode > 0.5 && in.tip_mode < 1.5));
-        let tooth = paper_tooth(in.world_pixel, in.grain_scale * 0.25);
-        let grain_mod = smoothstep(0.1, 0.9, tooth);
-        let modulation = mix(1.0, grain_mod * 1.3, depth);
-        alpha *= modulation;
+    if (in.grain_depth > 0.01) {
+        if (in.grain_tex_index >= -0.5) {
+            let modulation = mix(1.0, sampled_grain * 1.25, clamp(in.grain_depth, 0.0, 1.0));
+            alpha *= modulation;
+        } else {
+            let tooth = paper_tooth(in.world_pixel, in.grain_scale * 0.25);
+            let grain_mod = smoothstep(0.1, 0.9, tooth);
+            let modulation = mix(1.0, grain_mod * 1.3, clamp(in.grain_depth, 0.0, 1.0));
+            alpha *= modulation;
+        }
     }
 
     let final_alpha = clamp(in.color.a * alpha, 0.0, 1.0);

@@ -1,12 +1,12 @@
 import { PaneHost, PaneGrounds, PaneCell } from "@origiri/widgets.slint";
 import { Tokens } from "@origiri/tokens.slint";
 
-import { LayerRow } from "types.slint";
+import { BrushRow, LayerRow } from "types.slint";
 import { CanvasPane } from "canvas_pane.slint";
 import { SidebarPane } from "sidebar_pane.slint";
 
 export { Tokens } from "@origiri/tokens.slint";
-export { LayerRow } from "types.slint";
+export { BrushRow, LayerRow } from "types.slint";
 
 export component AppWindow inherits Window {
     title: "Laminis";
@@ -17,6 +17,10 @@ export component AppWindow inherits Window {
     background: Tokens.window-background;
 
     in-out property <image> canvas-image;
+    in-out property <[BrushRow]> brush-rows: [];
+    in-out property <string> active-brush-id: "g-pen";
+    in-out property <string> brush-tip-id: "round";
+    in-out property <string> brush-grain-id: "none";
     in-out property <float> brush-size: 16.0;
     in-out property <float> brush-hardness: 0.8;
     in-out property <float> brush-spacing: 0.12;
@@ -38,7 +42,7 @@ export component AppWindow inherits Window {
     in-out property <bool> transparent-color-active: false;
     in-out property <bool> canvas-flipped-x: false;
     in-out property <string> background-mode-name: "White";
-    in-out property <string> brush-preset-name: "Ink Pen";
+    in-out property <string> brush-preset-name: "G-Pen";
     in-out property <string> sidebar-tab: "layers";
     in-out property <string> status-message: "Ready";
     property <[color]> palette: [
@@ -70,6 +74,14 @@ export component AppWindow inherits Window {
     callback canvas-undo();
     callback canvas-redo();
     callback canvas-eyedropper(length, length);
+
+    callback brush-selected(string);
+    callback brush-cycle-requested();
+    callback brush-duplicate-requested(string);
+    callback brush-save-requested();
+    callback brush-delete-requested(string);
+    callback brush-tip-changed(string);
+    callback brush-grain-changed(string);
     callback brush-size-changed(float);
     callback brush-hardness-changed(float);
     callback brush-spacing-changed(float);
@@ -82,7 +94,6 @@ export component AppWindow inherits Window {
     callback brush-curve-preset-changed(string);
     callback brush-airbrush-toggled(bool);
     callback brush-smoother-changed(string);
-    callback preset-selected(string);
     callback color-selected(color);
 
     callback layer-selected(int);
@@ -150,7 +161,7 @@ export component AppWindow inherits Window {
                 canvas-eyedropper(x, y) => { root.canvas-eyedropper(x, y); }
                 brush-size-changed(v) => { root.brush-size-changed(v); }
                 brush-smoother-changed(m) => { root.brush-smoother-changed(m); }
-                preset-selected(p) => { root.preset-selected(p); }
+                brush-cycle-requested => { root.brush-cycle-requested(); }
                 color-selected(c) => { root.color-selected(c); }
                 project-save-requested => { root.project-save-requested(); }
                 project-load-requested => { root.project-load-requested(); }
@@ -164,7 +175,10 @@ export component AppWindow inherits Window {
                 sidebar-tab <=> root.sidebar-tab;
                 layer-rows: root.layer-rows;
                 active-layer-index: root.active-layer-index;
-                brush-preset-name <=> root.brush-preset-name;
+                brush-rows: root.brush-rows;
+                active-brush-id: root.active-brush-id;
+                brush-tip-id <=> root.brush-tip-id;
+                brush-grain-id <=> root.brush-grain-id;
                 brush-size <=> root.brush-size;
                 brush-hardness <=> root.brush-hardness;
                 brush-spacing <=> root.brush-spacing;
@@ -183,7 +197,12 @@ export component AppWindow inherits Window {
                 layer-visibility-toggled(i) => { root.layer-visibility-toggled(i); }
                 layer-blend-mode-cycle(i) => { root.layer-blend-mode-cycle(i); }
                 layer-opacity-changed(i, v) => { root.layer-opacity-changed(i, v); }
-                preset-selected(p) => { root.preset-selected(p); }
+                brush-selected(id) => { root.brush-selected(id); }
+                brush-duplicate-requested(id) => { root.brush-duplicate-requested(id); }
+                brush-save-requested => { root.brush-save-requested(); }
+                brush-delete-requested(id) => { root.brush-delete-requested(id); }
+                brush-tip-changed(id) => { root.brush-tip-changed(id); }
+                brush-grain-changed(id) => { root.brush-grain-changed(id); }
                 brush-size-changed(v) => { root.brush-size-changed(v); }
                 brush-hardness-changed(v) => { root.brush-hardness-changed(v); }
                 brush-spacing-changed(v) => { root.brush-spacing-changed(v); }

@@ -1,8 +1,9 @@
 use glam::Vec2;
+use serde::{Deserialize, Serialize};
 use crate::input::StrokeInput;
 
 /// Smoothing algorithm used for pen/mouse input.
-#[derive(Clone, Copy, Debug, PartialEq)]
+#[derive(Clone, Copy, Debug, PartialEq, Serialize, Deserialize)]
 pub enum SmoothingMode {
     /// Direct pass-through without smoothing.
     None,
