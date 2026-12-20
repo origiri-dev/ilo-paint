@@ -10,9 +10,9 @@ use std::time::Instant;
 use anyhow::Result;
 use glam::Vec2;
 use laminis_brush::{
-    BezierCurve, BrushCategory, BrushLibrary, BrushTipKind, DynamicSetting, PaperGrainKind,
-    SensorKind, SmoothingMode, StrokeInput, StrokePipeline, builtin_grain_textures,
-    builtin_tip_textures,
+    BezierCurve, BrushCategory, BrushLibrary, BrushTipKind, DynamicSetting, GrayscaleTexture,
+    PaperGrainKind, SensorKind, SmoothingMode, StrokeInput, StrokePipeline,
+    builtin_grain_textures, builtin_tip_textures,
 };
 use laminis_canvas::layer::{
     BlendMode, is_hidden_by_collapsed_ancestor, layer_depth,
@@ -22,7 +22,7 @@ use laminis_canvas::{
     TransformParams,
 };
 use laminis_editor_shell::{
-    AppWindow, BrushRow, LayerRow, PaneCell, ShortcutRow, relayout_panes,
+    AppWindow, BrushRow, DocumentTab, LayerRow, PaneCell, ShortcutRow, relayout_panes,
 };
 use laminis_shell_state::{
     ActiveColorSlot, AppPaths, CanvasEvent, KeyCombo, Keymap, PaneState, ShortcutAction, ToolId,
@@ -34,8 +34,35 @@ use slint::{ComponentHandle, ModelRc, VecModel};
 
 const NAV_THUMB_SIZE: u32 = 192;
 
+struct DocumentTabEntry {
+    id: u32,
+    name: String,
+    path: Option<PathBuf>,
+    dirty: bool,
+    autosave_needed: bool,
+    transform_params: TransformParams,
+    /// `None` for the currently active tab (whose `Canvas` lives in `CanvasGpu.canvas`).
+    stored_canvas: Option<Canvas>,
+}
+
+#[derive(Clone)]
+struct LayerClipboard {
+    name: String,
+    width: u32,
+    height: u32,
+    rgba: Vec<u8>,
+}
+
 struct CanvasGpu {
     canvas: Canvas,
+    documents: Vec<DocumentTabEntry>,
+    active_doc_idx: usize,
+    next_doc_id: u32,
+    viewport_size: Vec2,
+    shared_tips: Vec<GrayscaleTexture>,
+    shared_grains: Vec<GrayscaleTexture>,
+    clipboard: Option<LayerClipboard>,
+    current_doc_path: Arc<Mutex<Option<PathBuf>>>,
     bridge: ViewportBridge,
     nav_bridge: ViewportBridge,
     pipeline: StrokePipeline,
@@ -62,6 +89,291 @@ struct CanvasGpu {
 }
 
 impl CanvasGpu {
+    fn any_document_dirty(&self) -> bool {
+        self.document_dirty
+            || self
+                .documents
+                .iter()
+                .enumerate()
+                .any(|(i, d)| i != self.active_doc_idx && d.dirty)
+    }
+
+    fn is_single_pristine_blank(&self) -> bool {
+        self.documents.len() == 1
+            && !self.document_dirty
+            && self.documents[0].path.is_none()
+            && self.canvas.layers.len() == 1
+            && self.canvas.layers[0].tiles.is_empty()
+    }
+
+    fn sync_current_doc_path(&self) {
+        if let Ok(mut guard) = self.current_doc_path.lock() {
+            *guard = self
+                .documents
+                .get(self.active_doc_idx)
+                .and_then(|d| d.path.clone());
+        }
+    }
+
+    fn push_document_tabs_ui(&self, app_weak: &slint::Weak<AppWindow>) {
+        let tabs: Vec<DocumentTab> = self
+            .documents
+            .iter()
+            .enumerate()
+            .map(|(i, d)| DocumentTab {
+                id: d.id as i32,
+                name: d.name.clone().into(),
+                dirty: if i == self.active_doc_idx {
+                    self.document_dirty
+                } else {
+                    d.dirty
+                },
+                active: i == self.active_doc_idx,
+            })
+            .collect();
+        let active_idx = self.active_doc_idx as i32;
+        let active_name = self
+            .documents
+            .get(self.active_doc_idx)
+            .map(|d| d.name.clone())
+            .unwrap_or_else(|| "Untitled".into());
+        let active_dirty = self.document_dirty;
+        let any_dirty = self.any_document_dirty();
+        let app_weak = app_weak.clone();
+
+        let _ = slint::invoke_from_event_loop(move || {
+            if let Some(app) = app_weak.upgrade() {
+                app.set_document_tabs(ModelRc::new(VecModel::from(tabs)));
+                app.set_active_document_index(active_idx);
+                app.set_document_name(active_name.into());
+                app.set_document_dirty(active_dirty);
+                app.set_any_document_dirty(any_dirty);
+            }
+        });
+    }
+
+    /// Pushes all document-specific state (tabs, dimensions, DPI, background, layers,
+    /// selection, transform, viewport metrics) into the Slint UI.
+    fn sync_active_document_ui(&self, app_weak: &slint::Weak<AppWindow>) {
+        self.sync_current_doc_path();
+        self.push_document_tabs_ui(app_weak);
+        push_layer_ui(&self.canvas, app_weak);
+        self.sync_view_metrics(app_weak);
+        self.sync_selection_ui(app_weak);
+        self.sync_transform_ui(app_weak);
+
+        let w = self.canvas.width as i32;
+        let h = self.canvas.height as i32;
+        let d = self.canvas.dpi as i32;
+        let bg_name = self.canvas.background.name();
+        let app_weak = app_weak.clone();
+        let _ = slint::invoke_from_event_loop(move || {
+            if let Some(app) = app_weak.upgrade() {
+                app.set_canvas_width_px(w);
+                app.set_canvas_height_px(h);
+                app.set_canvas_dpi(d);
+                app.set_background_mode_name(bg_name.into());
+            }
+        });
+    }
+
+    /// Creates a new `Canvas` preloaded with the shared brush tip and paper grain arrays.
+    fn create_fresh_canvas(
+        &self,
+        device: &wgpu::Device,
+        queue: &wgpu::Queue,
+        width: u32,
+        height: u32,
+        dpi: u32,
+        bg: CanvasBackground,
+    ) -> Canvas {
+        let mut canvas = Canvas::new(device, width, height, wgpu::TextureFormat::Rgba8Unorm);
+        canvas.dpi = dpi.clamp(72, 1200);
+        canvas.background = bg;
+        canvas.load_brush_textures(device, queue, &self.shared_tips, &self.shared_grains);
+        canvas.transform.viewport_size = self.viewport_size;
+        canvas.transform.fit_to_viewport();
+        canvas
+    }
+
+    /// Switches active document tab in O(1) via `std::mem::replace`.
+    fn switch_to_document(&mut self, index: usize, app_weak: &slint::Weak<AppWindow>) {
+        if index >= self.documents.len() || index == self.active_doc_idx {
+            return;
+        }
+        let prev = self.active_doc_idx;
+        self.documents[prev].dirty = self.document_dirty;
+        self.documents[prev].autosave_needed = self.autosave_needed;
+        self.documents[prev].transform_params = self.transform_params;
+
+        let Some(next_canvas) = self.documents[index].stored_canvas.take() else {
+            return;
+        };
+        let prev_canvas = std::mem::replace(&mut self.canvas, next_canvas);
+        self.documents[prev].stored_canvas = Some(prev_canvas);
+
+        self.active_doc_idx = index;
+        self.document_dirty = self.documents[index].dirty;
+        self.autosave_needed = self.documents[index].autosave_needed;
+        self.transform_params = self.documents[index].transform_params;
+        self.canvas.transform.viewport_size = self.viewport_size;
+        self.apply_active_brush_to_pipeline();
+        self.sync_active_document_ui(app_weak);
+        self.needs_redraw = true;
+        self.nav_dirty = true;
+    }
+
+    /// Opens a brand-new tab with `new_canvas` and makes it active.
+    fn push_and_activate_document(
+        &mut self,
+        new_canvas: Canvas,
+        name: String,
+        path: Option<PathBuf>,
+        dirty: bool,
+        app_weak: &slint::Weak<AppWindow>,
+    ) {
+        let prev = self.active_doc_idx;
+        self.documents[prev].dirty = self.document_dirty;
+        self.documents[prev].autosave_needed = self.autosave_needed;
+        self.documents[prev].transform_params = self.transform_params;
+        let prev_canvas = std::mem::replace(&mut self.canvas, new_canvas);
+        self.documents[prev].stored_canvas = Some(prev_canvas);
+
+        let id = self.next_doc_id;
+        self.next_doc_id += 1;
+        self.documents.push(DocumentTabEntry {
+            id,
+            name,
+            path,
+            dirty,
+            autosave_needed: dirty,
+            transform_params: TransformParams::default(),
+            stored_canvas: None,
+        });
+        self.active_doc_idx = self.documents.len() - 1;
+        self.document_dirty = dirty;
+        self.autosave_needed = dirty;
+        self.transform_params = TransformParams::default();
+        self.apply_active_brush_to_pipeline();
+        self.sync_active_document_ui(app_weak);
+        self.needs_redraw = true;
+        self.nav_dirty = true;
+    }
+
+    /// Closes tab `index`. If it is the only open tab, resets it to a blank `Untitled` document.
+    fn close_document(
+        &mut self,
+        index: usize,
+        device: &wgpu::Device,
+        queue: &wgpu::Queue,
+        app_weak: &slint::Weak<AppWindow>,
+    ) {
+        if index >= self.documents.len() {
+            return;
+        }
+        if self.documents.len() == 1 {
+            self.canvas.reset_document(device, queue, 2048, 2048, 350, CanvasBackground::White);
+            self.documents[0].name = "Untitled".into();
+            self.documents[0].path = None;
+            self.documents[0].dirty = false;
+            self.documents[0].autosave_needed = false;
+            self.document_dirty = false;
+            self.autosave_needed = false;
+            self.transform_params = TransformParams::default();
+            self.sync_active_document_ui(app_weak);
+            self.needs_redraw = true;
+            self.nav_dirty = true;
+            return;
+        }
+
+        if index == self.active_doc_idx {
+            self.documents.remove(index);
+            let next_idx = index.min(self.documents.len() - 1);
+            if let Some(next_canvas) = self.documents[next_idx].stored_canvas.take() {
+                self.canvas = next_canvas;
+            }
+            self.active_doc_idx = next_idx;
+            self.document_dirty = self.documents[next_idx].dirty;
+            self.autosave_needed = self.documents[next_idx].autosave_needed;
+            self.transform_params = self.documents[next_idx].transform_params;
+            self.canvas.transform.viewport_size = self.viewport_size;
+            self.apply_active_brush_to_pipeline();
+            self.sync_active_document_ui(app_weak);
+            self.needs_redraw = true;
+            self.nav_dirty = true;
+        } else {
+            self.documents.remove(index);
+            if index < self.active_doc_idx {
+                self.active_doc_idx -= 1;
+            }
+            self.push_document_tabs_ui(app_weak);
+        }
+    }
+
+    /// Copies the active raster layer (or strictly the pixels inside the active selection)
+    /// into the cross-document clipboard cropped to its tight non-empty bounding box.
+    fn copy_active_layer_or_selection(
+        &mut self,
+        device: &wgpu::Device,
+        queue: &wgpu::Queue,
+    ) -> Option<(u32, u32)> {
+        let idx = self.canvas.active_layer_idx;
+        if self.canvas.layers.get(idx)?.is_folder() {
+            return None;
+        }
+        let layer_name = self.canvas.layers[idx].name.clone();
+        let w = self.canvas.width;
+        let h = self.canvas.height;
+        let mut rgba = self.canvas.read_layer_pixels(idx, device, queue);
+        if self.canvas.selection.active {
+            for (i, &sv) in self.canvas.selection.data.iter().enumerate() {
+                if sv < 128 {
+                    let off = i * 4;
+                    rgba[off..off + 4].fill(0);
+                }
+            }
+        }
+
+        let mut min_x = w;
+        let mut min_y = h;
+        let mut max_x = 0u32;
+        let mut max_y = 0u32;
+        let mut found = false;
+        for y in 0..h {
+            let row = (y * w) as usize;
+            for x in 0..w {
+                if rgba[(row + x as usize) * 4 + 3] > 0 {
+                    min_x = min_x.min(x);
+                    min_y = min_y.min(y);
+                    max_x = max_x.max(x + 1);
+                    max_y = max_y.max(y + 1);
+                    found = true;
+                }
+            }
+        }
+        if !found {
+            return None;
+        }
+
+        let cw = max_x - min_x;
+        let ch = max_y - min_y;
+        let mut cropped = vec![0u8; (cw * ch * 4) as usize];
+        for y in 0..ch {
+            let src = (((min_y + y) * w + min_x) * 4) as usize;
+            let dst = (y * cw * 4) as usize;
+            let row_bytes = (cw * 4) as usize;
+            cropped[dst..dst + row_bytes].copy_from_slice(&rgba[src..src + row_bytes]);
+        }
+
+        self.clipboard = Some(LayerClipboard {
+            name: layer_name,
+            width: cw,
+            height: ch,
+            rgba: cropped,
+        });
+        Some((cw, ch))
+    }
+
     fn sync_selection_ui(&self, app_weak: &slint::Weak<AppWindow>) {
         let active = self.canvas.selection.active;
         let app_weak = app_weak.clone();
@@ -560,7 +872,7 @@ fn main() -> Result<()> {
                 return slint::CloseRequestResponse::HideWindow;
             }
             if let Some(app) = aw.upgrade() {
-                if app.get_document_dirty() {
+                if app.get_any_document_dirty() || app.get_document_dirty() {
                     app.set_unsaved_exit_open(true);
                     return slint::CloseRequestResponse::KeepWindowShown;
                 }
@@ -590,6 +902,7 @@ fn main() -> Result<()> {
     let notifier_app = app.as_weak();
     let setup_brushes_dir = brushes_dir.clone();
     let setup_recovery_path = recovery_path.clone();
+    let setup_doc_path = current_doc_path.clone();
     app.window().set_rendering_notifier(move |state, graphics_api| {
         let slint::GraphicsAPI::WGPU30 { device, queue, .. } = graphics_api else {
             return;
@@ -615,6 +928,22 @@ fn main() -> Result<()> {
 
                 let mut created = CanvasGpu {
                     canvas,
+                    documents: vec![DocumentTabEntry {
+                        id: 1,
+                        name: "Untitled".into(),
+                        path: None,
+                        dirty: false,
+                        autosave_needed: false,
+                        transform_params: TransformParams::default(),
+                        stored_canvas: None,
+                    }],
+                    active_doc_idx: 0,
+                    next_doc_id: 2,
+                    viewport_size: Vec2::new(960.0, 640.0),
+                    shared_tips: tips,
+                    shared_grains: grains,
+                    clipboard: None,
+                    current_doc_path: setup_doc_path.clone(),
                     bridge,
                     nav_bridge,
                     pipeline: StrokePipeline::default(),
@@ -642,13 +971,9 @@ fn main() -> Result<()> {
                 created.apply_active_brush_to_pipeline();
                 created.push_brush_ui(&notifier_app);
                 created.push_color_ui(&notifier_app);
-                created.sync_view_metrics(&notifier_app);
-                push_layer_ui(&created.canvas, &notifier_app);
+                created.sync_active_document_ui(&notifier_app);
 
                 if let Some(app) = notifier_app.upgrade() {
-                    app.set_canvas_width_px(created.canvas.width as i32);
-                    app.set_canvas_height_px(created.canvas.height as i32);
-                    app.set_background_mode_name(created.canvas.background.name().into());
                     app.window().request_redraw();
                 }
                 *notifier_canvas.borrow_mut() = Some(created);
@@ -673,7 +998,8 @@ fn main() -> Result<()> {
                         match ev {
                             CanvasEvent::Resize { width, height } => {
                                 cg.bridge.resize(width, height);
-                                cg.canvas.transform.viewport_size = Vec2::new(width as f32, height as f32);
+                                cg.viewport_size = Vec2::new(width as f32, height as f32);
+                                cg.canvas.transform.viewport_size = cg.viewport_size;
                                 if !cg.initialized {
                                     cg.canvas.transform.fit_to_viewport();
                                     cg.initialized = true;
@@ -1477,34 +1803,62 @@ fn main() -> Result<()> {
                             }
                             CanvasEvent::NewDocument { width, height, dpi, background } => {
                                 let bg = laminis_project::background_from_tag(&background);
-                                cg.canvas.reset_document(device, queue, width, height, dpi, bg);
-                                cg.transform_params = TransformParams::default();
-                                cg.document_dirty = false;
-                                cg.autosave_needed = false;
-                                cg.sync_selection_ui(&notifier_app);
-                                cg.sync_transform_ui(&notifier_app);
-                                cg.sync_cursor_metrics();
-                                cg.needs_redraw = true;
-                                cg.nav_dirty = true;
-                                layers_changed = true;
-                                view_changed = true;
-
-                                let w = cg.canvas.width as i32;
-                                let h = cg.canvas.height as i32;
-                                let d = cg.canvas.dpi as i32;
-                                let bg_name = cg.canvas.background.name();
-                                let app_weak = notifier_app.clone();
-                                let _ = slint::invoke_from_event_loop(move || {
-                                    if let Some(app) = app_weak.upgrade() {
-                                        app.set_canvas_width_px(w);
-                                        app.set_canvas_height_px(h);
-                                        app.set_canvas_dpi(d);
-                                        app.set_background_mode_name(bg_name.into());
-                                        app.set_document_name("Untitled".into());
-                                        app.set_document_dirty(false);
-                                        app.set_status_message(format!("New canvas: {w}×{h} px @ {d} DPI").into());
-                                    }
-                                });
+                                if cg.is_single_pristine_blank() {
+                                    cg.canvas.reset_document(device, queue, width, height, dpi, bg);
+                                    cg.documents[0].name = "Untitled".into();
+                                    cg.documents[0].path = None;
+                                    cg.transform_params = TransformParams::default();
+                                    cg.document_dirty = false;
+                                    cg.autosave_needed = false;
+                                    cg.sync_cursor_metrics();
+                                    cg.sync_active_document_ui(&notifier_app);
+                                    cg.needs_redraw = true;
+                                    cg.nav_dirty = true;
+                                } else {
+                                    let new_canvas = cg.create_fresh_canvas(device, queue, width, height, dpi, bg);
+                                    let title = format!("Untitled {}", cg.next_doc_id);
+                                    cg.push_and_activate_document(new_canvas, title, None, false, &notifier_app);
+                                }
+                                set_status(&notifier_app, format!("New canvas: {width}×{height} px @ {dpi} DPI"));
+                            }
+                            CanvasEvent::SelectDocument { index } => {
+                                cg.switch_to_document(index, &notifier_app);
+                            }
+                            CanvasEvent::CloseDocument { index } => {
+                                cg.close_document(index, device, queue, &notifier_app);
+                            }
+                            CanvasEvent::NextDocument => {
+                                if cg.documents.len() > 1 {
+                                    let next = (cg.active_doc_idx + 1) % cg.documents.len();
+                                    cg.switch_to_document(next, &notifier_app);
+                                }
+                            }
+                            CanvasEvent::CopyLayerOrSelection => {
+                                if let Some((cw, ch)) = cg.copy_active_layer_or_selection(device, queue) {
+                                    set_status(&notifier_app, format!("Copied ({cw}×{ch} px) to clipboard"));
+                                } else {
+                                    set_status(&notifier_app, "Nothing to copy on active layer");
+                                }
+                            }
+                            CanvasEvent::PasteAsNewLayer => {
+                                if let Some(cb) = cg.clipboard.clone() {
+                                    let name = format!("{} (Pasted)", cb.name);
+                                    cg.canvas.import_image_as_layer(
+                                        device,
+                                        queue,
+                                        &name,
+                                        cb.width,
+                                        cb.height,
+                                        &cb.rgba,
+                                    );
+                                    cg.needs_redraw = true;
+                                    cg.nav_dirty = true;
+                                    layers_changed = true;
+                                    mark_dirty = true;
+                                    set_status(&notifier_app, format!("Pasted layer ({}×{} px)", cb.width, cb.height));
+                                } else {
+                                    set_status(&notifier_app, "Clipboard is empty");
+                                }
                             }
                             CanvasEvent::SaveProjectToPath { path, quit_after } => {
                                 let res = laminis_project::save_canvas_v2(&mut cg.canvas, device, queue, &path);
@@ -1519,12 +1873,18 @@ fn main() -> Result<()> {
                                             .file_name()
                                             .map(|n| n.to_string_lossy().to_string())
                                             .unwrap_or_else(|| "project.laminis".into());
+                                        if let Some(slot) = cg.documents.get_mut(cg.active_doc_idx) {
+                                            slot.name = file_name;
+                                            slot.path = Some(path.clone());
+                                            slot.dirty = false;
+                                            slot.autosave_needed = false;
+                                        }
+                                        cg.sync_current_doc_path();
+                                        cg.push_document_tabs_ui(&notifier_app);
                                         let msg = format!("Saved: {}", path.display());
                                         let app_weak = notifier_app.clone();
                                         let _ = slint::invoke_from_event_loop(move || {
                                             if let Some(app) = app_weak.upgrade() {
-                                                app.set_document_name(file_name.into());
-                                                app.set_document_dirty(false);
                                                 app.set_status_message(msg.into());
                                             }
                                             if quit_after {
@@ -1538,14 +1898,36 @@ fn main() -> Result<()> {
                                 }
                             }
                             CanvasEvent::OpenFileFromPath { path, is_recovery } => {
+                                // If already open in another tab, just focus that tab
+                                if !is_recovery {
+                                    if let Some(existing_idx) = cg
+                                        .documents
+                                        .iter()
+                                        .position(|d| d.path.as_ref() == Some(&path))
+                                    {
+                                        cg.switch_to_document(existing_idx, &notifier_app);
+                                        set_status(&notifier_app, format!("Switched to open tab: {}", path.display()));
+                                        continue;
+                                    }
+                                }
+
                                 let ext = path
                                     .extension()
                                     .and_then(|e| e.to_str())
                                     .map(|s| s.to_ascii_lowercase())
                                     .unwrap_or_default();
+
+                                let open_in_new_tab = !is_recovery && !cg.is_single_pristine_blank();
+                                let mut target_canvas = if open_in_new_tab {
+                                    Some(cg.create_fresh_canvas(device, queue, 2048, 2048, 350, CanvasBackground::White))
+                                } else {
+                                    None
+                                };
+                                let canvas_ref = target_canvas.as_mut().unwrap_or(&mut cg.canvas);
+
                                 let load_result: Result<String, String> = match ext.as_str() {
                                     "laminis" => laminis_project::load_canvas_from_laminis(
-                                        &mut cg.canvas,
+                                        canvas_ref,
                                         device,
                                         queue,
                                         &path,
@@ -1554,7 +1936,7 @@ fn main() -> Result<()> {
                                     .map_err(|e| format!("Load failed: {e}")),
                                     "ora" => laminis_project::load_ora(&path)
                                         .map(|doc| {
-                                            cg.canvas.reset_document(
+                                            canvas_ref.reset_document(
                                                 device,
                                                 queue,
                                                 doc.width,
@@ -1562,13 +1944,13 @@ fn main() -> Result<()> {
                                                 350,
                                                 CanvasBackground::White,
                                             );
-                                            laminis_project::load_ora_into_canvas(&mut cg.canvas, &doc, device, queue);
+                                            laminis_project::load_ora_into_canvas(canvas_ref, &doc, device, queue);
                                             format!("Loaded .ora: {}", path.display())
                                         })
                                         .map_err(|e| format!("ORA load failed: {e}")),
                                     _ => laminis_project::load_image_file(&path)
                                         .map(|(w, h, rgba)| {
-                                            cg.canvas.reset_document(
+                                            canvas_ref.reset_document(
                                                 device,
                                                 queue,
                                                 w,
@@ -1576,7 +1958,7 @@ fn main() -> Result<()> {
                                                 300,
                                                 CanvasBackground::White,
                                             );
-                                            cg.canvas.write_layer_pixels(0, device, queue, &rgba);
+                                            canvas_ref.write_layer_pixels(0, device, queue, &rgba);
                                             format!("Opened image ({w}×{h}): {}", path.display())
                                         })
                                         .map_err(|e| format!("Image load failed: {e}")),
@@ -1584,21 +1966,7 @@ fn main() -> Result<()> {
 
                                 match load_result {
                                     Ok(status) => {
-                                        cg.transform_params = TransformParams::default();
-                                        cg.document_dirty = is_recovery;
-                                        cg.autosave_needed = false;
-                                        cg.sync_selection_ui(&notifier_app);
-                                        cg.sync_transform_ui(&notifier_app);
-                                        cg.sync_cursor_metrics();
-                                        cg.needs_redraw = true;
-                                        cg.nav_dirty = true;
-                                        layers_changed = true;
-                                        view_changed = true;
-
-                                        let w = cg.canvas.width as i32;
-                                        let h = cg.canvas.height as i32;
-                                        let d = cg.canvas.dpi as i32;
-                                        let bg_name = cg.canvas.background.name();
+                                        let is_laminis = ext == "laminis" && !is_recovery;
                                         let doc_name = if is_recovery {
                                             "Recovered".to_string()
                                         } else {
@@ -1606,18 +1974,31 @@ fn main() -> Result<()> {
                                                 .map(|n| n.to_string_lossy().to_string())
                                                 .unwrap_or_else(|| "Untitled".into())
                                         };
-                                        let app_weak = notifier_app.clone();
-                                        let _ = slint::invoke_from_event_loop(move || {
-                                            if let Some(app) = app_weak.upgrade() {
-                                                app.set_canvas_width_px(w);
-                                                app.set_canvas_height_px(h);
-                                                app.set_canvas_dpi(d);
-                                                app.set_background_mode_name(bg_name.into());
-                                                app.set_document_name(doc_name.into());
-                                                app.set_document_dirty(is_recovery);
-                                                app.set_status_message(status.into());
+                                        let doc_path_opt = if is_laminis { Some(path.clone()) } else { None };
+                                        if let Some(new_canvas) = target_canvas {
+                                            cg.push_and_activate_document(
+                                                new_canvas,
+                                                doc_name,
+                                                doc_path_opt,
+                                                is_recovery,
+                                                &notifier_app,
+                                            );
+                                        } else {
+                                            if let Some(slot) = cg.documents.get_mut(cg.active_doc_idx) {
+                                                slot.name = doc_name;
+                                                slot.path = doc_path_opt;
+                                                slot.dirty = is_recovery;
+                                                slot.autosave_needed = false;
                                             }
-                                        });
+                                            cg.transform_params = TransformParams::default();
+                                            cg.document_dirty = is_recovery;
+                                            cg.autosave_needed = false;
+                                            cg.sync_cursor_metrics();
+                                            cg.sync_active_document_ui(&notifier_app);
+                                            cg.needs_redraw = true;
+                                            cg.nav_dirty = true;
+                                        }
+                                        set_status(&notifier_app, status);
                                     }
                                     Err(err) => set_status(&notifier_app, err),
                                 }
@@ -1695,13 +2076,12 @@ fn main() -> Result<()> {
                             let was_dirty = cg.document_dirty;
                             cg.document_dirty = true;
                             cg.autosave_needed = true;
+                            if let Some(slot) = cg.documents.get_mut(cg.active_doc_idx) {
+                                slot.dirty = true;
+                                slot.autosave_needed = true;
+                            }
                             if !was_dirty {
-                                let app_weak = notifier_app.clone();
-                                let _ = slint::invoke_from_event_loop(move || {
-                                    if let Some(app) = app_weak.upgrade() {
-                                        app.set_document_dirty(true);
-                                    }
-                                });
+                                cg.push_document_tabs_ui(&notifier_app);
                             }
                         }
                     }
@@ -1976,6 +2356,13 @@ fn main() -> Result<()> {
             let mapped = match action {
                 ShortcutAction::Undo => CanvasEvent::Undo,
                 ShortcutAction::Redo | ShortcutAction::RedoAlt => CanvasEvent::Redo,
+                ShortcutAction::CopyLayer => CanvasEvent::CopyLayerOrSelection,
+                ShortcutAction::PasteLayer => CanvasEvent::PasteAsNewLayer,
+                ShortcutAction::CloseDocument => {
+                    let active = aw.upgrade().map(|a| a.get_active_document_index().max(0) as usize).unwrap_or(0);
+                    CanvasEvent::CloseDocument { index: active }
+                }
+                ShortcutAction::NextDocument => CanvasEvent::NextDocument,
                 ShortcutAction::NewCanvas
                 | ShortcutAction::SaveProject
                 | ShortcutAction::SaveProjectAs
@@ -2091,6 +2478,37 @@ fn main() -> Result<()> {
     let aw = app.as_weak();
     app.on_canvas_resized(move |w, h| {
         push_ev!(ev, aw, CanvasEvent::Resize { width: (w as u32).max(1), height: (h as u32).max(1) });
+    });
+
+    {
+        let crect = canvas_rect.clone();
+        app.on_canvas_bounds_changed(move |x, y, w, h| {
+            *crect.borrow_mut() = Rect { x, y, w, h };
+        });
+    }
+
+    let ev = canvas_events.clone();
+    let aw = app.as_weak();
+    app.on_document_selected(move |idx| {
+        push_ev!(ev, aw, CanvasEvent::SelectDocument { index: idx.max(0) as usize });
+    });
+
+    let ev = canvas_events.clone();
+    let aw = app.as_weak();
+    app.on_document_closed(move |idx| {
+        push_ev!(ev, aw, CanvasEvent::CloseDocument { index: idx.max(0) as usize });
+    });
+
+    let ev = canvas_events.clone();
+    let aw = app.as_weak();
+    app.on_edit_copy_requested(move || {
+        push_ev!(ev, aw, CanvasEvent::CopyLayerOrSelection);
+    });
+
+    let ev = canvas_events.clone();
+    let aw = app.as_weak();
+    app.on_edit_paste_requested(move || {
+        push_ev!(ev, aw, CanvasEvent::PasteAsNewLayer);
     });
 
     let ev = canvas_events.clone();

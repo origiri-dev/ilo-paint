@@ -185,6 +185,7 @@ impl KeyCombo {
 pub fn normalize_key(raw: &str) -> String {
     match raw {
         " " => "space".to_string(),
+        "\t" => "tab".to_string(),
         "\u{0008}" | "\u{007f}" => "delete".to_string(),
         "+" => "equal".to_string(),
         "=" => "equal".to_string(),
@@ -203,7 +204,11 @@ pub enum ShortcutAction {
     Undo,
     Redo,
     RedoAlt,
+    CopyLayer,
+    PasteLayer,
     NewCanvas,
+    CloseDocument,
+    NextDocument,
     SaveProject,
     SaveProjectAs,
     LoadProject,
@@ -245,7 +250,11 @@ impl ShortcutAction {
             Self::Undo,
             Self::Redo,
             Self::RedoAlt,
+            Self::CopyLayer,
+            Self::PasteLayer,
             Self::NewCanvas,
+            Self::CloseDocument,
+            Self::NextDocument,
             Self::SaveProject,
             Self::SaveProjectAs,
             Self::LoadProject,
@@ -286,7 +295,11 @@ impl ShortcutAction {
             Self::Undo => "undo",
             Self::Redo => "redo",
             Self::RedoAlt => "redo_alt",
+            Self::CopyLayer => "copy_layer",
+            Self::PasteLayer => "paste_layer",
             Self::NewCanvas => "new_canvas",
+            Self::CloseDocument => "close_document",
+            Self::NextDocument => "next_document",
             Self::SaveProject => "save_project",
             Self::SaveProjectAs => "save_project_as",
             Self::LoadProject => "load_project",
@@ -331,7 +344,11 @@ impl ShortcutAction {
             Self::Undo => "Undo",
             Self::Redo => "Redo",
             Self::RedoAlt => "Redo (Alt)",
+            Self::CopyLayer => "Copy Layer / Selection",
+            Self::PasteLayer => "Paste as New Layer",
             Self::NewCanvas => "New Canvas",
+            Self::CloseDocument => "Close Document Tab",
+            Self::NextDocument => "Next Document Tab",
             Self::SaveProject => "Save Project",
             Self::SaveProjectAs => "Save Project As",
             Self::LoadProject => "Open File",
@@ -370,12 +387,14 @@ impl ShortcutAction {
     pub fn category(&self) -> &'static str {
         match self {
             Self::NewCanvas
+            | Self::CloseDocument
+            | Self::NextDocument
             | Self::SaveProject
             | Self::SaveProjectAs
             | Self::LoadProject
             | Self::ExportOra
             | Self::ExportPng => "File",
-            Self::Undo | Self::Redo | Self::RedoAlt => "Edit",
+            Self::Undo | Self::Redo | Self::RedoAlt | Self::CopyLayer | Self::PasteLayer => "Edit",
             Self::ToolPen
             | Self::ToolBrush
             | Self::ToolEraser
@@ -410,7 +429,11 @@ impl ShortcutAction {
             Self::Undo => KeyCombo::ctrl("z"),
             Self::Redo => KeyCombo::ctrl("y"),
             Self::RedoAlt => KeyCombo::ctrl_shift("z"),
+            Self::CopyLayer => KeyCombo::ctrl("c"),
+            Self::PasteLayer => KeyCombo::ctrl("v"),
             Self::NewCanvas => KeyCombo::ctrl("n"),
+            Self::CloseDocument => KeyCombo::ctrl("w"),
+            Self::NextDocument => KeyCombo::ctrl("tab"),
             Self::SaveProject => KeyCombo::ctrl("s"),
             Self::SaveProjectAs => KeyCombo::ctrl_shift("s"),
             Self::LoadProject => KeyCombo::ctrl("o"),
@@ -572,6 +595,10 @@ mod tests {
         assert_eq!(km.match_key("0", false, false, false), Some(ShortcutAction::FitToWindow));
         assert_eq!(km.match_key("0", false, true, false), Some(ShortcutAction::ResetRotation));
         assert_eq!(km.match_key("1", false, false, false), Some(ShortcutAction::Zoom100));
+        assert_eq!(km.match_key("c", true, false, false), Some(ShortcutAction::CopyLayer));
+        assert_eq!(km.match_key("v", true, false, false), Some(ShortcutAction::PasteLayer));
+        assert_eq!(km.match_key("w", true, false, false), Some(ShortcutAction::CloseDocument));
+        assert_eq!(km.match_key("\t", true, false, false), Some(ShortcutAction::NextDocument));
     }
 
     #[test]

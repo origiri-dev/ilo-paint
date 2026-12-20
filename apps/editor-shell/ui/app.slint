@@ -17,7 +17,7 @@ import {
 import { Tokens, Ground } from "@origiri/tokens.slint";
 import { TablerIcons } from "@origiri-icons/icons.slint";
 
-import { BrushRow, LayerRow, ShortcutRow } from "types.slint";
+import { BrushRow, DocumentTab, LayerRow, ShortcutRow } from "types.slint";
 import { CanvasPane } from "canvas_pane.slint";
 import { ColorPane } from "color_pane.slint";
 import { RecoveryDialog, UnsavedExitDialog } from "confirm_modals.slint";
@@ -30,7 +30,7 @@ import { ToolPropertyPane } from "tool_property_pane.slint";
 import { ToolStrip } from "tool_strip.slint";
 
 export { Tokens } from "@origiri/tokens.slint";
-export { BrushRow, LayerRow, ShortcutRow } from "types.slint";
+export { BrushRow, DocumentTab, LayerRow, ShortcutRow } from "types.slint";
 
 export component AppWindow inherits Window {
     title: "Laminis — " + root.document-name + (root.document-dirty ? "*" : "");
@@ -41,8 +41,11 @@ export component AppWindow inherits Window {
     background: Tokens.window-background;
 
     // --- Document & Canvas State ---
+    in-out property <[DocumentTab]> document-tabs: [];
+    in-out property <int> active-document-index: 0;
     in-out property <string> document-name: "Untitled";
     in-out property <bool> document-dirty: false;
+    in-out property <bool> any-document-dirty: false;
     in-out property <int> canvas-dpi: 350;
     in-out property <bool> new-canvas-open: false;
     in-out property <bool> recovery-open: false;
@@ -148,6 +151,11 @@ export component AppWindow inherits Window {
 
     // --- Canvas Callbacks ---
     callback canvas-resized(length, length);
+    callback canvas-bounds-changed(length, length, length, length);
+    callback document-selected(int);
+    callback document-closed(int);
+    callback edit-copy-requested();
+    callback edit-paste-requested();
     callback canvas-stroke-start(length, length, float);
     callback canvas-stroke-move(length, length, float);
     callback canvas-stroke-end(length, length);
@@ -326,6 +334,7 @@ export component AppWindow inherits Window {
                         { id: "new-canvas", label: "New Canvas...  (Ctrl+N)", enabled: true },
                         { id: "open", label: "Open...  (Ctrl+O)", enabled: true },
                         { id: "import-image", label: "Import Image as Layer...", enabled: true },
+                        { id: "close-tab", label: "Close Tab  (Ctrl+W)", enabled: true },
                         { separator: true },
                         { id: "save", label: "Save  (Ctrl+S)", enabled: true },
                         { id: "save-as", label: "Save As...  (Ctrl+Shift+S)", enabled: true },
@@ -340,6 +349,9 @@ export component AppWindow inherits Window {
                     items: [
                         { id: "undo", label: "Undo  (Ctrl+Z)", enabled: true },
                         { id: "redo", label: "Redo  (Ctrl+Y)", enabled: true },
+                        { separator: true },
+                        { id: "copy", label: "Copy Layer / Selection  (Ctrl+C)", enabled: !root.active-layer-is-folder },
+                        { id: "paste", label: "Paste as New Layer  (Ctrl+V)", enabled: true },
                         { separator: true },
                         { id: "transform", label: "Free Transform  (Ctrl+T)", enabled: !root.active-layer-is-folder && !root.active-layer-locked },
                         { id: "delete-selected", label: "Clear Selected  (Del)", enabled: !root.active-layer-is-folder && !root.active-layer-locked },
@@ -414,12 +426,15 @@ export component AppWindow inherits Window {
                 if (item_id == "new-canvas") { root.new-canvas-open = true; return; }
                 else if (item_id == "open") { root.project-load-requested(); }
                 else if (item_id == "import-image") { root.import-image-layer-requested(); }
+                else if (item_id == "close-tab") { root.document-closed(root.active-document-index); }
                 else if (item_id == "save") { root.project-save-requested(); }
                 else if (item_id == "save-as") { root.project-save-as-requested(); }
                 else if (item_id == "export-ora") { root.export-ora-requested(); }
                 else if (item_id == "export-png") { root.export-png-requested(); }
                 else if (item_id == "undo") { root.canvas-undo(); }
                 else if (item_id == "redo") { root.canvas-redo(); }
+                else if (item_id == "copy") { root.edit-copy-requested(); }
+                else if (item_id == "paste") { root.edit-paste-requested(); }
                 else if (item_id == "transform") { root.transform-begin-requested(); }
                 else if (item_id == "select-all") { root.select-all-requested(); }
                 else if (item_id == "deselect") { root.deselect-requested(); }
@@ -645,11 +660,16 @@ export component AppWindow inherits Window {
                 width: 100%;
                 height: 100%;
                 canvas-image: root.canvas-image;
+                document-tabs: root.document-tabs;
                 active-tool: root.active-tool;
                 space-held: root.space-held;
                 transform-active: root.transform-active;
 
+                document-selected(i) => { root.document-selected(i); }
+                document-closed(i) => { root.document-closed(i); }
+                document-new-requested => { root.new-canvas-open = true; }
                 canvas-resized(w, h) => { root.canvas-resized(w, h); }
+                canvas-bounds-changed(x, y, w, h) => { root.canvas-bounds-changed(x, y, w, h); }
                 canvas-stroke-start(x, y, p) => { root.canvas-stroke-start(x, y, p); }
                 canvas-stroke-move(x, y, p) => { root.canvas-stroke-move(x, y, p); }
                 canvas-stroke-end(x, y) => { root.canvas-stroke-end(x, y); }
