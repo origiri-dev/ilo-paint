@@ -24,6 +24,7 @@ origiri-viewport = { workspace = true }
 #= Crates.io
 anyhow = { workspace = true }
 glam = { workspace = true }
+rfd = { workspace = true }
 slint = { workspace = true }
 wgpu = { workspace = true }
 mimalloc = { workspace = true }

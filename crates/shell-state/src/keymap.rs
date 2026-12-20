@@ -203,7 +203,9 @@ pub enum ShortcutAction {
     Undo,
     Redo,
     RedoAlt,
+    NewCanvas,
     SaveProject,
+    SaveProjectAs,
     LoadProject,
     ExportOra,
     ExportPng,
@@ -243,7 +245,9 @@ impl ShortcutAction {
             Self::Undo,
             Self::Redo,
             Self::RedoAlt,
+            Self::NewCanvas,
             Self::SaveProject,
+            Self::SaveProjectAs,
             Self::LoadProject,
             Self::ExportOra,
             Self::ExportPng,
@@ -282,7 +286,9 @@ impl ShortcutAction {
             Self::Undo => "undo",
             Self::Redo => "redo",
             Self::RedoAlt => "redo_alt",
+            Self::NewCanvas => "new_canvas",
             Self::SaveProject => "save_project",
+            Self::SaveProjectAs => "save_project_as",
             Self::LoadProject => "load_project",
             Self::ExportOra => "export_ora",
             Self::ExportPng => "export_png",
@@ -325,10 +331,12 @@ impl ShortcutAction {
             Self::Undo => "Undo",
             Self::Redo => "Redo",
             Self::RedoAlt => "Redo (Alt)",
+            Self::NewCanvas => "New Canvas",
             Self::SaveProject => "Save Project",
-            Self::LoadProject => "Open Project",
+            Self::SaveProjectAs => "Save Project As",
+            Self::LoadProject => "Open File",
             Self::ExportOra => "Export OpenRaster (.ora)",
-            Self::ExportPng => "Export PNG",
+            Self::ExportPng => "Export Image (PNG/JPEG/WebP)",
             Self::ToolPen => "Pen Tool",
             Self::ToolBrush => "Brush Tool",
             Self::ToolEraser => "Eraser Tool",
@@ -361,7 +369,12 @@ impl ShortcutAction {
 
     pub fn category(&self) -> &'static str {
         match self {
-            Self::SaveProject | Self::LoadProject | Self::ExportOra | Self::ExportPng => "File",
+            Self::NewCanvas
+            | Self::SaveProject
+            | Self::SaveProjectAs
+            | Self::LoadProject
+            | Self::ExportOra
+            | Self::ExportPng => "File",
             Self::Undo | Self::Redo | Self::RedoAlt => "Edit",
             Self::ToolPen
             | Self::ToolBrush
@@ -397,9 +410,11 @@ impl ShortcutAction {
             Self::Undo => KeyCombo::ctrl("z"),
             Self::Redo => KeyCombo::ctrl("y"),
             Self::RedoAlt => KeyCombo::ctrl_shift("z"),
+            Self::NewCanvas => KeyCombo::ctrl("n"),
             Self::SaveProject => KeyCombo::ctrl("s"),
+            Self::SaveProjectAs => KeyCombo::ctrl_shift("s"),
             Self::LoadProject => KeyCombo::ctrl("o"),
-            Self::ExportOra => KeyCombo::ctrl_shift("s"),
+            Self::ExportOra => KeyCombo::ctrl_shift("e"),
             Self::ExportPng => KeyCombo::ctrl("e"),
             Self::ToolPen => KeyCombo::key("p"),
             Self::ToolBrush => KeyCombo::key("b"),

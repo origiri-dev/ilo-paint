@@ -6,7 +6,7 @@ pub mod paths;
 pub use keymap::{ActiveColorSlot, KeyCombo, Keymap, ShortcutAction, ToolId};
 pub use paths::AppPaths;
 
-use std::path::Path;
+use std::path::{Path, PathBuf};
 
 use glam::Vec2;
 use laminis_brush::SmoothingMode;
@@ -108,10 +108,13 @@ pub enum CanvasEvent {
     ToggleLayerReference { index: usize },
     ToggleLayerLocked { index: usize },
     ToggleFolderExpanded { index: usize },
-    SaveProject,
-    LoadProject,
-    ExportOra,
-    ExportPng,
+    NewDocument { width: u32, height: u32, dpi: u32, background: String },
+    SaveProjectToPath { path: PathBuf, quit_after: bool },
+    OpenFileFromPath { path: PathBuf, is_recovery: bool },
+    ImportImageLayer { path: PathBuf },
+    ExportImageToPath { path: PathBuf },
+    ExportOraToPath { path: PathBuf },
+    AutosaveToPath { path: PathBuf },
 }
 
 /// Description of a cell layout free of Slint types.

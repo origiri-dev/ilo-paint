@@ -1,0 +1,151 @@
+import { Tokens, Ground } from "@origiri/tokens.slint";
+import {
+    ActionButton,
+    ButtonEmphasis,
+    Raised,
+    Separator,
+} from "@origiri/widgets.slint";
+
+// Startup crash-recovery prompt when an autosave snapshot is found on disk.
+export component RecoveryDialog inherits Rectangle {
+    callback recover-requested();
+    callback discard-requested();
+
+    background: #00000070;
+
+    TouchArea {
+        width: 100%;
+        height: 100%;
+    }
+
+    Raised {
+        x: (parent.width - self.width) / 2;
+        y: (parent.height - self.height) / 2;
+        width: min(440px, parent.width - 48px);
+        height: self.preferred-height;
+
+        VerticalLayout {
+            padding: Tokens.spacing-large;
+            spacing: Tokens.spacing-medium;
+
+            Text {
+                text: "Recover Unsaved Session?";
+                color: Tokens.text-primary;
+                font-size: Tokens.font-size-large;
+                font-weight: 700;
+            }
+
+            Text {
+                text: "An autosaved recovery snapshot from a previous session was found. Would you like to restore your artwork?";
+                color: Tokens.on(Ground.raised).text-secondary;
+                font-size: Tokens.font-size-small;
+                wrap: word-wrap;
+            }
+
+            Separator { ground: Ground.raised; }
+
+            HorizontalLayout {
+                alignment: end;
+                spacing: Tokens.spacing-small;
+
+                ActionButton {
+                    text: "Discard";
+                    emphasis: ButtonEmphasis.destructive;
+                    clicked => { root.discard-requested(); }
+                }
+
+                ActionButton {
+                    text: "Recover Artwork";
+                    emphasis: ButtonEmphasis.primary;
+                    clicked => { root.recover-requested(); }
+                }
+            }
+        }
+    }
+}
+
+// Confirmation prompt when closing the window with unsaved edits.
+export component UnsavedExitDialog inherits Rectangle {
+    in property <string> document-name: "Untitled";
+
+    callback save-and-quit();
+    callback discard-and-quit();
+    callback cancelled();
+
+    background: #00000070;
+
+    TouchArea {
+        width: 100%;
+        height: 100%;
+        clicked => { root.cancelled(); }
+    }
+
+    FocusScope {
+        width: 100%;
+        height: 100%;
+        init => { self.focus(); }
+
+        key-pressed(event) => {
+            if (event.text == Key.Escape) {
+                root.cancelled();
+                return accept;
+            }
+            reject
+        }
+
+        Raised {
+            x: (parent.width - self.width) / 2;
+            y: (parent.height - self.height) / 2;
+            width: min(440px, parent.width - 48px);
+            height: self.preferred-height;
+
+            TouchArea {
+                width: 100%;
+                height: 100%;
+            }
+
+            VerticalLayout {
+                padding: Tokens.spacing-large;
+                spacing: Tokens.spacing-medium;
+
+                Text {
+                    text: "Unsaved Changes";
+                    color: Tokens.text-primary;
+                    font-size: Tokens.font-size-large;
+                    font-weight: 700;
+                }
+
+                Text {
+                    text: "Save changes to \"" + root.document-name + "\" before closing Laminis?";
+                    color: Tokens.on(Ground.raised).text-secondary;
+                    font-size: Tokens.font-size-small;
+                    wrap: word-wrap;
+                }
+
+                Separator { ground: Ground.raised; }
+
+                HorizontalLayout {
+                    alignment: end;
+                    spacing: Tokens.spacing-small;
+
+                    ActionButton {
+                        text: "Cancel";
+                        clicked => { root.cancelled(); }
+                    }
+
+                    ActionButton {
+                        text: "Discard & Quit";
+                        emphasis: ButtonEmphasis.destructive;
+                        clicked => { root.discard-and-quit(); }
+                    }
+
+                    ActionButton {
+                        text: "Save & Quit";
+                        emphasis: ButtonEmphasis.primary;
+                        clicked => { root.save-and-quit(); }
+                    }
+                }
+            }
+        }
+    }
+}

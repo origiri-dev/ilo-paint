@@ -20,8 +20,10 @@ import { TablerIcons } from "@origiri-icons/icons.slint";
 import { BrushRow, LayerRow, ShortcutRow } from "types.slint";
 import { CanvasPane } from "canvas_pane.slint";
 import { ColorPane } from "color_pane.slint";
+import { RecoveryDialog, UnsavedExitDialog } from "confirm_modals.slint";
 import { LayersPane } from "layers_pane.slint";
 import { NavigatorPane } from "navigator_pane.slint";
+import { NewCanvasDialog } from "new_canvas_dialog.slint";
 import { ShortcutDialog } from "shortcut_dialog.slint";
 import { SubToolsPane } from "subtools_pane.slint";
 import { ToolPropertyPane } from "tool_property_pane.slint";
@@ -31,14 +33,20 @@ export { Tokens } from "@origiri/tokens.slint";
 export { BrushRow, LayerRow, ShortcutRow } from "types.slint";
 
 export component AppWindow inherits Window {
-    title: "Laminis";
+    title: "Laminis — " + root.document-name + (root.document-dirty ? "*" : "");
     preferred-width: 1360px;
     preferred-height: 840px;
     min-width: 800px;
     min-height: 520px;
     background: Tokens.window-background;
 
-    // --- Canvas & Navigator State ---
+    // --- Document & Canvas State ---
+    in-out property <string> document-name: "Untitled";
+    in-out property <bool> document-dirty: false;
+    in-out property <int> canvas-dpi: 350;
+    in-out property <bool> new-canvas-open: false;
+    in-out property <bool> recovery-open: false;
+    in-out property <bool> unsaved-exit-open: false;
     in-out property <image> canvas-image;
     in-out property <image> navigator-image;
     in-out property <float> nav-rect-x: 0.0;
@@ -232,11 +240,18 @@ export component AppWindow inherits Window {
     callback layer-locked-toggled(int);
     callback layer-folder-toggled(int);
 
-    // --- File Callbacks ---
+    // --- File & Document Callbacks ---
+    callback new-canvas-created(int, int, int, string);
     callback project-save-requested();
+    callback project-save-as-requested();
     callback project-load-requested();
+    callback import-image-layer-requested();
     callback export-ora-requested();
     callback export-png-requested();
+    callback recovery-accepted();
+    callback recovery-discarded();
+    callback unsaved-save-and-quit();
+    callback unsaved-discard-and-quit();
 
     // Global key handler: manages CSP Space-hold navigation and dispatches
     // rebindable shortcuts through the Rust Keymap.
@@ -246,7 +261,7 @@ export component AppWindow inherits Window {
         init => { self.focus(); }
 
         key-pressed(event) => {
-            if (root.shortcuts-open) {
+            if (root.shortcuts-open || root.new-canvas-open || root.recovery-open || root.unsaved-exit-open) {
                 return reject;
             }
             if (root.transform-active) {
@@ -308,11 +323,15 @@ export component AppWindow inherits Window {
                     id: "file",
                     label: "File",
                     items: [
-                        { id: "open", label: "Open Project  (Ctrl+O)", enabled: true },
-                        { id: "save", label: "Save Project  (Ctrl+S)", enabled: true },
+                        { id: "new-canvas", label: "New Canvas...  (Ctrl+N)", enabled: true },
+                        { id: "open", label: "Open...  (Ctrl+O)", enabled: true },
+                        { id: "import-image", label: "Import Image as Layer...", enabled: true },
                         { separator: true },
-                        { id: "export-ora", label: "Export OpenRaster (.ora)  (Ctrl+Shift+S)", enabled: true },
-                        { id: "export-png", label: "Export PNG  (Ctrl+E)", enabled: true },
+                        { id: "save", label: "Save  (Ctrl+S)", enabled: true },
+                        { id: "save-as", label: "Save As...  (Ctrl+Shift+S)", enabled: true },
+                        { separator: true },
+                        { id: "export-png", label: "Export Image (PNG/JPEG/WebP)...  (Ctrl+E)", enabled: true },
+                        { id: "export-ora", label: "Export OpenRaster (.ora)...  (Ctrl+Shift+E)", enabled: true },
                     ],
                 },
                 {
@@ -392,8 +411,11 @@ export component AppWindow inherits Window {
             ];
 
             triggered(_menu_id, item_id) => {
-                if (item_id == "open") { root.project-load-requested(); }
+                if (item_id == "new-canvas") { root.new-canvas-open = true; return; }
+                else if (item_id == "open") { root.project-load-requested(); }
+                else if (item_id == "import-image") { root.import-image-layer-requested(); }
                 else if (item_id == "save") { root.project-save-requested(); }
+                else if (item_id == "save-as") { root.project-save-as-requested(); }
                 else if (item_id == "export-ora") { root.export-ora-requested(); }
                 else if (item_id == "export-png") { root.export-png-requested(); }
                 else if (item_id == "undo") { root.canvas-undo(); }
@@ -819,7 +841,7 @@ export component AppWindow inherits Window {
         z: 10;
         status-text: root.status-message;
         status-type: "normal";
-        center-text: root.canvas-width-px + "×" + root.canvas-height-px + " px  •  "
+        center-text: root.canvas-width-px + "×" + root.canvas-height-px + " px @ " + root.canvas-dpi + " DPI  •  "
             + Math.round(root.zoom-percent) + "%  •  "
             + Math.round(root.rotation-deg) + "°"
             + (root.canvas-flipped-x ? "  •  Flipped" : "")
@@ -845,6 +867,68 @@ export component AppWindow inherits Window {
         closed => {
             root.capturing-action-id = "";
             root.shortcuts-open = false;
+            global-keys.focus();
+        }
+    }
+
+    // 7. Modal New Canvas Dialog
+    if root.new-canvas-open: NewCanvasDialog {
+        x: 0px;
+        y: 0px;
+        width: parent.width;
+        height: parent.height;
+        z: 210;
+
+        create-requested(w, h, dpi, bg) => {
+            root.new-canvas-open = false;
+            root.new-canvas-created(w, h, dpi, bg);
+            global-keys.focus();
+        }
+        cancelled => {
+            root.new-canvas-open = false;
+            global-keys.focus();
+        }
+    }
+
+    // 8. Startup Crash Recovery Modal
+    if root.recovery-open: RecoveryDialog {
+        x: 0px;
+        y: 0px;
+        width: parent.width;
+        height: parent.height;
+        z: 220;
+
+        recover-requested => {
+            root.recovery-open = false;
+            root.recovery-accepted();
+            global-keys.focus();
+        }
+        discard-requested => {
+            root.recovery-open = false;
+            root.recovery-discarded();
+            global-keys.focus();
+        }
+    }
+
+    // 9. Unsaved Changes Exit Confirmation Modal
+    if root.unsaved-exit-open: UnsavedExitDialog {
+        x: 0px;
+        y: 0px;
+        width: parent.width;
+        height: parent.height;
+        z: 230;
+        document-name: root.document-name;
+
+        save-and-quit => {
+            root.unsaved-exit-open = false;
+            root.unsaved-save-and-quit();
+        }
+        discard-and-quit => {
+            root.unsaved-exit-open = false;
+            root.unsaved-discard-and-quit();
+        }
+        cancelled => {
+            root.unsaved-exit-open = false;
             global-keys.focus();
         }
     }

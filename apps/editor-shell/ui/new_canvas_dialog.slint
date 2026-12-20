@@ -1,0 +1,212 @@
+import { Tokens, Ground } from "@origiri/tokens.slint";
+import {
+    ActionButton,
+    AdaptiveToggleGroup,
+    Badge,
+    ButtonEmphasis,
+    Raised,
+    SectionLabel,
+    Separator,
+    ValueSlider,
+} from "@origiri/widgets.slint";
+
+// In-window modal New Canvas dialog with illustration presets (A4, B5, 4K, Square, 1080p),
+// width/height sliders, portrait/landscape swap, DPI, and paper background selection.
+export component NewCanvasDialog inherits Rectangle {
+    property <string> preset-id: "square-2048";
+    property <float> canvas-w: 2048.0;
+    property <float> canvas-h: 2048.0;
+    property <string> dpi-id: "350";
+    property <string> bg-id: "white";
+
+    callback create-requested(int, int, int, string); // (width, height, dpi, background_tag)
+    callback cancelled();
+
+    background: #00000070;
+
+    TouchArea {
+        width: 100%;
+        height: 100%;
+        clicked => { root.cancelled(); }
+    }
+
+    FocusScope {
+        width: 100%;
+        height: 100%;
+        init => { self.focus(); }
+
+        key-pressed(event) => {
+            if (event.text == Key.Escape) {
+                root.cancelled();
+                return accept;
+            }
+            if (event.text == Key.Return) {
+                root.emit-create();
+                return accept;
+            }
+            reject
+        }
+
+        Raised {
+            x: (parent.width - self.width) / 2;
+            y: (parent.height - self.height) / 2;
+            width: min(480px, parent.width - 48px);
+            height: self.preferred-height;
+
+            TouchArea {
+                width: 100%;
+                height: 100%;
+            }
+
+            VerticalLayout {
+                padding: Tokens.spacing-large;
+                spacing: Tokens.spacing-medium;
+
+                HorizontalLayout {
+                    spacing: Tokens.spacing-small;
+                    alignment: space-between;
+
+                    Text {
+                        text: "New Canvas";
+                        color: Tokens.text-primary;
+                        font-size: Tokens.font-size-large;
+                        font-weight: 700;
+                        vertical-alignment: center;
+                    }
+
+                    VerticalLayout {
+                        alignment: center;
+                        Badge {
+                            text: Math.round(root.canvas-w) + " × " + Math.round(root.canvas-h) + " px @ " + root.dpi-id + " DPI";
+                            variant: "neutral";
+                        }
+                    }
+                }
+
+                Separator { ground: Ground.raised; }
+
+                SectionLabel { text: "Presets"; }
+
+                AdaptiveToggleGroup {
+                    width: 100%;
+                    items: [
+                        { id: "square-2048", label: "Square 2K" },
+                        { id: "a4-350", label: "A4 Print" },
+                        { id: "b5-350", label: "B5 Comic" },
+                        { id: "uhd-4k", label: "4K Wide" },
+                        { id: "hd-1080", label: "1080p" },
+                    ];
+                    selected-id <=> root.preset-id;
+                    selected(id) => {
+                        if (id == "square-2048") {
+                            root.canvas-w = 2048.0;
+                            root.canvas-h = 2048.0;
+                            root.dpi-id = "350";
+                        } else if (id == "a4-350") {
+                            root.canvas-w = 2894.0;
+                            root.canvas-h = 4093.0;
+                            root.dpi-id = "350";
+                        } else if (id == "b5-350") {
+                            root.canvas-w = 2508.0;
+                            root.canvas-h = 3541.0;
+                            root.dpi-id = "350";
+                        } else if (id == "uhd-4k") {
+                            root.canvas-w = 3840.0;
+                            root.canvas-h = 2160.0;
+                            root.dpi-id = "300";
+                        } else if (id == "hd-1080") {
+                            root.canvas-w = 1920.0;
+                            root.canvas-h = 1080.0;
+                            root.dpi-id = "144";
+                        }
+                    }
+                }
+
+                ValueSlider {
+                    label: "Width (px)";
+                    value <=> root.canvas-w;
+                    minimum: 256.0;
+                    maximum: 8192.0;
+                    step: 64.0;
+                    decimals: 0;
+                }
+
+                ValueSlider {
+                    label: "Height (px)";
+                    value <=> root.canvas-h;
+                    minimum: 256.0;
+                    maximum: 8192.0;
+                    step: 64.0;
+                    decimals: 0;
+                }
+
+                HorizontalLayout {
+                    spacing: Tokens.spacing-small;
+                    alignment: start;
+
+                    ActionButton {
+                        text: "Swap Orientation (W ↔ H)";
+                        clicked => {
+                            let tmp = root.canvas-w;
+                            root.canvas-w = root.canvas-h;
+                            root.canvas-h = tmp;
+                        }
+                    }
+                }
+
+                SectionLabel { text: "Resolution (DPI)"; }
+
+                AdaptiveToggleGroup {
+                    width: 100%;
+                    items: [
+                        { id: "72", label: "72" },
+                        { id: "144", label: "144" },
+                        { id: "300", label: "300" },
+                        { id: "350", label: "350" },
+                        { id: "600", label: "600" },
+                    ];
+                    selected-id <=> root.dpi-id;
+                }
+
+                SectionLabel { text: "Paper Background"; }
+
+                AdaptiveToggleGroup {
+                    width: 100%;
+                    items: [
+                        { id: "white", label: "White Paper" },
+                        { id: "checker", label: "Transparent" },
+                        { id: "dark", label: "Dark Gray" },
+                    ];
+                    selected-id <=> root.bg-id;
+                }
+
+                Separator { ground: Ground.raised; }
+
+                HorizontalLayout {
+                    alignment: end;
+                    spacing: Tokens.spacing-small;
+
+                    ActionButton {
+                        text: "Cancel";
+                        clicked => { root.cancelled(); }
+                    }
+
+                    ActionButton {
+                        text: "Create Canvas";
+                        emphasis: ButtonEmphasis.primary;
+                        clicked => { root.emit-create(); }
+                    }
+                }
+            }
+        }
+    }
+
+    function emit-create() {
+        let dpi = root.dpi-id == "72" ? 72
+            : root.dpi-id == "144" ? 144
+            : root.dpi-id == "300" ? 300
+            : root.dpi-id == "600" ? 600
+            : 350;
+        root.create-requested(Math.round(root.canvas-w), Math.round(root.canvas-h), dpi, root.bg-id);
+    }
+}

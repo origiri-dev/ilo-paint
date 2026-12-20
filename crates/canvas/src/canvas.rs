@@ -36,6 +36,7 @@ use crate::transform_session::{TransformParams, TransformSession};
 pub struct Canvas {
     pub width: u32,
     pub height: u32,
+    pub dpi: u32,
     pub format: wgpu::TextureFormat,
     pub layers: Vec<Layer>,
     pub active_layer_idx: usize,
@@ -81,6 +82,7 @@ impl Canvas {
         Self {
             width,
             height,
+            dpi: 350,
             format: TILE_FORMAT,
             layers: vec![base_layer],
             active_layer_idx: 0,
@@ -1853,5 +1855,176 @@ impl Canvas {
         }
         self.mark_all_occupied_dirty();
         true
+    }
+
+    // -------------------------------------------------------------------------
+    // Phase 6: Document Reset & Lossless 16-bit Tile Serialization Helpers
+    // -------------------------------------------------------------------------
+
+    /// Resets the canvas to a fresh blank document of `(width, height)` at `dpi` with `background`.
+    pub fn reset_document(
+        &mut self,
+        device: &wgpu::Device,
+        queue: &wgpu::Queue,
+        width: u32,
+        height: u32,
+        dpi: u32,
+        background: CanvasBackground,
+    ) {
+        let w = width.clamp(16, 8192);
+        let h = height.clamp(16, 8192);
+        self.transform_session = None;
+        self.history.clear(&mut self.tile_pool);
+        self.scratch.clear(&mut self.tile_pool);
+        self.active_stroke_tiles.clear();
+        for mut l in self.layers.drain(..) {
+            l.clear(&mut self.tile_pool);
+        }
+        self.composite_tiles.clear_into_pool(&mut self.tile_pool);
+        self.dirty_tiles.clear();
+
+        self.width = w;
+        self.height = h;
+        self.dpi = dpi.clamp(72, 1200);
+        self.background = background;
+        self.layers.push(Layer::new(1, "Layer 1".into()));
+        self.active_layer_idx = 0;
+        self.next_layer_id = 2;
+        self.smudge_engine = ColorSmudgeEngine::new(w, h);
+        self.selection = SelectionMask::new(w, h);
+        self.sync_selection_gpu(device, queue);
+
+        self.transform.canvas_size = Vec2::new(w as f32, h as f32);
+        self.transform.flip_x = false;
+        self.transform.flip_y = false;
+        self.transform.fit_to_viewport();
+    }
+
+    /// Reads raw `Rgba16Float` bytes (`256 × 256 × 8 = 524,288` bytes) from one GPU tile
+    /// for lossless `.laminis` v2 archival.
+    pub fn read_tile_raw_f16(
+        &self,
+        device: &wgpu::Device,
+        queue: &wgpu::Queue,
+        tile: &TileTexture,
+    ) -> Vec<u8> {
+        let byte_size = (TILE_BYTES_PER_ROW * TILE_SIZE) as u64;
+        let staging = device.create_buffer(&wgpu::BufferDescriptor {
+            label: Some("Tile F16 Readback Buffer"),
+            size: byte_size,
+            usage: wgpu::BufferUsages::COPY_DST | wgpu::BufferUsages::MAP_READ,
+            mapped_at_creation: false,
+        });
+        let mut encoder = device.create_command_encoder(&wgpu::CommandEncoderDescriptor {
+            label: Some("Tile F16 Readback Encoder"),
+        });
+        encoder.copy_texture_to_buffer(
+            wgpu::TexelCopyTextureInfo {
+                texture: &tile.texture,
+                mip_level: 0,
+                origin: wgpu::Origin3d::ZERO,
+                aspect: wgpu::TextureAspect::All,
+            },
+            wgpu::TexelCopyBufferInfo {
+                buffer: &staging,
+                layout: wgpu::TexelCopyBufferLayout {
+                    offset: 0,
+                    bytes_per_row: Some(TILE_BYTES_PER_ROW),
+                    rows_per_image: Some(TILE_SIZE),
+                },
+            },
+            wgpu::Extent3d {
+                width: TILE_SIZE,
+                height: TILE_SIZE,
+                depth_or_array_layers: 1,
+            },
+        );
+        queue.submit(Some(encoder.finish()));
+
+        let slice = staging.slice(..);
+        let (tx, rx) = std::sync::mpsc::channel();
+        slice.map_async(wgpu::MapMode::Read, move |res| {
+            let _ = tx.send(res);
+        });
+        device.poll(wgpu::PollType::wait_indefinitely()).ok();
+
+        let mut out = vec![0u8; byte_size as usize];
+        if let Ok(Ok(())) = rx.recv() {
+            if let Ok(view) = slice.get_mapped_range() {
+                out.copy_from_slice(&view);
+            }
+            staging.unmap();
+        }
+        out
+    }
+
+    /// Uploads raw `Rgba16Float` tile bytes (`524,288` bytes) directly into `layer_idx` at `coord`.
+    pub fn write_tile_raw_f16(
+        &mut self,
+        device: &wgpu::Device,
+        queue: &wgpu::Queue,
+        layer_idx: usize,
+        coord: TileCoord,
+        raw_bytes: &[u8],
+    ) {
+        let expected = (TILE_BYTES_PER_ROW * TILE_SIZE) as usize;
+        if layer_idx >= self.layers.len() || raw_bytes.len() != expected {
+            return;
+        }
+        let tile = self.tile_pool.acquire_uninitialized(device);
+        queue.write_texture(
+            wgpu::TexelCopyTextureInfo {
+                texture: &tile.texture,
+                mip_level: 0,
+                origin: wgpu::Origin3d::ZERO,
+                aspect: wgpu::TextureAspect::All,
+            },
+            raw_bytes,
+            wgpu::TexelCopyBufferLayout {
+                offset: 0,
+                bytes_per_row: Some(TILE_BYTES_PER_ROW),
+                rows_per_image: Some(TILE_SIZE),
+            },
+            wgpu::Extent3d {
+                width: TILE_SIZE,
+                height: TILE_SIZE,
+                depth_or_array_layers: 1,
+            },
+        );
+        if let Some(old) = self.layers[layer_idx].tiles.insert(coord, Arc::new(tile)) {
+            self.tile_pool.release(old);
+        }
+        self.dirty_tiles.insert(coord);
+    }
+
+    /// Imports an RGBA8 image into a brand-new raster layer centered on the canvas.
+    pub fn import_image_as_layer(
+        &mut self,
+        device: &wgpu::Device,
+        queue: &wgpu::Queue,
+        name: &str,
+        img_w: u32,
+        img_h: u32,
+        img_rgba: &[u8],
+    ) {
+        if img_w == 0 || img_h == 0 || img_rgba.len() < (img_w * img_h * 4) as usize {
+            return;
+        }
+        self.add_layer(device, name);
+        let idx = self.active_layer_idx;
+        let mut canvas_rgba = vec![0u8; (self.width * self.height * 4) as usize];
+        let off_x = ((self.width as i64 - img_w as i64) / 2).max(0) as u32;
+        let off_y = ((self.height as i64 - img_h as i64) / 2).max(0) as u32;
+        let copy_w = img_w.min(self.width.saturating_sub(off_x));
+        let copy_h = img_h.min(self.height.saturating_sub(off_y));
+        for y in 0..copy_h {
+            let src_start = (y * img_w * 4) as usize;
+            let dst_start = (((off_y + y) * self.width + off_x) * 4) as usize;
+            let row_bytes = (copy_w * 4) as usize;
+            canvas_rgba[dst_start..dst_start + row_bytes]
+                .copy_from_slice(&img_rgba[src_start..src_start + row_bytes]);
+        }
+        self.write_layer_pixels(idx, device, queue, &canvas_rgba);
+        self.mark_all_occupied_dirty();
     }
 }

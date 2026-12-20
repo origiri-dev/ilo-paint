@@ -1,10 +1,10 @@
 #[global_allocator]
 static GLOBAL: mimalloc::MiMalloc = mimalloc::MiMalloc;
 
-use std::cell::RefCell;
+use std::cell::{Cell, RefCell};
 use std::path::PathBuf;
 use std::rc::Rc;
-use std::sync::Arc;
+use std::sync::{Arc, Mutex};
 use std::time::Instant;
 
 use anyhow::Result;
@@ -43,6 +43,7 @@ struct CanvasGpu {
     active_brush_id: String,
     active_tool: ToolId,
     brushes_dir: Option<PathBuf>,
+    recovery_path: Option<PathBuf>,
     main_color: [f32; 4],
     sub_color: [f32; 4],
     color_slot: ActiveColorSlot,
@@ -52,6 +53,8 @@ struct CanvasGpu {
     lasso_points: Vec<Vec2>,
     lasso_mode: SelectionMode,
     transform_params: TransformParams,
+    document_dirty: bool,
+    autosave_needed: bool,
     start_time: Instant,
     needs_redraw: bool,
     nav_dirty: bool,
@@ -348,6 +351,9 @@ fn main() -> Result<()> {
     let brushes_dir = app_paths.as_ref().map(|p| p.brushes_dir());
     let workspace_path = app_paths.as_ref().map(|p| p.workspace_path());
     let keymap_path = app_paths.as_ref().map(|p| p.keymap_path());
+    let recovery_path = app_paths
+        .as_ref()
+        .map(|p| p.autosave_dir().join("recovery.laminis"));
 
     slint::BackendSelector::new()
         .require_wgpu_30(slint::wgpu_30::WGPUConfiguration::Automatic(
@@ -358,6 +364,17 @@ fn main() -> Result<()> {
     let app = AppWindow::new()?;
     laminis_editor_shell::theme::apply_native(&app);
     let _theme_watch = laminis_editor_shell::theme::watch_native(&app);
+
+    let current_doc_path: Arc<Mutex<Option<PathBuf>>> = Arc::new(Mutex::new(None));
+    let async_file_events: Arc<Mutex<Vec<CanvasEvent>>> = Arc::new(Mutex::new(Vec::new()));
+    let allow_close = Rc::new(Cell::new(false));
+
+    // Check for crash recovery autosave snapshot on startup
+    if let Some(ref rec) = recovery_path {
+        if rec.exists() {
+            app.set_recovery_open(true);
+        }
+    }
 
     let keymap = Rc::new(RefCell::new(
         keymap_path
@@ -511,6 +528,50 @@ fn main() -> Result<()> {
         }
     });
 
+    // Periodic atomic autosave timer (every 60s when document has unsaved edits)
+    let _autosave_timer = slint::Timer::default();
+    if let Some(rec_path) = recovery_path.clone() {
+        _autosave_timer.start(slint::TimerMode::Repeated, std::time::Duration::from_secs(60), {
+            let events = canvas_events.clone();
+            let app_weak = app.as_weak();
+            move || {
+                if let Some(app) = app_weak.upgrade() {
+                    if app.get_document_dirty() {
+                        events
+                            .borrow_mut()
+                            .push(CanvasEvent::AutosaveToPath { path: rec_path.clone() });
+                        app.window().request_redraw();
+                    }
+                }
+            }
+        });
+    }
+
+    // Intercept window close if there are unsaved changes
+    {
+        let allow = allow_close.clone();
+        let rec = recovery_path.clone();
+        let aw = app.as_weak();
+        app.window().on_close_requested(move || {
+            if allow.get() {
+                if let Some(ref p) = rec {
+                    let _ = std::fs::remove_file(p);
+                }
+                return slint::CloseRequestResponse::HideWindow;
+            }
+            if let Some(app) = aw.upgrade() {
+                if app.get_document_dirty() {
+                    app.set_unsaved_exit_open(true);
+                    return slint::CloseRequestResponse::KeepWindowShown;
+                }
+            }
+            if let Some(ref p) = rec {
+                let _ = std::fs::remove_file(p);
+            }
+            slint::CloseRequestResponse::HideWindow
+        });
+    }
+
     // Load persisted workspace layout (or default CLIP STUDIO 3-column dock)
     let cells_model: Rc<VecModel<PaneCell>> = Rc::new(VecModel::default());
     let pane_state = Rc::new(RefCell::new(
@@ -525,8 +586,10 @@ fn main() -> Result<()> {
     // GPU rendering notifier
     let notifier_canvas = canvas_gpu.clone();
     let notifier_events = canvas_events.clone();
+    let notifier_async_events = async_file_events.clone();
     let notifier_app = app.as_weak();
     let setup_brushes_dir = brushes_dir.clone();
+    let setup_recovery_path = recovery_path.clone();
     app.window().set_rendering_notifier(move |state, graphics_api| {
         let slint::GraphicsAPI::WGPU30 { device, queue, .. } = graphics_api else {
             return;
@@ -559,6 +622,7 @@ fn main() -> Result<()> {
                     active_brush_id,
                     active_tool: ToolId::Pen,
                     brushes_dir: setup_brushes_dir.clone(),
+                    recovery_path: setup_recovery_path.clone(),
                     main_color: [0.12, 0.12, 0.15, 1.0],
                     sub_color: [1.0, 1.0, 1.0, 1.0],
                     color_slot: ActiveColorSlot::Main,
@@ -568,6 +632,8 @@ fn main() -> Result<()> {
                     lasso_points: Vec::new(),
                     lasso_mode: SelectionMode::Replace,
                     transform_params: TransformParams::default(),
+                    document_dirty: false,
+                    autosave_needed: false,
                     start_time: Instant::now(),
                     needs_redraw: true,
                     nav_dirty: true,
@@ -590,13 +656,17 @@ fn main() -> Result<()> {
             slint::RenderingState::BeforeRendering => {
                 let mut canvas_guard = notifier_canvas.borrow_mut();
                 if let Some(cg) = canvas_guard.as_mut() {
-                    let events: Vec<CanvasEvent> = notifier_events.borrow_mut().drain(..).collect();
+                    let mut events: Vec<CanvasEvent> = notifier_events.borrow_mut().drain(..).collect();
+                    if let Ok(mut guard) = notifier_async_events.lock() {
+                        events.extend(guard.drain(..));
+                    }
                     let mut encoder = device.create_command_encoder(&wgpu::CommandEncoderDescriptor {
                         label: Some("Canvas Command Encoder"),
                     });
                     let mut did_paint = false;
                     let mut layers_changed = false;
                     let mut view_changed = false;
+                    let mut mark_dirty = false;
                     let mut last_cursor_canvas: Option<Vec2> = None;
 
                     for ev in events {
@@ -673,6 +743,7 @@ fn main() -> Result<()> {
                                 cg.needs_redraw = true;
                                 cg.nav_dirty = true;
                                 did_paint = true;
+                                mark_dirty = true;
                             }
                             CanvasEvent::Pan { delta } => {
                                 cg.canvas.transform.pan += delta;
@@ -1404,59 +1475,233 @@ fn main() -> Result<()> {
                                 cg.canvas.toggle_folder_expanded(index);
                                 layers_changed = true;
                             }
-                            CanvasEvent::SaveProject => {
-                                let _ = std::fs::create_dir_all("exports");
-                                let mut status = "Save failed".to_string();
-                                let canvas_doc = laminis_project::canvas_to_ora_document(&mut cg.canvas, device, queue);
-                                let preview = cg.canvas.export_preview_pixels(device, queue);
-                                let project = laminis_project::LaminisProject::build_2d(
-                                    canvas_doc,
-                                    cg.canvas.active_layer_idx,
-                                    Some(preview),
-                                );
-                                if let Ok(()) = laminis_project::save_project_to_file("exports/project.laminis", &project) {
-                                    status = "Saved: exports/project.laminis".into();
-                                }
-                                set_status(&notifier_app, status);
+                            CanvasEvent::NewDocument { width, height, dpi, background } => {
+                                let bg = laminis_project::background_from_tag(&background);
+                                cg.canvas.reset_document(device, queue, width, height, dpi, bg);
+                                cg.transform_params = TransformParams::default();
+                                cg.document_dirty = false;
+                                cg.autosave_needed = false;
+                                cg.sync_selection_ui(&notifier_app);
+                                cg.sync_transform_ui(&notifier_app);
+                                cg.sync_cursor_metrics();
+                                cg.needs_redraw = true;
+                                cg.nav_dirty = true;
+                                layers_changed = true;
+                                view_changed = true;
+
+                                let w = cg.canvas.width as i32;
+                                let h = cg.canvas.height as i32;
+                                let d = cg.canvas.dpi as i32;
+                                let bg_name = cg.canvas.background.name();
+                                let app_weak = notifier_app.clone();
+                                let _ = slint::invoke_from_event_loop(move || {
+                                    if let Some(app) = app_weak.upgrade() {
+                                        app.set_canvas_width_px(w);
+                                        app.set_canvas_height_px(h);
+                                        app.set_canvas_dpi(d);
+                                        app.set_background_mode_name(bg_name.into());
+                                        app.set_document_name("Untitled".into());
+                                        app.set_document_dirty(false);
+                                        app.set_status_message(format!("New canvas: {w}×{h} px @ {d} DPI").into());
+                                    }
+                                });
                             }
-                            CanvasEvent::LoadProject => {
-                                let mut status = "Load failed".to_string();
-                                if let Ok(project) = laminis_project::load_project_from_file("exports/project.laminis") {
-                                    laminis_project::load_ora_into_canvas(&mut cg.canvas, &project.canvas_doc, device, queue);
-                                    cg.canvas.active_layer_idx =
-                                        project.manifest.canvas.active_layer_idx.min(cg.canvas.layers.len() - 1);
-                                    layers_changed = true;
-                                    did_paint = true;
-                                    cg.needs_redraw = true;
-                                    cg.nav_dirty = true;
-                                    status = "Loaded: exports/project.laminis".into();
+                            CanvasEvent::SaveProjectToPath { path, quit_after } => {
+                                let res = laminis_project::save_canvas_v2(&mut cg.canvas, device, queue, &path);
+                                match res {
+                                    Ok(()) => {
+                                        cg.document_dirty = false;
+                                        cg.autosave_needed = false;
+                                        if let Some(ref rec) = cg.recovery_path {
+                                            let _ = std::fs::remove_file(rec);
+                                        }
+                                        let file_name = path
+                                            .file_name()
+                                            .map(|n| n.to_string_lossy().to_string())
+                                            .unwrap_or_else(|| "project.laminis".into());
+                                        let msg = format!("Saved: {}", path.display());
+                                        let app_weak = notifier_app.clone();
+                                        let _ = slint::invoke_from_event_loop(move || {
+                                            if let Some(app) = app_weak.upgrade() {
+                                                app.set_document_name(file_name.into());
+                                                app.set_document_dirty(false);
+                                                app.set_status_message(msg.into());
+                                            }
+                                            if quit_after {
+                                                let _ = slint::quit_event_loop();
+                                            }
+                                        });
+                                    }
+                                    Err(err) => {
+                                        set_status(&notifier_app, format!("Save failed: {err}"));
+                                    }
                                 }
-                                set_status(&notifier_app, status);
                             }
-                            CanvasEvent::ExportOra => {
-                                let _ = std::fs::create_dir_all("exports");
-                                let mut status = "Export ORA failed".to_string();
-                                let doc = laminis_project::canvas_to_ora_document(&mut cg.canvas, device, queue);
-                                if let Ok(()) = laminis_project::save_ora("exports/canvas.ora", &doc) {
-                                    status = "Exported: exports/canvas.ora".into();
+                            CanvasEvent::OpenFileFromPath { path, is_recovery } => {
+                                let ext = path
+                                    .extension()
+                                    .and_then(|e| e.to_str())
+                                    .map(|s| s.to_ascii_lowercase())
+                                    .unwrap_or_default();
+                                let load_result: Result<String, String> = match ext.as_str() {
+                                    "laminis" => laminis_project::load_canvas_from_laminis(
+                                        &mut cg.canvas,
+                                        device,
+                                        queue,
+                                        &path,
+                                    )
+                                    .map(|v| format!("Loaded .laminis (v{v}): {}", path.display()))
+                                    .map_err(|e| format!("Load failed: {e}")),
+                                    "ora" => laminis_project::load_ora(&path)
+                                        .map(|doc| {
+                                            cg.canvas.reset_document(
+                                                device,
+                                                queue,
+                                                doc.width,
+                                                doc.height,
+                                                350,
+                                                CanvasBackground::White,
+                                            );
+                                            laminis_project::load_ora_into_canvas(&mut cg.canvas, &doc, device, queue);
+                                            format!("Loaded .ora: {}", path.display())
+                                        })
+                                        .map_err(|e| format!("ORA load failed: {e}")),
+                                    _ => laminis_project::load_image_file(&path)
+                                        .map(|(w, h, rgba)| {
+                                            cg.canvas.reset_document(
+                                                device,
+                                                queue,
+                                                w,
+                                                h,
+                                                300,
+                                                CanvasBackground::White,
+                                            );
+                                            cg.canvas.write_layer_pixels(0, device, queue, &rgba);
+                                            format!("Opened image ({w}×{h}): {}", path.display())
+                                        })
+                                        .map_err(|e| format!("Image load failed: {e}")),
+                                };
+
+                                match load_result {
+                                    Ok(status) => {
+                                        cg.transform_params = TransformParams::default();
+                                        cg.document_dirty = is_recovery;
+                                        cg.autosave_needed = false;
+                                        cg.sync_selection_ui(&notifier_app);
+                                        cg.sync_transform_ui(&notifier_app);
+                                        cg.sync_cursor_metrics();
+                                        cg.needs_redraw = true;
+                                        cg.nav_dirty = true;
+                                        layers_changed = true;
+                                        view_changed = true;
+
+                                        let w = cg.canvas.width as i32;
+                                        let h = cg.canvas.height as i32;
+                                        let d = cg.canvas.dpi as i32;
+                                        let bg_name = cg.canvas.background.name();
+                                        let doc_name = if is_recovery {
+                                            "Recovered".to_string()
+                                        } else {
+                                            path.file_name()
+                                                .map(|n| n.to_string_lossy().to_string())
+                                                .unwrap_or_else(|| "Untitled".into())
+                                        };
+                                        let app_weak = notifier_app.clone();
+                                        let _ = slint::invoke_from_event_loop(move || {
+                                            if let Some(app) = app_weak.upgrade() {
+                                                app.set_canvas_width_px(w);
+                                                app.set_canvas_height_px(h);
+                                                app.set_canvas_dpi(d);
+                                                app.set_background_mode_name(bg_name.into());
+                                                app.set_document_name(doc_name.into());
+                                                app.set_document_dirty(is_recovery);
+                                                app.set_status_message(status.into());
+                                            }
+                                        });
+                                    }
+                                    Err(err) => set_status(&notifier_app, err),
                                 }
-                                set_status(&notifier_app, status);
                             }
-                            CanvasEvent::ExportPng => {
-                                let _ = std::fs::create_dir_all("exports");
-                                let mut status = "Export PNG failed".to_string();
+                            CanvasEvent::ImportImageLayer { path } => {
+                                match laminis_project::load_image_file(&path) {
+                                    Ok((w, h, rgba)) => {
+                                        let layer_name = path
+                                            .file_stem()
+                                            .map(|n| n.to_string_lossy().to_string())
+                                            .unwrap_or_else(|| "Imported Image".into());
+                                        cg.canvas.import_image_as_layer(
+                                            device,
+                                            queue,
+                                            &layer_name,
+                                            w,
+                                            h,
+                                            &rgba,
+                                        );
+                                        cg.needs_redraw = true;
+                                        cg.nav_dirty = true;
+                                        layers_changed = true;
+                                        mark_dirty = true;
+                                        set_status(&notifier_app, format!("Imported layer: {layer_name} ({w}×{h})"));
+                                    }
+                                    Err(err) => set_status(&notifier_app, format!("Import failed: {err}")),
+                                }
+                            }
+                            CanvasEvent::ExportImageToPath { path } => {
                                 let pixels = cg.canvas.export_preview_pixels(device, queue);
-                                let opts = laminis_project::ImageExportOptions::default();
-                                if let Ok(()) = laminis_project::export_canvas_to_png_file(
-                                    "exports/canvas.png",
+                                let bg_opt = match cg.canvas.background {
+                                    CanvasBackground::White => Some([255, 255, 255, 255]),
+                                    CanvasBackground::Checkerboard => None,
+                                    CanvasBackground::Solid(c) => Some([
+                                        (c[0] * 255.0) as u8,
+                                        (c[1] * 255.0) as u8,
+                                        (c[2] * 255.0) as u8,
+                                        255,
+                                    ]),
+                                };
+                                let opts = laminis_project::ImageExportOptions {
+                                    background_color: bg_opt,
+                                };
+                                match laminis_project::export_canvas_to_image_file(
+                                    &path,
                                     &pixels,
                                     cg.canvas.width,
                                     cg.canvas.height,
                                     &opts,
                                 ) {
-                                    status = "Exported: exports/canvas.png".into();
+                                    Ok(_) => set_status(&notifier_app, format!("Exported: {}", path.display())),
+                                    Err(err) => set_status(&notifier_app, format!("Export failed: {err}")),
                                 }
-                                set_status(&notifier_app, status);
+                            }
+                            CanvasEvent::ExportOraToPath { path } => {
+                                let doc = laminis_project::canvas_to_ora_document(&mut cg.canvas, device, queue);
+                                match laminis_project::save_ora(&path, &doc) {
+                                    Ok(()) => set_status(&notifier_app, format!("Exported ORA: {}", path.display())),
+                                    Err(err) => set_status(&notifier_app, format!("Export ORA failed: {err}")),
+                                }
+                            }
+                            CanvasEvent::AutosaveToPath { path } => {
+                                if cg.autosave_needed {
+                                    if laminis_project::save_canvas_v2(&mut cg.canvas, device, queue, &path).is_ok() {
+                                        cg.autosave_needed = false;
+                                        set_status(&notifier_app, "Autosaved recovery snapshot");
+                                    }
+                                }
+                            }
+                        }
+                    }
+
+                    if mark_dirty || did_paint || layers_changed {
+                        if did_paint || mark_dirty {
+                            let was_dirty = cg.document_dirty;
+                            cg.document_dirty = true;
+                            cg.autosave_needed = true;
+                            if !was_dirty {
+                                let app_weak = notifier_app.clone();
+                                let _ = slint::invoke_from_event_loop(move || {
+                                    if let Some(app) = app_weak.upgrade() {
+                                        app.set_document_dirty(true);
+                                    }
+                                });
                             }
                         }
                     }
@@ -1688,13 +1933,55 @@ fn main() -> Result<()> {
             let Some(action) = km.borrow().match_key(text.as_str(), ctrl, shift, alt) else {
                 return;
             };
+            // Route document/dialog shortcuts directly through UI callbacks (single source of truth)
+            match action {
+                ShortcutAction::NewCanvas => {
+                    if let Some(app) = aw.upgrade() {
+                        app.set_new_canvas_open(true);
+                    }
+                    return;
+                }
+                ShortcutAction::SaveProject => {
+                    if let Some(app) = aw.upgrade() {
+                        app.invoke_project_save_requested();
+                    }
+                    return;
+                }
+                ShortcutAction::SaveProjectAs => {
+                    if let Some(app) = aw.upgrade() {
+                        app.invoke_project_save_as_requested();
+                    }
+                    return;
+                }
+                ShortcutAction::LoadProject => {
+                    if let Some(app) = aw.upgrade() {
+                        app.invoke_project_load_requested();
+                    }
+                    return;
+                }
+                ShortcutAction::ExportOra => {
+                    if let Some(app) = aw.upgrade() {
+                        app.invoke_export_ora_requested();
+                    }
+                    return;
+                }
+                ShortcutAction::ExportPng => {
+                    if let Some(app) = aw.upgrade() {
+                        app.invoke_export_png_requested();
+                    }
+                    return;
+                }
+                _ => {}
+            }
             let mapped = match action {
                 ShortcutAction::Undo => CanvasEvent::Undo,
                 ShortcutAction::Redo | ShortcutAction::RedoAlt => CanvasEvent::Redo,
-                ShortcutAction::SaveProject => CanvasEvent::SaveProject,
-                ShortcutAction::LoadProject => CanvasEvent::LoadProject,
-                ShortcutAction::ExportOra => CanvasEvent::ExportOra,
-                ShortcutAction::ExportPng => CanvasEvent::ExportPng,
+                ShortcutAction::NewCanvas
+                | ShortcutAction::SaveProject
+                | ShortcutAction::SaveProjectAs
+                | ShortcutAction::LoadProject
+                | ShortcutAction::ExportOra
+                | ShortcutAction::ExportPng => unreachable!(),
                 ShortcutAction::ToolPen => CanvasEvent::SelectTool { tool: ToolId::Pen },
                 ShortcutAction::ToolBrush => CanvasEvent::SelectTool { tool: ToolId::Brush },
                 ShortcutAction::ToolEraser => CanvasEvent::SelectTool { tool: ToolId::Eraser },
@@ -2378,29 +2665,259 @@ fn main() -> Result<()> {
         push_ev!(ev, aw, CanvasEvent::ToggleFolderExpanded { index: idx.max(0) as usize });
     });
 
-    let ev = canvas_events.clone();
-    let aw = app.as_weak();
-    app.on_project_save_requested(move || {
-        push_ev!(ev, aw, CanvasEvent::SaveProject);
-    });
+    // --- Phase 6: New Canvas, Native File Dialogs (rfd), Recovery, & Unsaved Exit ---
+    {
+        let ev = canvas_events.clone();
+        let doc_path = current_doc_path.clone();
+        let aw = app.as_weak();
+        app.on_new_canvas_created(move |w, h, dpi, bg| {
+            if let Ok(mut guard) = doc_path.lock() {
+                *guard = None;
+            }
+            push_ev!(ev, aw, CanvasEvent::NewDocument {
+                width: w.max(16) as u32,
+                height: h.max(16) as u32,
+                dpi: dpi.max(72) as u32,
+                background: bg.to_string(),
+            });
+        });
+    }
 
-    let ev = canvas_events.clone();
-    let aw = app.as_weak();
-    app.on_project_load_requested(move || {
-        push_ev!(ev, aw, CanvasEvent::LoadProject);
-    });
+    let spawn_save_as_dialog = {
+        let async_ev = async_file_events.clone();
+        let doc_path = current_doc_path.clone();
+        let aw = app.as_weak();
+        move |quit_after: bool| {
+            let async_ev = async_ev.clone();
+            let doc_path = doc_path.clone();
+            let aw = aw.clone();
+            std::thread::spawn(move || {
+                let picked = rfd::FileDialog::new()
+                    .set_title("Save Laminis Project")
+                    .set_file_name("artwork.laminis")
+                    .add_filter("Laminis Project (*.laminis)", &["laminis"])
+                    .save_file();
+                if let Some(mut path) = picked {
+                    if path.extension().is_none() {
+                        path.set_extension("laminis");
+                    }
+                    if let Ok(mut guard) = doc_path.lock() {
+                        *guard = Some(path.clone());
+                    }
+                    if let Ok(mut q) = async_ev.lock() {
+                        q.push(CanvasEvent::SaveProjectToPath { path, quit_after });
+                    }
+                    let _ = slint::invoke_from_event_loop(move || {
+                        if let Some(app) = aw.upgrade() {
+                            app.window().request_redraw();
+                        }
+                    });
+                }
+            });
+        }
+    };
 
-    let ev = canvas_events.clone();
-    let aw = app.as_weak();
-    app.on_export_ora_requested(move || {
-        push_ev!(ev, aw, CanvasEvent::ExportOra);
-    });
+    {
+        let ev = canvas_events.clone();
+        let doc_path = current_doc_path.clone();
+        let aw = app.as_weak();
+        let save_as = spawn_save_as_dialog.clone();
+        app.on_project_save_requested(move || {
+            let existing = doc_path.lock().ok().and_then(|g| g.clone());
+            if let Some(path) = existing {
+                push_ev!(ev, aw, CanvasEvent::SaveProjectToPath { path, quit_after: false });
+            } else {
+                save_as(false);
+            }
+        });
+    }
 
-    let ev = canvas_events.clone();
-    let aw = app.as_weak();
-    app.on_export_png_requested(move || {
-        push_ev!(ev, aw, CanvasEvent::ExportPng);
-    });
+    {
+        let save_as = spawn_save_as_dialog.clone();
+        app.on_project_save_as_requested(move || {
+            save_as(false);
+        });
+    }
+
+    {
+        let async_ev = async_file_events.clone();
+        let doc_path = current_doc_path.clone();
+        let aw = app.as_weak();
+        app.on_project_load_requested(move || {
+            let async_ev = async_ev.clone();
+            let doc_path = doc_path.clone();
+            let aw = aw.clone();
+            std::thread::spawn(move || {
+                let picked = rfd::FileDialog::new()
+                    .set_title("Open Project or Image")
+                    .add_filter(
+                        "Supported Artwork (*.laminis, *.ora, *.png, *.jpg, *.webp)",
+                        &["laminis", "ora", "png", "jpg", "jpeg", "webp"],
+                    )
+                    .add_filter("Laminis Project (*.laminis)", &["laminis"])
+                    .add_filter("OpenRaster (*.ora)", &["ora"])
+                    .add_filter("Images (*.png, *.jpg, *.webp)", &["png", "jpg", "jpeg", "webp"])
+                    .pick_file();
+                if let Some(path) = picked {
+                    let is_laminis = path
+                        .extension()
+                        .and_then(|e| e.to_str())
+                        .is_some_and(|e| e.eq_ignore_ascii_case("laminis"));
+                    if let Ok(mut guard) = doc_path.lock() {
+                        *guard = if is_laminis { Some(path.clone()) } else { None };
+                    }
+                    if let Ok(mut q) = async_ev.lock() {
+                        q.push(CanvasEvent::OpenFileFromPath {
+                            path,
+                            is_recovery: false,
+                        });
+                    }
+                    let _ = slint::invoke_from_event_loop(move || {
+                        if let Some(app) = aw.upgrade() {
+                            app.window().request_redraw();
+                        }
+                    });
+                }
+            });
+        });
+    }
+
+    {
+        let async_ev = async_file_events.clone();
+        let aw = app.as_weak();
+        app.on_import_image_layer_requested(move || {
+            let async_ev = async_ev.clone();
+            let aw = aw.clone();
+            std::thread::spawn(move || {
+                let picked = rfd::FileDialog::new()
+                    .set_title("Import Image as Layer")
+                    .add_filter("Images (*.png, *.jpg, *.webp)", &["png", "jpg", "jpeg", "webp"])
+                    .pick_file();
+                if let Some(path) = picked {
+                    if let Ok(mut q) = async_ev.lock() {
+                        q.push(CanvasEvent::ImportImageLayer { path });
+                    }
+                    let _ = slint::invoke_from_event_loop(move || {
+                        if let Some(app) = aw.upgrade() {
+                            app.window().request_redraw();
+                        }
+                    });
+                }
+            });
+        });
+    }
+
+    {
+        let async_ev = async_file_events.clone();
+        let aw = app.as_weak();
+        app.on_export_ora_requested(move || {
+            let async_ev = async_ev.clone();
+            let aw = aw.clone();
+            std::thread::spawn(move || {
+                let picked = rfd::FileDialog::new()
+                    .set_title("Export OpenRaster (.ora)")
+                    .set_file_name("artwork.ora")
+                    .add_filter("OpenRaster (*.ora)", &["ora"])
+                    .save_file();
+                if let Some(mut path) = picked {
+                    if path.extension().is_none() {
+                        path.set_extension("ora");
+                    }
+                    if let Ok(mut q) = async_ev.lock() {
+                        q.push(CanvasEvent::ExportOraToPath { path });
+                    }
+                    let _ = slint::invoke_from_event_loop(move || {
+                        if let Some(app) = aw.upgrade() {
+                            app.window().request_redraw();
+                        }
+                    });
+                }
+            });
+        });
+    }
+
+    {
+        let async_ev = async_file_events.clone();
+        let aw = app.as_weak();
+        app.on_export_png_requested(move || {
+            let async_ev = async_ev.clone();
+            let aw = aw.clone();
+            std::thread::spawn(move || {
+                let picked = rfd::FileDialog::new()
+                    .set_title("Export Image (PNG / JPEG / WebP)")
+                    .set_file_name("artwork.png")
+                    .add_filter("PNG Image (*.png)", &["png"])
+                    .add_filter("JPEG Image (*.jpg, *.jpeg)", &["jpg", "jpeg"])
+                    .add_filter("WebP Image (*.webp)", &["webp"])
+                    .save_file();
+                if let Some(mut path) = picked {
+                    if path.extension().is_none() {
+                        path.set_extension("png");
+                    }
+                    if let Ok(mut q) = async_ev.lock() {
+                        q.push(CanvasEvent::ExportImageToPath { path });
+                    }
+                    let _ = slint::invoke_from_event_loop(move || {
+                        if let Some(app) = aw.upgrade() {
+                            app.window().request_redraw();
+                        }
+                    });
+                }
+            });
+        });
+    }
+
+    {
+        let ev = canvas_events.clone();
+        let rec = recovery_path.clone();
+        let aw = app.as_weak();
+        app.on_recovery_accepted(move || {
+            if let Some(ref p) = rec {
+                push_ev!(ev, aw, CanvasEvent::OpenFileFromPath {
+                    path: p.clone(),
+                    is_recovery: true,
+                });
+            }
+        });
+    }
+
+    {
+        let rec = recovery_path.clone();
+        app.on_recovery_discarded(move || {
+            if let Some(ref p) = rec {
+                let _ = std::fs::remove_file(p);
+            }
+        });
+    }
+
+    {
+        let ev = canvas_events.clone();
+        let doc_path = current_doc_path.clone();
+        let allow = allow_close.clone();
+        let aw = app.as_weak();
+        let save_as = spawn_save_as_dialog;
+        app.on_unsaved_save_and_quit(move || {
+            allow.set(true);
+            let existing = doc_path.lock().ok().and_then(|g| g.clone());
+            if let Some(path) = existing {
+                push_ev!(ev, aw, CanvasEvent::SaveProjectToPath { path, quit_after: true });
+            } else {
+                save_as(true);
+            }
+        });
+    }
+
+    {
+        let allow = allow_close.clone();
+        let rec = recovery_path.clone();
+        app.on_unsaved_discard_and_quit(move || {
+            allow.set(true);
+            if let Some(ref p) = rec {
+                let _ = std::fs::remove_file(p);
+            }
+            let _ = slint::quit_event_loop();
+        });
+    }
 
     app.run()?;
     Ok(())
