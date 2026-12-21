@@ -11,7 +11,7 @@ use slint::{ModelRc, SharedString, VecModel};
 
 slint::include_modules!();
 
-pub fn to_pane_cell(info: &CellInfo) -> PaneCell {
+pub fn to_pane_cell(info: &CellInfo, locked: bool) -> PaneCell {
     PaneCell {
         x: info.x,
         y: info.y,
@@ -26,8 +26,26 @@ pub fn to_pane_cell(info: &CellInfo) -> PaneCell {
         view_type: SharedString::from(info.view_type.as_str()),
         title: SharedString::from(info.title.as_str()),
         active: info.active,
+        locked,
         menus: ModelRc::default(),
     }
+}
+
+/// Builds `MenuEntry` items for `PaneHost.picker-items` from a `ViewRegistry`.
+pub fn picker_menu_entries(registry: &origiri_panes::registry::ViewRegistry) -> Vec<MenuEntry> {
+    registry
+        .switchable_views()
+        .map(|v| MenuEntry {
+            id: SharedString::from(v.id.as_str()),
+            label: SharedString::from(v.title.as_str()),
+            enabled: true,
+            selected: false,
+            separator: false,
+            nested_in: 0,
+            has_submenu: false,
+            shortcut: ModelRc::default(),
+        })
+        .collect()
 }
 
 /// Recomputes pane cells and updates `canvas_rect` in **window coordinates**
@@ -44,8 +62,11 @@ pub fn relayout_panes(
     c_rect.x += pane_origin.0;
     c_rect.y += pane_origin.1;
     *canvas_rect.borrow_mut() = c_rect;
+    let cells: Vec<PaneCell> = cells_info
+        .iter()
+        .map(|info| to_pane_cell(info, st.registry.is_locked(&info.view_type)))
+        .collect();
     drop(st);
 
-    let cells: Vec<PaneCell> = cells_info.iter().map(to_pane_cell).collect();
-    cells_model.set_vec(cells);
+    origiri::sync_vec_model!(cells_model, cells);
 }

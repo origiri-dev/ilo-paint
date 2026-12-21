@@ -11,8 +11,12 @@ laminis-shell-state = { workspace = true }
 
 #= Origiri Frameworks
 origiri = { workspace = true }
+origiri-keyboard = { workspace = true }
 origiri-panes = { workspace = true }
+origiri-shortcuts = { workspace = true }
+origiri-shortcuts-view = { workspace = true }
 origiri-theme = { workspace = true }
+origiri-windows = { workspace = true }
 
 #= Crates.io
 slint = { workspace = true }
@@ -20,3 +24,8 @@ slint = { workspace = true }
 [build-dependencies]
 origiri-build = { workspace = true }
 slint-build = { workspace = true }
+
+[dev-dependencies]
+origiri-build = { workspace = true }
+origiri-hyohon = { workspace = true }
+origiri-hyohon-lint = { workspace = true }

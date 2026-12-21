@@ -1,22 +1,74 @@
 import { Tokens, Ground } from "@origiri/tokens.slint";
 import {
     ActionButton,
-    Badge,
     ButtonEmphasis,
     Raised,
     Separator,
 } from "@origiri/widgets.slint";
-import { ShortcutRow } from "types.slint";
+import { KeyboardKey } from "@origiri-keyboard/keyboard_view.slint";
+import {
+    ShortcutActionItem,
+    ShortcutCategoryGroup,
+    ShortcutCategoryOption,
+    ShortcutConflictInfo,
+    ShortcutKeyGroupItem,
+    ShortcutsView,
+} from "@origiri-shortcuts/shortcuts_view.slint";
 
-// In-window modal shortcut editor supporting live key capture and reset-to-defaults.
+// In-window modal shortcut editor hosting origiri's ShortcutsView.
 export component ShortcutDialog inherits Rectangle {
-    in property <[ShortcutRow]> rows: [];
+    in property <[ShortcutActionItem]> action-items: [];
+    in property <[ShortcutCategoryGroup]> category-groups: [];
+    in property <[ShortcutKeyGroupItem]> shortcut-items: [];
+    in property <[ShortcutCategoryOption]> category-options: [];
+    in property <[KeyboardKey]> keyboard-keys: [];
+    in property <float> keyboard-width-u: 15.0;
+    in property <float> keyboard-height-u: 5.0;
+    in property <ShortcutConflictInfo> pending-conflict;
     in property <string> capturing-action-id: "";
+    in property <string> capturing-action-label: "";
+    in property <int> editing-binding-index: -1;
+    in property <int> active-filter-count: 0;
+    in property <[string]> preset-names: [];
+    in property <string> active-preset-name: "";
+    in property <bool> active-preset-is-custom: false;
 
+    in-out property <string> view-mode: "actions";
+    in-out property <string> search-text: "";
+    in-out property <[string]> search-key-tokens: [];
+    in-out property <string> selected-action-id: "";
+    in-out property <ShortcutActionItem> selected-action;
+    in-out property <bool> filter-modified: false;
+    in-out property <bool> filter-conflicts: false;
+    in-out property <bool> filter-unbound: false;
+    in-out property <bool> mod-ctrl: false;
+    in-out property <bool> mod-shift: false;
+    in-out property <bool> mod-alt: false;
+    in-out property <string> capture-trigger-mode: "press";
+
+    callback search-text-changed(string);
+    callback category-toggled(string);
+    callback status-filters-changed(bool, bool, bool);
+    callback clear-filters();
+    callback toggle-category-section(string);
+    callback select-action(string);
+    callback edit-binding(string, int);
+    callback update-binding-trigger(string, int, string);
+    callback search-key-recorded(string, bool, bool, bool, bool);
+    callback search-key-cleared();
+    callback keyboard-modifiers-changed(bool, bool, bool);
+    callback keyboard-key-clicked(string);
+    callback capture-modifiers-changed(bool, bool, bool, bool);
     callback start-capture(string);
     callback cancel-capture();
-    callback key-captured(string, string, bool, bool, bool);
-    callback reset-defaults();
+    callback key-captured(string, int, string, bool, bool, bool, bool, string);
+    callback remove-binding(string, int);
+    callback reset-action(string);
+    callback reset-all();
+    callback preset-selected(int);
+    callback create-preset(string);
+    callback delete-preset();
+    callback resolve-conflict(string);
     callback closed();
 
     background: #00000070;
@@ -34,7 +86,7 @@ export component ShortcutDialog inherits Rectangle {
         }
     }
 
-    capture-scope := FocusScope {
+    dialog-scope := FocusScope {
         width: 100%;
         height: 100%;
         init => { self.focus(); }
@@ -43,19 +95,11 @@ export component ShortcutDialog inherits Rectangle {
             if (event.text == Key.Escape) {
                 if (root.capturing-action-id != "") {
                     root.cancel-capture();
+                } else if (root.pending-conflict.active) {
+                    root.resolve-conflict("cancel");
                 } else {
                     root.closed();
                 }
-                return accept;
-            }
-            if (root.capturing-action-id != "" && event.text != "") {
-                root.key-captured(
-                    root.capturing-action-id,
-                    event.text,
-                    event.modifiers.control,
-                    event.modifiers.shift,
-                    event.modifiers.alt,
-                );
                 return accept;
             }
             reject
@@ -64,8 +108,8 @@ export component ShortcutDialog inherits Rectangle {
         card := Raised {
             x: (parent.width - self.width) / 2;
             y: (parent.height - self.height) / 2;
-            width: min(560px, parent.width - 48px);
-            height: min(520px, parent.height - 64px);
+            width: min(980px, parent.width - 48px);
+            height: min(680px, parent.height - 64px);
 
             // Prevent clicks inside card from closing the modal
             TouchArea {
@@ -89,66 +133,69 @@ export component ShortcutDialog inherits Rectangle {
                         vertical-alignment: center;
                     }
 
-                    ActionButton {
-                        text: "Reset Defaults";
-                        clicked => { root.reset-defaults(); }
+                    Text {
+                        text: "Click an action to inspect, or click + / any shortcut badge to edit keys, mouse/pen buttons & triggers.";
+                        color: Tokens.on(Ground.raised).text-secondary;
+                        font-size: Tokens.font-size-small;
+                        vertical-alignment: center;
                     }
-                }
-
-                Text {
-                    text: root.capturing-action-id != ""
-                        ? "Press any key combination to assign (Esc to cancel)..."
-                        : "Click a shortcut button to rebind. Hold Space=Pan, Ctrl+Space=Zoom, Shift+Space=Rotate, Alt=Eyedropper.";
-                    color: root.capturing-action-id != "" ? Tokens.accent : Tokens.on(Ground.raised).text-secondary;
-                    font-size: Tokens.font-size-small;
-                    wrap: word-wrap;
                 }
 
                 Separator { ground: Ground.raised; }
 
-                Flickable {
+                ShortcutsView {
                     vertical-stretch: 1;
-                    content-height: rows-col.preferred-height;
+                    action-items: root.action-items;
+                    category-groups: root.category-groups;
+                    shortcut-items: root.shortcut-items;
+                    category-options: root.category-options;
+                    keyboard-keys: root.keyboard-keys;
+                    keyboard-width-u: root.keyboard-width-u;
+                    keyboard-height-u: root.keyboard-height-u;
+                    pending-conflict: root.pending-conflict;
+                    capturing-action-id: root.capturing-action-id;
+                    capturing-action-label: root.capturing-action-label;
+                    editing-binding-index: root.editing-binding-index;
+                    active-filter-count: root.active-filter-count;
+                    preset-names: root.preset-names;
+                    active-preset-name: root.active-preset-name;
+                    active-preset-is-custom: root.active-preset-is-custom;
+                    view-mode <=> root.view-mode;
+                    search-text <=> root.search-text;
+                    search-key-tokens <=> root.search-key-tokens;
+                    selected-action-id <=> root.selected-action-id;
+                    selected-action <=> root.selected-action;
+                    filter-modified <=> root.filter-modified;
+                    filter-conflicts <=> root.filter-conflicts;
+                    filter-unbound <=> root.filter-unbound;
+                    mod-ctrl <=> root.mod-ctrl;
+                    mod-shift <=> root.mod-shift;
+                    mod-alt <=> root.mod-alt;
+                    capture-trigger-mode <=> root.capture-trigger-mode;
 
-                    rows-col := VerticalLayout {
-                        width: parent.width;
-                        spacing: 4px;
-                        alignment: start;
-
-                        for row in root.rows: HorizontalLayout {
-                            height: 30px;
-                            spacing: Tokens.spacing-small;
-                            padding-left: Tokens.spacing-small;
-                            padding-right: Tokens.spacing-small;
-
-                            VerticalLayout {
-                                alignment: center;
-                                width: 58px;
-                                Badge {
-                                    text: row.category;
-                                    variant: "neutral";
-                                }
-                            }
-
-                            Text {
-                                horizontal-stretch: 1;
-                                text: row.label;
-                                color: Tokens.text-primary;
-                                font-size: Tokens.font-size-small;
-                                vertical-alignment: center;
-                                overflow: elide;
-                            }
-
-                            ActionButton {
-                                text: row.capturing ? "Press key..." : row.binding;
-                                emphasis: row.capturing ? ButtonEmphasis.primary : ButtonEmphasis.normal;
-                                clicked => {
-                                    root.start-capture(row.action_id);
-                                    capture-scope.focus();
-                                }
-                            }
-                        }
-                    }
+                    search-text-changed(t) => { root.search-text-changed(t); }
+                    category-toggled(cat) => { root.category-toggled(cat); }
+                    status-filters-changed(m, c, u) => { root.status-filters-changed(m, c, u); }
+                    clear-filters => { root.clear-filters(); }
+                    toggle-category-section(cat) => { root.toggle-category-section(cat); }
+                    select-action(id) => { root.select-action(id); }
+                    edit-binding(id, idx) => { root.edit-binding(id, idx); }
+                    update-binding-trigger(id, idx, m) => { root.update-binding-trigger(id, idx, m); }
+                    search-key-recorded(k, c, s, a, m) => { root.search-key-recorded(k, c, s, a, m); }
+                    search-key-cleared => { root.search-key-cleared(); }
+                    keyboard-modifiers-changed(c, s, a) => { root.keyboard-modifiers-changed(c, s, a); }
+                    keyboard-key-clicked(k) => { root.keyboard-key-clicked(k); }
+                    capture-modifiers-changed(c, s, a, m) => { root.capture-modifiers-changed(c, s, a, m); }
+                    start-capture(id) => { root.start-capture(id); }
+                    cancel-capture => { root.cancel-capture(); }
+                    key-captured(id, bi, k, c, s, a, m, mode) => { root.key-captured(id, bi, k, c, s, a, m, mode); }
+                    remove-binding(id, idx) => { root.remove-binding(id, idx); }
+                    reset-action(id) => { root.reset-action(id); }
+                    reset-all => { root.reset-all(); }
+                    preset-selected(idx) => { root.preset-selected(idx); }
+                    create-preset(name) => { root.create-preset(name); }
+                    delete-preset => { root.delete-preset(); }
+                    resolve-conflict(mode) => { root.resolve-conflict(mode); }
                 }
 
                 Separator { ground: Ground.raised; }

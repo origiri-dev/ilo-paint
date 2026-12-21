@@ -18,19 +18,26 @@ use laminis_canvas::layer::{
     BlendMode, is_hidden_by_collapsed_ancestor, layer_depth,
 };
 use laminis_canvas::{
-    Canvas, CanvasBackground, FillReference, FillSettings, FilterKind, FilterParams, SelectionMode,
-    StrokeBlendMode, TransformParams,
+    Canvas, CanvasBackground, FillReference, FillSettings, FilterKind, FilterParams,
+    PerspectiveMode, PerspectiveStrokeLock, SelectionMode, ShapeKind, ShapePreview,
+    StrokeBlendMode, SymmetryMode, TransformParams, constrain_shape_end,
 };
 use laminis_editor_shell::{
-    AppWindow, BrushRow, DocumentTab, LayerRow, PaneCell, ShortcutRow, relayout_panes,
+    AppWindow, BrushRow, KeyboardKey, LayerRow, MenuShortcuts, PaneCell, ShortcutActionItem,
+    ShortcutBindingItem, ShortcutCategoryGroup, ShortcutCategoryOption, ShortcutConflictInfo,
+    ShortcutKeyGroupItem, TabItem, picker_menu_entries, relayout_panes,
 };
 use laminis_shell_state::{
-    ActiveColorSlot, AppPaths, CanvasEvent, KeyCombo, Keymap, PaneState, ShortcutAction, ToolId,
+    ActiveColorSlot, AppPaths, CanvasEvent, Keymap, PaneState, ShortcutAction, ToolId,
 };
 use laminis_tablet::{StylusButton, TabletEvent, TabletManager};
 use origiri_panes::layout::Rect;
+use origiri_shortcuts::{
+    InputSource, KeyStroke, Modifiers, SearchFilter, SearchQuery, TriggerMode, is_modifier_only,
+    normalize_key_name,
+};
 use origiri_viewport::ViewportBridge;
-use slint::{ComponentHandle, ModelRc, VecModel};
+use slint::{ComponentHandle, Model, ModelRc, VecModel};
 
 const NAV_THUMB_SIZE: u32 = 192;
 
@@ -131,6 +138,8 @@ struct CanvasGpu {
     lasso_points: Vec<Vec2>,
     lasso_mode: SelectionMode,
     transform_params: TransformParams,
+    shape_filled: bool,
+    perspective_lock: Option<PerspectiveStrokeLock>,
     document_dirty: bool,
     autosave_needed: bool,
     start_time: Instant,
@@ -167,19 +176,17 @@ impl CanvasGpu {
     }
 
     fn push_document_tabs_ui(&self, app_weak: &slint::Weak<AppWindow>) {
-        let tabs: Vec<DocumentTab> = self
+        let tabs_data: Vec<(String, String, bool)> = self
             .documents
             .iter()
             .enumerate()
-            .map(|(i, d)| DocumentTab {
-                id: d.id as i32,
-                name: d.name.clone().into(),
-                dirty: if i == self.active_doc_idx {
+            .map(|(i, d)| {
+                let dirty = if i == self.active_doc_idx {
                     self.document_dirty
                 } else {
                     d.dirty
-                },
-                active: i == self.active_doc_idx,
+                };
+                (d.id.to_string(), d.name.clone(), dirty)
             })
             .collect();
         let active_idx = self.active_doc_idx as i32;
@@ -194,6 +201,18 @@ impl CanvasGpu {
 
         let _ = slint::invoke_from_event_loop(move || {
             if let Some(app) = app_weak.upgrade() {
+                let tabs: Vec<TabItem> = tabs_data
+                    .into_iter()
+                    .map(|(id, title, dirty)| TabItem {
+                        id: id.into(),
+                        title: title.into(),
+                        icon: Default::default(),
+                        has_icon: false,
+                        badge: Default::default(),
+                        dirty,
+                        closable: false,
+                    })
+                    .collect();
                 app.set_document_tabs(ModelRc::new(VecModel::from(tabs)));
                 app.set_active_document_index(active_idx);
                 app.set_document_name(active_name.into());
@@ -213,6 +232,7 @@ impl CanvasGpu {
         self.sync_selection_ui(app_weak);
         self.sync_transform_ui(app_weak);
         self.sync_filter_ui(app_weak);
+        self.sync_guides_ui(app_weak);
 
         let w = self.canvas.width as i32;
         let h = self.canvas.height as i32;
@@ -471,6 +491,30 @@ impl CanvasGpu {
         });
     }
 
+    fn sync_guides_ui(&self, app_weak: &slint::Weak<AppWindow>) {
+        let g = self.canvas.guides;
+        let shape_filled = self.shape_filled;
+        let app_weak = app_weak.clone();
+        let _ = slint::invoke_from_event_loop(move || {
+            if let Some(app) = app_weak.upgrade() {
+                app.set_grid_visible(g.grid.visible);
+                app.set_grid_spacing(g.grid.spacing_px);
+                app.set_grid_subdivisions(g.grid.subdivisions as f32);
+                app.set_grid_snap(g.grid.snap);
+                app.set_symmetry_mode(g.symmetry.mode.as_str().into());
+                app.set_symmetry_center_x(g.symmetry.center.x * 100.0);
+                app.set_symmetry_center_y(g.symmetry.center.y * 100.0);
+                app.set_symmetry_radial_count(g.symmetry.radial_count as f32);
+                app.set_perspective_mode(g.perspective.mode.as_str().into());
+                app.set_perspective_horizon_y(g.perspective.horizon_y * 100.0);
+                app.set_perspective_vp1_x(g.perspective.vp1_x * 100.0);
+                app.set_perspective_vp2_x(g.perspective.vp2_x * 100.0);
+                app.set_perspective_snap(g.perspective.snap_enabled);
+                app.set_shape_filled(shape_filled);
+            }
+        });
+    }
+
     fn effective_paint_color(&self) -> [f32; 4] {
         match self.color_slot {
             ActiveColorSlot::Sub => self.sub_color,
@@ -709,20 +753,461 @@ fn build_brush_rows(library: &BrushLibrary, active_id: &str) -> Vec<BrushRow> {
         .collect()
 }
 
-fn build_shortcut_rows(keymap: &Keymap, capturing_id: &str) -> Vec<ShortcutRow> {
-    ShortcutAction::all()
+struct PendingConflict {
+    action_id: String,
+    binding_index: Option<usize>,
+    stroke: KeyStroke,
+}
+
+#[derive(Default)]
+struct ShortcutUiState {
+    search_text: String,
+    selected_categories: Vec<String>,
+    filter_modified: bool,
+    filter_conflicts: bool,
+    filter_unbound: bool,
+    search_stroke: Option<KeyStroke>,
+    selected_action_id: String,
+    editing_binding_index: Option<usize>,
+    mod_ctrl: bool,
+    mod_shift: bool,
+    mod_alt: bool,
+    capturing: bool,
+    capture_ctrl: bool,
+    capture_shift: bool,
+    capture_alt: bool,
+    capture_meta: bool,
+    collapsed_categories: std::collections::BTreeSet<String>,
+    pending_conflict: Option<PendingConflict>,
+}
+
+impl ShortcutUiState {
+    fn search_query(&self) -> SearchQuery {
+        let mut filters = Vec::new();
+        if self.filter_modified {
+            filters.push(SearchFilter::Modified);
+        }
+        if self.filter_conflicts {
+            filters.push(SearchFilter::Conflicts);
+        }
+        if self.filter_unbound {
+            filters.push(SearchFilter::Unbound);
+        }
+        SearchQuery {
+            text: self.search_text.clone(),
+            stroke: self.search_stroke.clone(),
+            categories: self.selected_categories.clone(),
+            filters,
+        }
+    }
+
+    fn active_filter_count(&self) -> i32 {
+        self.selected_categories.len() as i32
+            + i32::from(self.filter_modified)
+            + i32::from(self.filter_conflicts)
+            + i32::from(self.filter_unbound)
+    }
+}
+
+fn qmk_keycode_to_label_and_id(kc: &str) -> (&'static str, String) {
+    match kc {
+        "KC_ESC" => ("Esc", "escape".into()),
+        "KC_MINS" => ("-", "minus".into()),
+        "KC_EQL" => ("=", "equal".into()),
+        "KC_BSPC" => ("Bksp", "backspace".into()),
+        "KC_GRV" => ("`", "`".into()),
+        "KC_TAB" => ("Tab", "tab".into()),
+        "KC_LBRC" => ("[", "[".into()),
+        "KC_RBRC" => ("]", "]".into()),
+        "KC_BSLS" => ("\\", "\\".into()),
+        "KC_DEL" => ("Del", "delete".into()),
+        "KC_CAPS" => ("Caps", "capslock".into()),
+        "KC_SCLN" => (";", ";".into()),
+        "KC_QUOT" => ("'", "'".into()),
+        "KC_ENT" => ("Enter", "return".into()),
+        "KC_PGUP" => ("PgUp", "pageup".into()),
+        "KC_LSFT" => ("Shift", "mod:shift".into()),
+        "KC_COMM" => (",", ",".into()),
+        "KC_DOT" => (".", ".".into()),
+        "KC_SLSH" => ("/", "/".into()),
+        "KC_RSFT" => ("Shift", "mod:shift".into()),
+        "KC_UP" => ("Up", "up".into()),
+        "KC_PGDN" => ("PgDn", "pagedown".into()),
+        "KC_LCTL" => ("Ctrl", "mod:ctrl".into()),
+        "KC_LGUI" => ("Super", "mod:meta".into()),
+        "KC_LALT" => ("Alt", "mod:alt".into()),
+        "KC_SPC" => ("Space", "space".into()),
+        "KC_RALT" => ("Alt", "mod:alt".into()),
+        "KC_RGUI" => ("Super", "mod:meta".into()),
+        "KC_RCTL" => ("Ctrl", "mod:ctrl".into()),
+        "KC_LEFT" => ("Left", "left".into()),
+        "KC_DOWN" => ("Down", "down".into()),
+        "KC_RGHT" => ("Right", "right".into()),
+        other => {
+            if let Some(rest) = other.strip_prefix("KC_") {
+                if rest.len() == 1 {
+                    let ch = rest.to_ascii_lowercase();
+                    // Return static str by leaking at most 36 ASCII keys or matching:
+                    let label = match rest {
+                        "A" => "A", "B" => "B", "C" => "C", "D" => "D", "E" => "E",
+                        "F" => "F", "G" => "G", "H" => "H", "I" => "I", "J" => "J",
+                        "K" => "K", "L" => "L", "M" => "M", "N" => "N", "O" => "O",
+                        "P" => "P", "Q" => "Q", "R" => "R", "S" => "S", "T" => "T",
+                        "U" => "U", "V" => "V", "W" => "W", "X" => "X", "Y" => "Y",
+                        "Z" => "Z", "0" => "0", "1" => "1", "2" => "2", "3" => "3",
+                        "4" => "4", "5" => "5", "6" => "6", "7" => "7", "8" => "8",
+                        "9" => "9",
+                        _ => "",
+                    };
+                    if !label.is_empty() {
+                        return (label, ch);
+                    }
+                }
+            }
+            ("", String::new())
+        }
+    }
+}
+
+fn build_keyboard_keys(keymap: &Keymap, state: &ShortcutUiState) -> (Vec<KeyboardKey>, f32, f32) {
+    let Some(preset) = origiri_keyboard::find_builtin_preset("us_ansi") else {
+        return (Vec::new(), 15.0, 5.0);
+    };
+    let Ok(layouts) = preset.parse_layouts() else {
+        return (Vec::new(), 15.0, 5.0);
+    };
+    let Some(layout) = layouts.first() else {
+        return (Vec::new(), 15.0, 5.0);
+    };
+    let keycodes: Vec<String> = preset
+        .parse_keymap()
+        .ok()
+        .and_then(|km| km.base_layer().map(|l| l.to_vec()))
+        .unwrap_or_default();
+
+    let (active_ctrl, active_shift, active_alt, active_meta) = if state.capturing {
+        (
+            state.capture_ctrl,
+            state.capture_shift,
+            state.capture_alt,
+            state.capture_meta,
+        )
+    } else {
+        (state.mod_ctrl, state.mod_shift, state.mod_alt, false)
+    };
+    let mods = Modifiers::new(active_ctrl, active_shift, active_alt, active_meta);
+    let highlighted_keys = keymap.engine().keys_for_modifiers(mods);
+    let selected_key = if state.capturing {
+        None
+    } else {
+        state.search_stroke.as_ref().and_then(|s| s.key_id())
+    };
+
+    let keys = layout
+        .keys
         .iter()
-        .map(|&action| {
-            let id = action.id();
-            ShortcutRow {
-                action_id: id.into(),
-                label: action.label().into(),
-                category: action.category().into(),
-                binding: keymap.binding_for(action).display_string().into(),
-                capturing: id == capturing_id,
+        .enumerate()
+        .map(|(idx, geom)| {
+            let kc = keycodes.get(idx).map(|s| s.as_str()).unwrap_or("");
+            let (label, id) = qmk_keycode_to_label_and_id(kc);
+            let is_mod_selected = match id.as_str() {
+                "mod:ctrl" => active_ctrl,
+                "mod:shift" => active_shift,
+                "mod:alt" => active_alt,
+                "mod:meta" => active_meta,
+                _ => false,
+            };
+            let selected = is_mod_selected || selected_key.is_some_and(|k| k == id);
+            let highlighted = !id.starts_with("mod:") && highlighted_keys.contains_key(&id);
+            let muted = !selected && !highlighted && !id.starts_with("mod:");
+            KeyboardKey {
+                id: id.into(),
+                label: label.into(),
+                sub_label: "".into(),
+                x: geom.x,
+                y: geom.y,
+                w: geom.w,
+                h: geom.h,
+                selected,
+                highlighted,
+                muted,
             }
         })
-        .collect()
+        .collect();
+
+    (keys, layout.width_u, layout.height_u)
+}
+
+fn refresh_shortcut_ui(app: &AppWindow, keymap: &Keymap, state: &ShortcutUiState) {
+    let engine = keymap.engine();
+    let query = state.search_query();
+
+    // Category filter options
+    let cat_options: Vec<ShortcutCategoryOption> = engine
+        .registry()
+        .categories()
+        .into_iter()
+        .map(|c| ShortcutCategoryOption {
+            selected: state.selected_categories.iter().any(|sc| sc == c),
+            label: slint::SharedString::from(c),
+        })
+        .collect();
+    app.set_shortcut_category_options(ModelRc::new(VecModel::from(cat_options)));
+    app.set_shortcut_active_filter_count(state.active_filter_count());
+
+    // Action items
+    let action_items: Vec<ShortcutActionItem> = engine
+        .search(&query)
+        .into_iter()
+        .map(|entry| {
+            let binding_items: Vec<ShortcutBindingItem> = entry
+                .bindings
+                .iter()
+                .map(|stroke| {
+                    let conflict = entry.conflicts.iter().any(|c| &c.stroke == stroke);
+                    let tokens: Vec<slint::SharedString> = stroke
+                        .to_tokens()
+                        .into_iter()
+                        .map(slint::SharedString::from)
+                        .collect();
+                    ShortcutBindingItem {
+                        tokens: ModelRc::new(VecModel::from(tokens)),
+                        label: stroke.to_string().into(),
+                        conflict,
+                    }
+                })
+                .collect();
+            let default_label = entry
+                .action
+                .default_bindings
+                .iter()
+                .map(|b| b.to_string())
+                .collect::<Vec<_>>()
+                .join(", ");
+            ShortcutActionItem {
+                id: entry.action.id.into(),
+                label: entry.action.label.into(),
+                category: entry.action.category.into(),
+                description: entry.action.description.into(),
+                context: entry.action.context.into(),
+                default_label: default_label.into(),
+                bindings: ModelRc::new(VecModel::from(binding_items)),
+                is_modified: entry.is_modified,
+                has_conflict: !entry.conflicts.is_empty(),
+            }
+        })
+        .collect();
+
+    // Update selected action detail if present
+    if !state.selected_action_id.is_empty() {
+        if let Some(sel) = action_items
+            .iter()
+            .find(|a| a.id.as_str() == state.selected_action_id)
+            .cloned()
+        {
+            app.set_shortcut_selected_action(sel);
+        } else if let Some(def) = engine.registry().get(&state.selected_action_id) {
+            let default_label = def
+                .default_bindings
+                .iter()
+                .map(|b| b.to_string())
+                .collect::<Vec<_>>()
+                .join(", ");
+            app.set_shortcut_selected_action(ShortcutActionItem {
+                id: def.id.clone().into(),
+                label: def.label.clone().into(),
+                category: def.category.clone().into(),
+                description: def.description.clone().into(),
+                context: def.context.clone().into(),
+                default_label: default_label.into(),
+                bindings: ModelRc::default(),
+                is_modified: engine.is_modified(&def.id),
+                has_conflict: false,
+            });
+        }
+    }
+    let force_expand_sections =
+        !state.search_text.trim().is_empty() || state.search_stroke.is_some();
+    let category_groups: Vec<ShortcutCategoryGroup> = engine
+        .registry()
+        .categories()
+        .into_iter()
+        .filter_map(|cat| {
+            let items: Vec<ShortcutActionItem> = action_items
+                .iter()
+                .filter(|item| item.category.as_str() == cat)
+                .cloned()
+                .collect();
+            if items.is_empty() {
+                return None;
+            }
+            let count = items.len() as i32;
+            let expanded = force_expand_sections || !state.collapsed_categories.contains(cat);
+            Some(ShortcutCategoryGroup {
+                category: slint::SharedString::from(cat),
+                expanded,
+                count,
+                items: ModelRc::new(VecModel::from(items)),
+            })
+        })
+        .collect();
+    app.set_shortcut_category_groups(ModelRc::new(VecModel::from(category_groups)));
+    app.set_shortcut_action_items(ModelRc::new(VecModel::from(action_items)));
+
+    // By-shortcut items
+    let key_groups: Vec<ShortcutKeyGroupItem> = engine
+        .by_shortcut(&query)
+        .into_iter()
+        .map(|row| {
+            let tokens: Vec<slint::SharedString> = row
+                .stroke
+                .to_tokens()
+                .into_iter()
+                .map(slint::SharedString::from)
+                .collect();
+            let action_labels = row
+                .actions
+                .iter()
+                .map(|d| d.label.as_str())
+                .collect::<Vec<_>>()
+                .join(", ");
+            ShortcutKeyGroupItem {
+                stroke_label: row.stroke.to_string().into(),
+                tokens: ModelRc::new(VecModel::from(tokens)),
+                action_labels: action_labels.into(),
+                has_conflict: row.has_conflict,
+            }
+        })
+        .collect();
+    app.set_shortcut_key_groups(ModelRc::new(VecModel::from(key_groups)));
+
+    // Search key tokens
+    let search_tokens: Vec<slint::SharedString> = state
+        .search_stroke
+        .as_ref()
+        .map(|s| {
+            s.to_tokens()
+                .into_iter()
+                .map(slint::SharedString::from)
+                .collect()
+        })
+        .unwrap_or_default();
+    app.set_shortcut_search_key_tokens(ModelRc::new(VecModel::from(search_tokens)));
+
+    // Keyboard view keys (update in-place when length matches so Keycap instances are preserved)
+    let (kb_keys, kb_w, kb_h) = build_keyboard_keys(keymap, state);
+    let existing = app.get_shortcut_keyboard_keys();
+    if let Some(vec_model) = existing.as_any().downcast_ref::<VecModel<KeyboardKey>>()
+        && vec_model.row_count() == kb_keys.len()
+    {
+        for (i, item) in kb_keys.into_iter().enumerate() {
+            vec_model.set_row_data(i, item);
+        }
+    } else {
+        app.set_shortcut_keyboard_keys(ModelRc::new(VecModel::from(kb_keys)));
+    }
+    app.set_shortcut_keyboard_width_u(kb_w);
+    app.set_shortcut_keyboard_height_u(kb_h);
+
+    // Pending conflict banner
+    let conflict_info = if let Some(ref pending) = state.pending_conflict {
+        let action_id = &pending.action_id;
+        let stroke = &pending.stroke;
+        let action_label = engine
+            .registry()
+            .get(action_id)
+            .map(|d| d.label.clone())
+            .unwrap_or_else(|| action_id.clone());
+        let conflicting = engine
+            .find_conflicts(action_id, stroke)
+            .into_iter()
+            .map(|c| c.action_label)
+            .collect::<Vec<_>>()
+            .join(", ");
+        let tokens: Vec<slint::SharedString> = stroke
+            .to_tokens()
+            .into_iter()
+            .map(slint::SharedString::from)
+            .collect();
+        ShortcutConflictInfo {
+            active: true,
+            action_id: action_id.clone().into(),
+            action_label: action_label.into(),
+            stroke_label: stroke.to_string().into(),
+            tokens: ModelRc::new(VecModel::from(tokens)),
+            conflicting_labels: conflicting.into(),
+        }
+    } else {
+        ShortcutConflictInfo {
+            active: false,
+            action_id: "".into(),
+            action_label: "".into(),
+            stroke_label: "".into(),
+            tokens: ModelRc::default(),
+            conflicting_labels: "".into(),
+        }
+    };
+    app.set_shortcut_pending_conflict(conflict_info);
+
+    // Preset selector state
+    let preset_names: Vec<slint::SharedString> = engine
+        .presets()
+        .iter()
+        .map(|p| slint::SharedString::from(p.name.as_str()))
+        .collect();
+    app.set_shortcut_preset_names(ModelRc::new(VecModel::from(preset_names)));
+    app.set_shortcut_active_preset_name(
+        engine
+            .active_preset_name()
+            .unwrap_or("Default")
+            .into(),
+    );
+    app.set_shortcut_active_preset_is_custom(engine.active_preset_is_custom());
+
+    // Sync menu bar shortcut badges with live Keymap
+    let tokens_for = |action: ShortcutAction| -> ModelRc<slint::SharedString> {
+        let vec: Vec<slint::SharedString> = engine
+            .bindings_for(action.id())
+            .first()
+            .map(|s| s.to_tokens().into_iter().map(slint::SharedString::from).collect())
+            .unwrap_or_default();
+        ModelRc::new(VecModel::from(vec))
+    };
+    app.set_menu_shortcuts(MenuShortcuts {
+        new_canvas: tokens_for(ShortcutAction::NewCanvas),
+        open: tokens_for(ShortcutAction::LoadProject),
+        close_tab: tokens_for(ShortcutAction::CloseDocument),
+        save: tokens_for(ShortcutAction::SaveProject),
+        save_as: tokens_for(ShortcutAction::SaveProjectAs),
+        export_png: tokens_for(ShortcutAction::ExportPng),
+        export_ora: tokens_for(ShortcutAction::ExportOra),
+        undo: tokens_for(ShortcutAction::Undo),
+        redo: tokens_for(ShortcutAction::Redo),
+        copy: tokens_for(ShortcutAction::CopyLayer),
+        paste: tokens_for(ShortcutAction::PasteLayer),
+        transform: tokens_for(ShortcutAction::TransformLayer),
+        delete_selected: tokens_for(ShortcutAction::DeleteSelected),
+        swap_color: tokens_for(ShortcutAction::SwapMainSubColor),
+        transparent_color: tokens_for(ShortcutAction::ToggleTransparentColor),
+        select_all: tokens_for(ShortcutAction::SelectAll),
+        deselect: tokens_for(ShortcutAction::Deselect),
+        invert_selection: tokens_for(ShortcutAction::InvertSelection),
+        filter_hsl: tokens_for(ShortcutAction::FilterHsl),
+        filter_levels: tokens_for(ShortcutAction::FilterLevels),
+        filter_invert: tokens_for(ShortcutAction::FilterInvert),
+        fit: tokens_for(ShortcutAction::FitToWindow),
+        zoom_100: tokens_for(ShortcutAction::Zoom100),
+        zoom_in: tokens_for(ShortcutAction::ZoomIn),
+        zoom_out: tokens_for(ShortcutAction::ZoomOut),
+        flip_x: tokens_for(ShortcutAction::FlipHorizontal),
+        rotate_ccw: tokens_for(ShortcutAction::RotateCcw),
+        rotate_cw: tokens_for(ShortcutAction::RotateCw),
+        rotate_reset: tokens_for(ShortcutAction::ResetRotation),
+        cycle_bg: tokens_for(ShortcutAction::CycleBackground),
+        toggle_grid: tokens_for(ShortcutAction::ToggleGrid),
+        cycle_symmetry: tokens_for(ShortcutAction::CycleSymmetry),
+        cycle_perspective: tokens_for(ShortcutAction::CyclePerspective),
+    });
 }
 
 fn main() -> Result<()> {
@@ -743,6 +1228,7 @@ fn main() -> Result<()> {
         .require_wgpu_30(slint::wgpu_30::WGPUConfiguration::Automatic(
             ViewportBridge::recommended_wgpu_settings(),
         ))
+        .with_winit_window_attributes_hook(laminis_editor_shell::theme::window_attributes)
         .select()?;
 
     let app = AppWindow::new()?;
@@ -766,10 +1252,8 @@ fn main() -> Result<()> {
             .map(Keymap::load_from_file)
             .unwrap_or_default(),
     ));
-    app.set_shortcut_rows(ModelRc::new(VecModel::from(build_shortcut_rows(
-        &keymap.borrow(),
-        "",
-    ))));
+    let shortcut_ui = Rc::new(RefCell::new(ShortcutUiState::default()));
+    refresh_shortcut_ui(&app, &keymap.borrow(), &shortcut_ui.borrow());
 
     let canvas_gpu: Rc<RefCell<Option<CanvasGpu>>> = Rc::new(RefCell::new(None));
     let canvas_events: Rc<RefCell<Vec<CanvasEvent>>> = Rc::new(RefCell::new(Vec::new()));
@@ -952,6 +1436,8 @@ fn main() -> Result<()> {
             .unwrap_or_default(),
     ));
     app.set_pane_cells(ModelRc::from(cells_model.clone()));
+    let picker_items = picker_menu_entries(&pane_state.borrow().registry);
+    app.set_pane_picker_items(ModelRc::new(VecModel::from(picker_items)));
     relayout_panes(&pane_state, *pane_origin.borrow(), &canvas_rect, &cells_model);
 
     // GPU rendering notifier
@@ -1035,6 +1521,8 @@ fn main() -> Result<()> {
                     lasso_points: Vec::new(),
                     lasso_mode: SelectionMode::Replace,
                     transform_params: TransformParams::default(),
+                    shape_filled: false,
+                    perspective_lock: None,
                     document_dirty: false,
                     autosave_needed: false,
                     start_time: Instant::now(),
@@ -1116,7 +1604,13 @@ fn main() -> Result<()> {
                                 };
                                 cg.pipeline.set_settings(settings);
 
-                                let canvas_pos = cg.canvas.transform.screen_to_canvas(pos);
+                                let raw_pos = cg.canvas.transform.screen_to_canvas(pos);
+                                let canvas_pos = cg.canvas.guides.grid.snap_point(raw_pos);
+                                cg.perspective_lock = if cg.canvas.guides.perspective.is_snapping() {
+                                    Some(PerspectiveStrokeLock::begin(canvas_pos))
+                                } else {
+                                    None
+                                };
                                 let input = StrokeInput::new(canvas_pos, pressure, cg.start_time.elapsed()).with_tilt(tilt);
                                 let dabs = cg.pipeline.start(input);
                                 let smudge_rate = cg.pipeline.settings().smudge_rate;
@@ -1129,7 +1623,16 @@ fn main() -> Result<()> {
                                 if cg.canvas.is_filtering() {
                                     continue;
                                 }
-                                let canvas_pos = cg.canvas.transform.screen_to_canvas(pos);
+                                let raw_pos = cg.canvas.transform.screen_to_canvas(pos);
+                                let mut canvas_pos = cg.canvas.guides.grid.snap_point(raw_pos);
+                                if let Some(lock) = cg.perspective_lock.as_mut() {
+                                    canvas_pos = lock.snap_point(
+                                        canvas_pos,
+                                        &cg.canvas.guides.perspective,
+                                        cg.canvas.width as f32,
+                                        cg.canvas.height as f32,
+                                    );
+                                }
                                 let input = StrokeInput::new(canvas_pos, pressure, cg.start_time.elapsed()).with_tilt(tilt);
                                 let dabs = cg.pipeline.push(input);
                                 let smudge_rate = cg.pipeline.settings().smudge_rate;
@@ -1142,7 +1645,16 @@ fn main() -> Result<()> {
                                 if cg.canvas.is_filtering() {
                                     continue;
                                 }
-                                let canvas_pos = cg.canvas.transform.screen_to_canvas(pos);
+                                let raw_pos = cg.canvas.transform.screen_to_canvas(pos);
+                                let mut canvas_pos = cg.canvas.guides.grid.snap_point(raw_pos);
+                                if let Some(mut lock) = cg.perspective_lock.take() {
+                                    canvas_pos = lock.snap_point(
+                                        canvas_pos,
+                                        &cg.canvas.guides.perspective,
+                                        cg.canvas.width as f32,
+                                        cg.canvas.height as f32,
+                                    );
+                                }
                                 let input = StrokeInput::new(canvas_pos, 0.0, cg.start_time.elapsed());
                                 let dabs = cg.pipeline.finish(input);
                                 let smudge_rate = cg.pipeline.settings().smudge_rate;
@@ -1823,6 +2335,147 @@ fn main() -> Result<()> {
                                     }
                                 }
                             }
+                            CanvasEvent::ToggleGrid => {
+                                cg.canvas.guides.grid.visible = !cg.canvas.guides.grid.visible;
+                                cg.sync_guides_ui(&notifier_app);
+                                cg.needs_redraw = true;
+                                set_status(
+                                    &notifier_app,
+                                    if cg.canvas.guides.grid.visible {
+                                        "Pixel Grid: On"
+                                    } else {
+                                        "Pixel Grid: Off"
+                                    },
+                                );
+                            }
+                            CanvasEvent::SetGridSettings { spacing_px, subdivisions, snap } => {
+                                cg.canvas.guides.grid.spacing_px = spacing_px.clamp(8.0, 512.0);
+                                cg.canvas.guides.grid.subdivisions = subdivisions.clamp(1, 8);
+                                cg.canvas.guides.grid.snap = snap;
+                                cg.needs_redraw = true;
+                            }
+                            CanvasEvent::SetSymmetryMode { mode } => {
+                                let m = SymmetryMode::from_str_id(&mode);
+                                cg.canvas.guides.symmetry.mode = m;
+                                cg.sync_guides_ui(&notifier_app);
+                                cg.needs_redraw = true;
+                                set_status(&notifier_app, &format!("Symmetry Ruler: {}", m.label()));
+                            }
+                            CanvasEvent::CycleSymmetryMode => {
+                                let next = cg.canvas.guides.symmetry.mode.next();
+                                cg.canvas.guides.symmetry.mode = next;
+                                cg.sync_guides_ui(&notifier_app);
+                                cg.needs_redraw = true;
+                                set_status(&notifier_app, &format!("Symmetry Ruler: {}", next.label()));
+                            }
+                            CanvasEvent::SetSymmetryParams { center_x, center_y, radial_count } => {
+                                cg.canvas.guides.symmetry.center =
+                                    Vec2::new(center_x.clamp(0.05, 0.95), center_y.clamp(0.05, 0.95));
+                                cg.canvas.guides.symmetry.radial_count = radial_count.clamp(2, 16);
+                                cg.needs_redraw = true;
+                            }
+                            CanvasEvent::SetPerspectiveMode { mode } => {
+                                let prev = cg.canvas.guides.perspective.mode;
+                                let next = PerspectiveMode::from_str_id(&mode);
+                                cg.canvas.guides.perspective.mode = next;
+                                if next == PerspectiveMode::OnePoint && prev == PerspectiveMode::Off {
+                                    cg.canvas.guides.perspective.vp1_x = 0.5;
+                                } else if next == PerspectiveMode::TwoPoint
+                                    && (cg.canvas.guides.perspective.vp1_x - 0.5).abs() < 0.05
+                                {
+                                    cg.canvas.guides.perspective.vp1_x = 0.15;
+                                    cg.canvas.guides.perspective.vp2_x = 0.85;
+                                }
+                                cg.sync_guides_ui(&notifier_app);
+                                cg.needs_redraw = true;
+                                set_status(
+                                    &notifier_app,
+                                    &format!("Perspective Ruler: {}", next.label()),
+                                );
+                            }
+                            CanvasEvent::CyclePerspectiveMode => {
+                                let prev = cg.canvas.guides.perspective.mode;
+                                let next = prev.next();
+                                cg.canvas.guides.perspective.mode = next;
+                                if next == PerspectiveMode::OnePoint && prev == PerspectiveMode::Off {
+                                    cg.canvas.guides.perspective.vp1_x = 0.5;
+                                } else if next == PerspectiveMode::TwoPoint
+                                    && (cg.canvas.guides.perspective.vp1_x - 0.5).abs() < 0.05
+                                {
+                                    cg.canvas.guides.perspective.vp1_x = 0.15;
+                                    cg.canvas.guides.perspective.vp2_x = 0.85;
+                                }
+                                cg.sync_guides_ui(&notifier_app);
+                                cg.needs_redraw = true;
+                                set_status(
+                                    &notifier_app,
+                                    &format!("Perspective Ruler: {}", next.label()),
+                                );
+                            }
+                            CanvasEvent::SetPerspectiveParams { horizon_y, vp1_x, vp2_x, snap } => {
+                                cg.canvas.guides.perspective.horizon_y = horizon_y.clamp(0.05, 0.95);
+                                cg.canvas.guides.perspective.vp1_x = vp1_x.clamp(-1.5, 2.5);
+                                cg.canvas.guides.perspective.vp2_x = vp2_x.clamp(-1.5, 2.5);
+                                cg.canvas.guides.perspective.snap_enabled = snap;
+                                cg.needs_redraw = true;
+                            }
+                            CanvasEvent::SetShapeFilled { filled } => {
+                                cg.shape_filled = filled;
+                                cg.sync_guides_ui(&notifier_app);
+                            }
+                            CanvasEvent::ShapePreviewUpdate { kind, start, end, shift_held } => {
+                                if let Some(sk) = ShapeKind::from_str_id(&kind) {
+                                    let c0 = cg.canvas.guides.grid.snap_point(
+                                        cg.canvas.transform.screen_to_canvas(start),
+                                    );
+                                    let c1_raw = cg.canvas.guides.grid.snap_point(
+                                        cg.canvas.transform.screen_to_canvas(end),
+                                    );
+                                    let c1 = constrain_shape_end(sk, c0, c1_raw, shift_held);
+                                    cg.canvas.guides.shape_preview = ShapePreview {
+                                        active: true,
+                                        kind: sk,
+                                        start: c0,
+                                        end: c1,
+                                        filled: cg.shape_filled && sk != ShapeKind::Line,
+                                        stroke_width_px: cg.pipeline.settings().radius * 2.0,
+                                    };
+                                    cg.needs_redraw = true;
+                                }
+                            }
+                            CanvasEvent::ShapeCommit { kind, start, end, shift_held } => {
+                                cg.canvas.guides.shape_preview.active = false;
+                                if let Some(sk) = ShapeKind::from_str_id(&kind) {
+                                    let c0 = cg.canvas.guides.grid.snap_point(
+                                        cg.canvas.transform.screen_to_canvas(start),
+                                    );
+                                    let c1_raw = cg.canvas.guides.grid.snap_point(
+                                        cg.canvas.transform.screen_to_canvas(end),
+                                    );
+                                    let c1 = constrain_shape_end(sk, c0, c1_raw, shift_held);
+                                    let erase = cg.color_slot == ActiveColorSlot::Transparent;
+                                    let mut settings = cg.pipeline.settings().clone();
+                                    settings.color = cg.effective_paint_color();
+                                    if cg.canvas.draw_raster_shape(
+                                        device,
+                                        queue,
+                                        sk,
+                                        c0,
+                                        c1,
+                                        cg.shape_filled,
+                                        &settings,
+                                        erase,
+                                    ) {
+                                        cg.nav_dirty = true;
+                                        mark_dirty = true;
+                                    }
+                                    cg.needs_redraw = true;
+                                }
+                            }
+                            CanvasEvent::ShapeCancel => {
+                                cg.canvas.guides.shape_preview.active = false;
+                                cg.needs_redraw = true;
+                            }
                             CanvasEvent::AddLayer => {
                                 let name = format!("Layer {}", cg.canvas.layers.len() + 1);
                                 cg.canvas.add_layer(device, &name);
@@ -2387,6 +3040,27 @@ fn main() -> Result<()> {
 
     {
         let st = pane_state.clone();
+        let org = pane_origin.clone();
+        let crect = canvas_rect.clone();
+        let model = cells_model.clone();
+        let ws = workspace_path.clone();
+        app.on_pane_picker_picked(move |kind, target_id, entry_id| {
+            let changed = match kind.as_str() {
+                "change-type" => st.borrow_mut().switch_pane_view(target_id, entry_id.as_str()),
+                "add-tab" => st.borrow_mut().add_tab_view(target_id, entry_id.as_str()),
+                _ => false,
+            };
+            if changed {
+                relayout_panes(&st, *org.borrow(), &crect, &model);
+                if let Some(ref p) = ws {
+                    let _ = st.borrow().save_to_file(p);
+                }
+            }
+        });
+    }
+
+    {
+        let st = pane_state.clone();
         app.on_resize_divider_start(move |split_id, index| {
             st.borrow_mut().start_resize_divider(split_id, index.max(0) as usize);
         });
@@ -2464,14 +3138,10 @@ fn main() -> Result<()> {
     }
 
     // --- Rebindable Keymap Callbacks ---
-    {
-        let km = keymap.clone();
+    let dispatch_action = {
         let ev = canvas_events.clone();
         let aw = app.as_weak();
-        app.on_shortcut_key_pressed(move |text, ctrl, shift, alt| {
-            let Some(action) = km.borrow().match_key(text.as_str(), ctrl, shift, alt) else {
-                return;
-            };
+        move |action: ShortcutAction| {
             // Route document/dialog shortcuts directly through UI callbacks (single source of truth)
             match action {
                 ShortcutAction::NewCanvas => {
@@ -2514,7 +3184,7 @@ fn main() -> Result<()> {
             }
             let mapped = match action {
                 ShortcutAction::Undo => CanvasEvent::Undo,
-                ShortcutAction::Redo | ShortcutAction::RedoAlt => CanvasEvent::Redo,
+                ShortcutAction::Redo => CanvasEvent::Redo,
                 ShortcutAction::CopyLayer => CanvasEvent::CopyLayerOrSelection,
                 ShortcutAction::PasteLayer => CanvasEvent::PasteAsNewLayer,
                 ShortcutAction::CloseDocument => {
@@ -2532,6 +3202,15 @@ fn main() -> Result<()> {
                 ShortcutAction::ToolBrush => CanvasEvent::SelectTool { tool: ToolId::Brush },
                 ShortcutAction::ToolEraser => CanvasEvent::SelectTool { tool: ToolId::Eraser },
                 ShortcutAction::ToolBucket => CanvasEvent::SelectTool { tool: ToolId::Bucket },
+                ShortcutAction::ToolShape => {
+                    let cur = aw.upgrade().map(|a| a.get_active_tool().to_string()).unwrap_or_default();
+                    let next = match cur.as_str() {
+                        "shape_line" => ToolId::ShapeRect,
+                        "shape_rect" => ToolId::ShapeEllipse,
+                        _ => ToolId::ShapeLine,
+                    };
+                    CanvasEvent::SelectTool { tool: next }
+                }
                 ShortcutAction::ToolSelectRect => CanvasEvent::SelectTool { tool: ToolId::SelectRect },
                 ShortcutAction::ToolSelectLasso => CanvasEvent::SelectTool { tool: ToolId::SelectLasso },
                 ShortcutAction::ToolMagicWand => CanvasEvent::SelectTool { tool: ToolId::MagicWand },
@@ -2552,42 +3231,390 @@ fn main() -> Result<()> {
                 ShortcutAction::FlipHorizontal => CanvasEvent::ToggleFlipX,
                 ShortcutAction::FitToWindow => CanvasEvent::FitToViewport,
                 ShortcutAction::Zoom100 => CanvasEvent::ResetZoom100,
-                ShortcutAction::ZoomIn => CanvasEvent::ZoomFactor { factor: 1.25 },
-                ShortcutAction::ZoomOut => CanvasEvent::ZoomFactor { factor: 0.8 },
+                ShortcutAction::ZoomIn | ShortcutAction::WheelZoomIn => CanvasEvent::ZoomFactor { factor: 1.25 },
+                ShortcutAction::ZoomOut | ShortcutAction::WheelZoomOut => CanvasEvent::ZoomFactor { factor: 0.8 },
                 ShortcutAction::RotateCcw => CanvasEvent::Rotate { delta_rad: -0.2617994 },
                 ShortcutAction::RotateCw => CanvasEvent::Rotate { delta_rad: 0.2617994 },
                 ShortcutAction::ResetRotation => CanvasEvent::ResetRotation,
                 ShortcutAction::CycleBackground => CanvasEvent::CycleBackground,
+                ShortcutAction::ToggleGrid => CanvasEvent::ToggleGrid,
+                ShortcutAction::CycleSymmetry => CanvasEvent::CycleSymmetryMode,
+                ShortcutAction::CyclePerspective => CanvasEvent::CyclePerspectiveMode,
+                ShortcutAction::CanvasPanHold
+                | ShortcutAction::CanvasZoomHold
+                | ShortcutAction::CanvasRotateHold
+                | ShortcutAction::EyedropperHold => return,
             };
             push_ev!(ev, aw, mapped);
+        }
+    };
+
+    {
+        let km = keymap.clone();
+        let dispatch = dispatch_action.clone();
+        app.on_shortcut_key_pressed(move |text, ctrl, shift, alt| {
+            if let Some(action) = km.borrow().match_key(text.as_str(), ctrl, shift, alt) {
+                dispatch(action);
+            }
+        });
+    }
+
+    let active_hold_key: Rc<RefCell<Option<String>>> = Rc::new(RefCell::new(None));
+    {
+        let km = keymap.clone();
+        let hold_key = active_hold_key.clone();
+        let aw = app.as_weak();
+        app.on_shortcut_hold_key_pressed(move |text, ctrl, shift, alt| {
+            let Some(action) = km.borrow().match_hold_key(text.as_str(), ctrl, shift, alt) else {
+                return false;
+            };
+            let mode = match action {
+                ShortcutAction::CanvasPanHold => "pan",
+                ShortcutAction::CanvasZoomHold => "zoom",
+                ShortcutAction::CanvasRotateHold => "rotate",
+                ShortcutAction::EyedropperHold => "eyedropper",
+                _ => return false,
+            };
+            *hold_key.borrow_mut() = Some(normalize_key_name(text.as_str()));
+            if let Some(app) = aw.upgrade() {
+                app.set_nav_hold_mode(mode.into());
+                app.set_space_held(mode != "eyedropper");
+            }
+            true
         });
     }
 
     {
-        let km = keymap.clone();
+        let hold_key = active_hold_key.clone();
         let aw = app.as_weak();
-        app.on_shortcut_capture_started(move |action_id| {
-            if let Some(app) = aw.upgrade() {
-                let id_str = action_id.to_string();
-                app.set_capturing_action_id(action_id);
-                app.set_shortcut_rows(ModelRc::new(VecModel::from(build_shortcut_rows(
-                    &km.borrow(),
-                    &id_str,
-                ))));
+        app.on_shortcut_hold_key_released(move |text| {
+            let released = normalize_key_name(text.as_str());
+            let should_clear = hold_key
+                .borrow()
+                .as_ref()
+                .is_some_and(|k| k == &released);
+            if should_clear {
+                *hold_key.borrow_mut() = None;
+                if let Some(app) = aw.upgrade() {
+                    app.set_nav_hold_mode("".into());
+                    app.set_space_held(false);
+                }
             }
         });
     }
 
     {
         let km = keymap.clone();
+        let dispatch = dispatch_action.clone();
+        app.on_canvas_pointer_action(move |btn_id, ctrl, shift, alt| {
+            let Some(action) = km.borrow().match_mouse(btn_id.as_str(), ctrl, shift, alt) else {
+                return "".into();
+            };
+            match action {
+                ShortcutAction::CanvasPanHold => "pan".into(),
+                ShortcutAction::CanvasZoomHold => "zoom".into(),
+                ShortcutAction::CanvasRotateHold => "rotate".into(),
+                ShortcutAction::EyedropperHold => "eyedropper".into(),
+                other => {
+                    dispatch(other);
+                    "".into()
+                }
+            }
+        });
+    }
+
+    {
+        let km = keymap.clone();
+        let dispatch = dispatch_action.clone();
+        let ev = canvas_events.clone();
         let aw = app.as_weak();
-        app.on_shortcut_capture_cancelled(move || {
+        app.on_canvas_wheel_action(move |wheel_id, ctrl, shift, alt, delta_y| {
+            let Some(action) = km.borrow().match_wheel(wheel_id.as_str(), ctrl, shift, alt) else {
+                return false;
+            };
+            match action {
+                ShortcutAction::WheelZoomIn | ShortcutAction::WheelZoomOut => {
+                    push_ev!(ev, aw, CanvasEvent::Zoom { delta: delta_y });
+                    true
+                }
+                other => {
+                    dispatch(other);
+                    true
+                }
+            }
+        });
+    }
+
+    {
+        let km = keymap.clone();
+        let sui = shortcut_ui.clone();
+        let aw = app.as_weak();
+        app.on_shortcut_search_text_changed(move |text| {
+            sui.borrow_mut().search_text = text.to_string();
             if let Some(app) = aw.upgrade() {
-                app.set_capturing_action_id("".into());
-                app.set_shortcut_rows(ModelRc::new(VecModel::from(build_shortcut_rows(
-                    &km.borrow(),
-                    "",
-                ))));
+                refresh_shortcut_ui(&app, &km.borrow(), &sui.borrow());
+            }
+        });
+    }
+
+    {
+        let km = keymap.clone();
+        let sui = shortcut_ui.clone();
+        let aw = app.as_weak();
+        app.on_shortcut_category_toggled(move |cat| {
+            {
+                let mut st = sui.borrow_mut();
+                let cat_s = cat.to_string();
+                if let Some(pos) = st.selected_categories.iter().position(|c| c == &cat_s) {
+                    st.selected_categories.remove(pos);
+                } else {
+                    st.selected_categories.push(cat_s);
+                }
+            }
+            if let Some(app) = aw.upgrade() {
+                refresh_shortcut_ui(&app, &km.borrow(), &sui.borrow());
+            }
+        });
+    }
+
+    {
+        let km = keymap.clone();
+        let sui = shortcut_ui.clone();
+        let aw = app.as_weak();
+        app.on_shortcut_status_filters_changed(move |modified, conflicts, unbound| {
+            {
+                let mut st = sui.borrow_mut();
+                st.filter_modified = modified;
+                st.filter_conflicts = conflicts;
+                st.filter_unbound = unbound;
+            }
+            if let Some(app) = aw.upgrade() {
+                refresh_shortcut_ui(&app, &km.borrow(), &sui.borrow());
+            }
+        });
+    }
+
+    {
+        let km = keymap.clone();
+        let sui = shortcut_ui.clone();
+        let aw = app.as_weak();
+        app.on_shortcut_clear_filters(move || {
+            {
+                let mut st = sui.borrow_mut();
+                st.selected_categories.clear();
+                st.filter_modified = false;
+                st.filter_conflicts = false;
+                st.filter_unbound = false;
+            }
+            if let Some(app) = aw.upgrade() {
+                app.set_shortcut_filter_modified(false);
+                app.set_shortcut_filter_conflicts(false);
+                app.set_shortcut_filter_unbound(false);
+                refresh_shortcut_ui(&app, &km.borrow(), &sui.borrow());
+            }
+        });
+    }
+
+    {
+        let km = keymap.clone();
+        let sui = shortcut_ui.clone();
+        let aw = app.as_weak();
+        app.on_shortcut_search_key_recorded(move |key, ctrl, shift, alt, meta| {
+            let norm = normalize_key_name(key.as_str());
+            if norm.is_empty() || is_modifier_only(&norm) {
+                return;
+            }
+            sui.borrow_mut().search_stroke = Some(KeyStroke::new(
+                Modifiers::new(ctrl, shift, alt, meta),
+                &norm,
+            ));
+            if let Some(app) = aw.upgrade() {
+                refresh_shortcut_ui(&app, &km.borrow(), &sui.borrow());
+            }
+        });
+    }
+
+    {
+        let km = keymap.clone();
+        let sui = shortcut_ui.clone();
+        let aw = app.as_weak();
+        app.on_shortcut_search_key_cleared(move || {
+            sui.borrow_mut().search_stroke = None;
+            if let Some(app) = aw.upgrade() {
+                refresh_shortcut_ui(&app, &km.borrow(), &sui.borrow());
+            }
+        });
+    }
+
+    {
+        let km = keymap.clone();
+        let sui = shortcut_ui.clone();
+        let aw = app.as_weak();
+        app.on_shortcut_keyboard_modifiers_changed(move |ctrl, shift, alt| {
+            {
+                let mut st = sui.borrow_mut();
+                st.mod_ctrl = ctrl;
+                st.mod_shift = shift;
+                st.mod_alt = alt;
+            }
+            if let Some(app) = aw.upgrade() {
+                refresh_shortcut_ui(&app, &km.borrow(), &sui.borrow());
+            }
+        });
+    }
+
+    {
+        let km = keymap.clone();
+        let sui = shortcut_ui.clone();
+        let aw = app.as_weak();
+        app.on_shortcut_keyboard_key_clicked(move |key_id| {
+            let id = key_id.as_str();
+            if id.is_empty() {
+                return;
+            }
+            let mut toggled_mod = false;
+            {
+                let mut st = sui.borrow_mut();
+                match id {
+                    "mod:ctrl" => {
+                        st.mod_ctrl = !st.mod_ctrl;
+                        toggled_mod = true;
+                    }
+                    "mod:shift" => {
+                        st.mod_shift = !st.mod_shift;
+                        toggled_mod = true;
+                    }
+                    "mod:alt" => {
+                        st.mod_alt = !st.mod_alt;
+                        toggled_mod = true;
+                    }
+                    _ => {
+                        let mods = Modifiers::new(st.mod_ctrl, st.mod_shift, st.mod_alt, false);
+                        let stroke = KeyStroke::new(mods, id);
+                        if st.search_stroke.as_ref() == Some(&stroke) {
+                            st.search_stroke = None;
+                        } else {
+                            st.search_stroke = Some(stroke);
+                        }
+                    }
+                }
+            }
+            if let Some(app) = aw.upgrade() {
+                if toggled_mod {
+                    let st = sui.borrow();
+                    app.set_shortcut_mod_ctrl(st.mod_ctrl);
+                    app.set_shortcut_mod_shift(st.mod_shift);
+                    app.set_shortcut_mod_alt(st.mod_alt);
+                }
+                refresh_shortcut_ui(&app, &km.borrow(), &sui.borrow());
+            }
+        });
+    }
+
+    {
+        let km = keymap.clone();
+        let sui = shortcut_ui.clone();
+        let aw = app.as_weak();
+        app.on_shortcut_toggle_category_section(move |cat| {
+            {
+                let mut st = sui.borrow_mut();
+                let cat_s = cat.to_string();
+                if !st.collapsed_categories.remove(&cat_s) {
+                    st.collapsed_categories.insert(cat_s);
+                }
+            }
+            if let Some(app) = aw.upgrade() {
+                refresh_shortcut_ui(&app, &km.borrow(), &sui.borrow());
+            }
+        });
+    }
+
+    {
+        let km = keymap.clone();
+        let sui = shortcut_ui.clone();
+        let aw = app.as_weak();
+        app.on_shortcut_capture_modifiers_changed(move |ctrl, shift, alt, meta| {
+            {
+                let mut st = sui.borrow_mut();
+                st.capture_ctrl = ctrl;
+                st.capture_shift = shift;
+                st.capture_alt = alt;
+                st.capture_meta = meta;
+            }
+            if let Some(app) = aw.upgrade() {
+                refresh_shortcut_ui(&app, &km.borrow(), &sui.borrow());
+            }
+        });
+    }
+
+    {
+        let km = keymap.clone();
+        let sui = shortcut_ui.clone();
+        let aw = app.as_weak();
+        app.on_shortcut_select_action(move |action_id| {
+            {
+                let mut st = sui.borrow_mut();
+                if st.selected_action_id == action_id.as_str() {
+                    st.selected_action_id.clear();
+                } else {
+                    st.selected_action_id = action_id.to_string();
+                }
+            }
+            if let Some(app) = aw.upgrade() {
+                app.set_shortcut_selected_action_id(sui.borrow().selected_action_id.clone().into());
+                refresh_shortcut_ui(&app, &km.borrow(), &sui.borrow());
+            }
+        });
+    }
+
+    {
+        let km = keymap.clone();
+        let sui = shortcut_ui.clone();
+        let aw = app.as_weak();
+        app.on_shortcut_edit_binding(move |action_id, binding_idx| {
+            if binding_idx < 0 {
+                return;
+            }
+            let idx = binding_idx as usize;
+            let (ctrl, shift, alt, meta, mode_str, label) = {
+                let km_ref = km.borrow();
+                let engine = km_ref.engine();
+                let label = engine
+                    .registry()
+                    .get(action_id.as_str())
+                    .map(|d| d.label.clone())
+                    .unwrap_or_else(|| action_id.to_string());
+                let stroke = engine.bindings_for(action_id.as_str()).get(idx).cloned();
+                if let Some(s) = stroke {
+                    (
+                        s.modifiers.ctrl,
+                        s.modifiers.shift,
+                        s.modifiers.alt,
+                        s.modifiers.meta,
+                        s.mode.as_str().to_string(),
+                        label,
+                    )
+                } else {
+                    return;
+                }
+            };
+            {
+                let mut st = sui.borrow_mut();
+                st.selected_action_id = action_id.to_string();
+                st.capturing = true;
+                st.editing_binding_index = Some(idx);
+                st.capture_ctrl = ctrl;
+                st.capture_shift = shift;
+                st.capture_alt = alt;
+                st.capture_meta = meta;
+            }
+            if let Some(app) = aw.upgrade() {
+                app.set_shortcut_selected_action_id(action_id.clone());
+                app.set_shortcut_editing_binding_index(binding_idx);
+                app.set_shortcut_capture_trigger_mode(mode_str.into());
+                app.set_capturing_action_label(label.into());
+                app.set_capturing_action_id(action_id);
+                refresh_shortcut_ui(&app, &km.borrow(), &sui.borrow());
             }
         });
     }
@@ -2595,22 +3622,174 @@ fn main() -> Result<()> {
     {
         let km = keymap.clone();
         let kp = keymap_path.clone();
+        let sui = shortcut_ui.clone();
         let aw = app.as_weak();
-        app.on_shortcut_key_captured(move |action_id, key, ctrl, shift, alt| {
-            if let Some(action) = ShortcutAction::from_id(action_id.as_str()) {
-                let combo = KeyCombo::new(key.as_str(), ctrl, shift, alt);
-                km.borrow_mut().rebind(action, combo);
+        app.on_shortcut_update_binding_trigger(move |action_id, binding_idx, mode_str| {
+            if binding_idx < 0 {
+                return;
+            }
+            let idx = binding_idx as usize;
+            let mode = TriggerMode::from_str_id(mode_str.as_str());
+            let mut bindings = km.borrow().engine().bindings_for(action_id.as_str()).to_vec();
+            let Some(mut stroke) = bindings.get(idx).cloned() else {
+                return;
+            };
+            stroke.mode = mode;
+            let has_conflicts = !km.borrow().engine().find_conflicts(action_id.as_str(), &stroke).is_empty();
+            if has_conflicts {
+                sui.borrow_mut().pending_conflict = Some(PendingConflict {
+                    action_id: action_id.to_string(),
+                    binding_index: Some(idx),
+                    stroke,
+                });
+            } else {
+                bindings[idx] = stroke;
+                km.borrow_mut().engine_mut().set_bindings(action_id.as_str(), bindings);
+                if let Some(ref p) = kp {
+                    let _ = km.borrow().save_to_file(p);
+                }
+                if let Some(app) = aw.upgrade() {
+                    app.set_status_message("Trigger mode updated".into());
+                }
+            }
+            if let Some(app) = aw.upgrade() {
+                refresh_shortcut_ui(&app, &km.borrow(), &sui.borrow());
+            }
+        });
+    }
+
+    {
+        let km = keymap.clone();
+        let sui = shortcut_ui.clone();
+        let aw = app.as_weak();
+        app.on_shortcut_capture_started(move |action_id| {
+            {
+                let mut st = sui.borrow_mut();
+                st.selected_action_id = action_id.to_string();
+                st.capturing = true;
+                st.editing_binding_index = None;
+                st.capture_ctrl = false;
+                st.capture_shift = false;
+                st.capture_alt = false;
+                st.capture_meta = false;
+            }
+            if let Some(app) = aw.upgrade() {
+                let label = km
+                    .borrow()
+                    .engine()
+                    .registry()
+                    .get(action_id.as_str())
+                    .map(|d| d.label.clone())
+                    .unwrap_or_else(|| action_id.to_string());
+                app.set_shortcut_selected_action_id(action_id.clone());
+                app.set_shortcut_editing_binding_index(-1);
+                app.set_shortcut_capture_trigger_mode("press".into());
+                app.set_capturing_action_label(label.into());
+                app.set_capturing_action_id(action_id);
+                refresh_shortcut_ui(&app, &km.borrow(), &sui.borrow());
+            }
+        });
+    }
+
+    {
+        let km = keymap.clone();
+        let sui = shortcut_ui.clone();
+        let aw = app.as_weak();
+        app.on_shortcut_capture_cancelled(move || {
+            {
+                let mut st = sui.borrow_mut();
+                st.capturing = false;
+                st.editing_binding_index = None;
+            }
+            if let Some(app) = aw.upgrade() {
+                app.set_capturing_action_id("".into());
+                app.set_capturing_action_label("".into());
+                app.set_shortcut_editing_binding_index(-1);
+                refresh_shortcut_ui(&app, &km.borrow(), &sui.borrow());
+            }
+        });
+    }
+
+    {
+        let km = keymap.clone();
+        let kp = keymap_path.clone();
+        let sui = shortcut_ui.clone();
+        let aw = app.as_weak();
+        app.on_shortcut_key_captured(move |action_id, binding_idx, key, ctrl, shift, alt, meta, mode_str| {
+            let source = InputSource::from_token_id(key.as_str());
+            if source.is_empty() {
+                return;
+            }
+            if let Some(k) = source.key_id()
+                && is_modifier_only(k)
+            {
+                return;
+            }
+            let mode = TriggerMode::from_str_id(mode_str.as_str());
+            let stroke = KeyStroke::with_source(Modifiers::new(ctrl, shift, alt, meta), source, mode);
+            let edit_idx = (binding_idx >= 0).then_some(binding_idx as usize);
+            let has_conflicts = !km.borrow().engine().find_conflicts(action_id.as_str(), &stroke).is_empty();
+            if has_conflicts {
+                sui.borrow_mut().pending_conflict = Some(PendingConflict {
+                    action_id: action_id.to_string(),
+                    binding_index: edit_idx,
+                    stroke,
+                });
+            } else {
+                {
+                    let mut km_mut = km.borrow_mut();
+                    let engine = km_mut.engine_mut();
+                    if let Some(idx) = edit_idx {
+                        let mut bindings = engine.bindings_for(action_id.as_str()).to_vec();
+                        if idx < bindings.len() {
+                            bindings[idx] = stroke;
+                            engine.set_bindings(action_id.as_str(), bindings);
+                        } else {
+                            engine.add_binding(action_id.as_str(), stroke);
+                        }
+                    } else {
+                        engine.add_binding(action_id.as_str(), stroke);
+                    }
+                }
+                if let Some(ref p) = kp {
+                    let _ = km.borrow().save_to_file(p);
+                }
+                sui.borrow_mut().pending_conflict = None;
+                if let Some(app) = aw.upgrade() {
+                    app.set_status_message("Shortcut updated".into());
+                }
+            }
+            {
+                let mut st = sui.borrow_mut();
+                st.capturing = false;
+                st.editing_binding_index = None;
+            }
+            if let Some(app) = aw.upgrade() {
+                app.set_capturing_action_id("".into());
+                app.set_capturing_action_label("".into());
+                app.set_shortcut_editing_binding_index(-1);
+                refresh_shortcut_ui(&app, &km.borrow(), &sui.borrow());
+            }
+        });
+    }
+
+    {
+        let km = keymap.clone();
+        let kp = keymap_path.clone();
+        let sui = shortcut_ui.clone();
+        let aw = app.as_weak();
+        app.on_shortcut_remove_binding(move |action_id, index| {
+            if index >= 0 {
+                km.borrow_mut()
+                    .engine_mut()
+                    .remove_binding(action_id.as_str(), index as usize);
                 if let Some(ref p) = kp {
                     let _ = km.borrow().save_to_file(p);
                 }
             }
             if let Some(app) = aw.upgrade() {
-                app.set_capturing_action_id("".into());
-                app.set_shortcut_rows(ModelRc::new(VecModel::from(build_shortcut_rows(
-                    &km.borrow(),
-                    "",
-                ))));
-                app.set_status_message("Shortcut updated".into());
+                refresh_shortcut_ui(&app, &km.borrow(), &sui.borrow());
+                app.set_status_message("Shortcut removed".into());
             }
         });
     }
@@ -2618,19 +3797,192 @@ fn main() -> Result<()> {
     {
         let km = keymap.clone();
         let kp = keymap_path.clone();
+        let sui = shortcut_ui.clone();
+        let aw = app.as_weak();
+        app.on_shortcut_reset_action(move |action_id| {
+            km.borrow_mut().engine_mut().reset_action(action_id.as_str());
+            if let Some(ref p) = kp {
+                let _ = km.borrow().save_to_file(p);
+            }
+            if let Some(app) = aw.upgrade() {
+                refresh_shortcut_ui(&app, &km.borrow(), &sui.borrow());
+                app.set_status_message("Action shortcut reset".into());
+            }
+        });
+    }
+
+    {
+        let km = keymap.clone();
+        let kp = keymap_path.clone();
+        let sui = shortcut_ui.clone();
         let aw = app.as_weak();
         app.on_shortcut_reset_defaults(move || {
             km.borrow_mut().reset_defaults();
+            sui.borrow_mut().pending_conflict = None;
             if let Some(ref p) = kp {
                 let _ = km.borrow().save_to_file(p);
             }
             if let Some(app) = aw.upgrade() {
                 app.set_capturing_action_id("".into());
-                app.set_shortcut_rows(ModelRc::new(VecModel::from(build_shortcut_rows(
-                    &km.borrow(),
-                    "",
-                ))));
+                refresh_shortcut_ui(&app, &km.borrow(), &sui.borrow());
                 app.set_status_message("Shortcuts reset to CLIP STUDIO defaults".into());
+            }
+        });
+    }
+
+    {
+        let km = keymap.clone();
+        let kp = keymap_path.clone();
+        let sui = shortcut_ui.clone();
+        let aw = app.as_weak();
+        app.on_shortcut_preset_selected(move |idx| {
+            let selected = if idx >= 0 {
+                let (id, name) = {
+                    let km_ref = km.borrow();
+                    km_ref
+                        .engine()
+                        .presets()
+                        .get(idx as usize)
+                        .map(|p| (p.id.clone(), p.name.clone()))
+                        .unwrap_or_default()
+                };
+                if !id.is_empty() && km.borrow_mut().engine_mut().select_preset(&id) {
+                    sui.borrow_mut().pending_conflict = None;
+                    if let Some(ref p) = kp {
+                        let _ = km.borrow().save_to_file(p);
+                    }
+                    Some(name)
+                } else {
+                    None
+                }
+            } else {
+                None
+            };
+            if let Some(app) = aw.upgrade() {
+                refresh_shortcut_ui(&app, &km.borrow(), &sui.borrow());
+                if let Some(name) = selected {
+                    app.set_status_message(format!("Keymap preset: {name}").into());
+                }
+            }
+        });
+    }
+
+    {
+        let km = keymap.clone();
+        let kp = keymap_path.clone();
+        let sui = shortcut_ui.clone();
+        let aw = app.as_weak();
+        app.on_shortcut_create_preset(move |name| {
+            let created = km
+                .borrow_mut()
+                .engine_mut()
+                .create_preset_from_current(name.as_str());
+            if created.is_some() {
+                sui.borrow_mut().pending_conflict = None;
+                if let Some(ref p) = kp {
+                    let _ = km.borrow().save_to_file(p);
+                }
+            }
+            if let Some(app) = aw.upgrade() {
+                refresh_shortcut_ui(&app, &km.borrow(), &sui.borrow());
+                if created.is_some() {
+                    app.set_status_message(format!("Created preset: {name}").into());
+                }
+            }
+        });
+    }
+
+    {
+        let km = keymap.clone();
+        let kp = keymap_path.clone();
+        let sui = shortcut_ui.clone();
+        let aw = app.as_weak();
+        app.on_shortcut_delete_preset(move || {
+            let active_id = km
+                .borrow()
+                .engine()
+                .active_preset_id()
+                .map(str::to_string);
+            let deleted = active_id
+                .as_deref()
+                .is_some_and(|id| km.borrow_mut().engine_mut().delete_preset(id));
+            if deleted {
+                sui.borrow_mut().pending_conflict = None;
+                if let Some(ref p) = kp {
+                    let _ = km.borrow().save_to_file(p);
+                }
+            }
+            if let Some(app) = aw.upgrade() {
+                refresh_shortcut_ui(&app, &km.borrow(), &sui.borrow());
+                if deleted {
+                    app.set_status_message("Custom preset deleted".into());
+                }
+            }
+        });
+    }
+
+    {
+        let km = keymap.clone();
+        let kp = keymap_path.clone();
+        let sui = shortcut_ui.clone();
+        let aw = app.as_weak();
+        app.on_shortcut_resolve_conflict(move |mode| {
+            let pending = sui.borrow_mut().pending_conflict.take();
+            if let Some(PendingConflict {
+                action_id,
+                binding_index,
+                stroke,
+            }) = pending
+            {
+                match mode.as_str() {
+                    "overwrite" => {
+                        {
+                            let mut km_mut = km.borrow_mut();
+                            let engine = km_mut.engine_mut();
+                            if let Some(idx) = binding_index {
+                                let mut bindings = engine.bindings_for(&action_id).to_vec();
+                                if idx < bindings.len() {
+                                    bindings[idx] = stroke.clone();
+                                    engine.set_bindings(&action_id, bindings);
+                                }
+                            }
+                            engine.assign_and_unbind_conflicts(&action_id, stroke);
+                        }
+                        if let Some(ref p) = kp {
+                            let _ = km.borrow().save_to_file(p);
+                        }
+                        if let Some(app) = aw.upgrade() {
+                            app.set_status_message("Shortcut reassigned".into());
+                        }
+                    }
+                    "keep-both" => {
+                        {
+                            let mut km_mut = km.borrow_mut();
+                            let engine = km_mut.engine_mut();
+                            if let Some(idx) = binding_index {
+                                let mut bindings = engine.bindings_for(&action_id).to_vec();
+                                if idx < bindings.len() {
+                                    bindings[idx] = stroke;
+                                    engine.set_bindings(&action_id, bindings);
+                                } else {
+                                    engine.add_binding(&action_id, stroke);
+                                }
+                            } else {
+                                engine.add_binding(&action_id, stroke);
+                            }
+                        }
+                        if let Some(ref p) = kp {
+                            let _ = km.borrow().save_to_file(p);
+                        }
+                        if let Some(app) = aw.upgrade() {
+                            app.set_status_message("Shortcut added (shared)".into());
+                        }
+                    }
+                    _ => {}
+                }
+            }
+            if let Some(app) = aw.upgrade() {
+                refresh_shortcut_ui(&app, &km.borrow(), &sui.borrow());
             }
         });
     }
@@ -2927,6 +4279,101 @@ fn main() -> Result<()> {
     let aw = app.as_weak();
     app.on_filter_instant_requested(move |kind| {
         push_ev!(ev, aw, CanvasEvent::ApplyInstantFilter { kind: kind.to_string() });
+    });
+
+    let ev = canvas_events.clone();
+    let aw = app.as_weak();
+    app.on_grid_toggled(move || {
+        push_ev!(ev, aw, CanvasEvent::ToggleGrid);
+    });
+
+    let ev = canvas_events.clone();
+    let aw = app.as_weak();
+    app.on_grid_settings_changed(move |spacing_px, subdivisions, snap| {
+        push_ev!(ev, aw, CanvasEvent::SetGridSettings {
+            spacing_px,
+            subdivisions: subdivisions.max(1) as u32,
+            snap,
+        });
+    });
+
+    let ev = canvas_events.clone();
+    let aw = app.as_weak();
+    app.on_symmetry_mode_changed(move |mode| {
+        push_ev!(ev, aw, CanvasEvent::SetSymmetryMode { mode: mode.to_string() });
+    });
+
+    let ev = canvas_events.clone();
+    let aw = app.as_weak();
+    app.on_symmetry_cycle_requested(move || {
+        push_ev!(ev, aw, CanvasEvent::CycleSymmetryMode);
+    });
+
+    let ev = canvas_events.clone();
+    let aw = app.as_weak();
+    app.on_symmetry_params_changed(move |center_x, center_y, radial_count| {
+        push_ev!(ev, aw, CanvasEvent::SetSymmetryParams {
+            center_x,
+            center_y,
+            radial_count: radial_count.max(2) as u32,
+        });
+    });
+
+    let ev = canvas_events.clone();
+    let aw = app.as_weak();
+    app.on_perspective_mode_changed(move |mode| {
+        push_ev!(ev, aw, CanvasEvent::SetPerspectiveMode { mode: mode.to_string() });
+    });
+
+    let ev = canvas_events.clone();
+    let aw = app.as_weak();
+    app.on_perspective_cycle_requested(move || {
+        push_ev!(ev, aw, CanvasEvent::CyclePerspectiveMode);
+    });
+
+    let ev = canvas_events.clone();
+    let aw = app.as_weak();
+    app.on_perspective_params_changed(move |horizon_y, vp1_x, vp2_x, snap| {
+        push_ev!(ev, aw, CanvasEvent::SetPerspectiveParams {
+            horizon_y,
+            vp1_x,
+            vp2_x,
+            snap,
+        });
+    });
+
+    let ev = canvas_events.clone();
+    let aw = app.as_weak();
+    app.on_shape_filled_toggled(move |filled| {
+        push_ev!(ev, aw, CanvasEvent::SetShapeFilled { filled });
+    });
+
+    let ev = canvas_events.clone();
+    let aw = app.as_weak();
+    app.on_canvas_shape_preview(move |kind, x0, y0, x1, y1, shift_held| {
+        push_ev!(ev, aw, CanvasEvent::ShapePreviewUpdate {
+            kind: kind.to_string(),
+            start: Vec2::new(x0, y0),
+            end: Vec2::new(x1, y1),
+            shift_held,
+        });
+    });
+
+    let ev = canvas_events.clone();
+    let aw = app.as_weak();
+    app.on_canvas_shape_commit(move |kind, x0, y0, x1, y1, shift_held| {
+        push_ev!(ev, aw, CanvasEvent::ShapeCommit {
+            kind: kind.to_string(),
+            start: Vec2::new(x0, y0),
+            end: Vec2::new(x1, y1),
+            shift_held,
+        });
+    });
+
+    let ev = canvas_events.clone();
+    let aw = app.as_weak();
+    app.on_canvas_shape_cancel(move || {
+        push_ev!(ev, aw, CanvasEvent::ShapeCancel);
     });
 
     let ev = canvas_events.clone();

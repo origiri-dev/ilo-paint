@@ -12,6 +12,7 @@ laminis-tablet = { workspace = true }
 
 #= Origiri Frameworks
 origiri-panes = { workspace = true }
+origiri-shortcuts = { workspace = true }
 
 #= Crates.io
 anyhow = { workspace = true }

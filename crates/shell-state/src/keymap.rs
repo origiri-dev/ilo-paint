@@ -3,6 +3,10 @@
 use std::collections::BTreeMap;
 use std::path::Path;
 
+use origiri_shortcuts::{
+    ActionDef, ActionRegistry, InputSource, KeyStroke, Keymap as EngineKeymap, KeymapPreset,
+    Modifiers, MouseButton, TriggerMode, WheelDirection, normalize_key_name,
+};
 use serde::{Deserialize, Serialize};
 
 /// Primary tool selected in the left tool strip.
@@ -16,6 +20,9 @@ pub enum ToolId {
     Airbrush,
     Eraser,
     Bucket,
+    ShapeLine,
+    ShapeRect,
+    ShapeEllipse,
     SelectRect,
     SelectEllipse,
     SelectLasso,
@@ -34,6 +41,9 @@ impl ToolId {
             Self::Airbrush => "airbrush",
             Self::Eraser => "eraser",
             Self::Bucket => "bucket",
+            Self::ShapeLine => "shape_line",
+            Self::ShapeRect => "shape_rect",
+            Self::ShapeEllipse => "shape_ellipse",
             Self::SelectRect => "select_rect",
             Self::SelectEllipse => "select_ellipse",
             Self::SelectLasso => "select_lasso",
@@ -52,6 +62,9 @@ impl ToolId {
             "airbrush" => Some(Self::Airbrush),
             "eraser" => Some(Self::Eraser),
             "bucket" => Some(Self::Bucket),
+            "shape_line" => Some(Self::ShapeLine),
+            "shape_rect" => Some(Self::ShapeRect),
+            "shape_ellipse" => Some(Self::ShapeEllipse),
             "select_rect" => Some(Self::SelectRect),
             "select_ellipse" => Some(Self::SelectEllipse),
             "select_lasso" => Some(Self::SelectLasso),
@@ -71,6 +84,9 @@ impl ToolId {
             Self::Airbrush => "Airbrush",
             Self::Eraser => "Eraser",
             Self::Bucket => "Fill (Bucket)",
+            Self::ShapeLine => "Line Shape",
+            Self::ShapeRect => "Rectangle Shape",
+            Self::ShapeEllipse => "Ellipse Shape",
             Self::SelectRect => "Rectangle Select",
             Self::SelectEllipse => "Ellipse Select",
             Self::SelectLasso => "Lasso Select",
@@ -118,92 +134,12 @@ impl ActiveColorSlot {
     }
 }
 
-/// Normalized key combination (modifiers + canonical key name).
-#[derive(Clone, Debug, PartialEq, Eq, Hash, Serialize, Deserialize)]
-pub struct KeyCombo {
-    pub key: String,
-    #[serde(default)]
-    pub ctrl: bool,
-    #[serde(default)]
-    pub shift: bool,
-    #[serde(default)]
-    pub alt: bool,
-}
-
-impl KeyCombo {
-    pub fn new(key: impl Into<String>, ctrl: bool, shift: bool, alt: bool) -> Self {
-        Self {
-            key: normalize_key(&key.into()),
-            ctrl,
-            shift,
-            alt,
-        }
-    }
-
-    pub fn key(key: impl Into<String>) -> Self {
-        Self::new(key, false, false, false)
-    }
-
-    pub fn ctrl(key: impl Into<String>) -> Self {
-        Self::new(key, true, false, false)
-    }
-
-    pub fn ctrl_shift(key: impl Into<String>) -> Self {
-        Self::new(key, true, true, false)
-    }
-
-    pub fn shift(key: impl Into<String>) -> Self {
-        Self::new(key, false, true, false)
-    }
-
-    /// Formats the combo for UI display (e.g. `"Ctrl+Shift+Z"`, `"["`, `"Space"`).
-    pub fn display_string(&self) -> String {
-        let mut parts = Vec::new();
-        if self.ctrl {
-            parts.push("Ctrl".to_string());
-        }
-        if self.shift {
-            parts.push("Shift".to_string());
-        }
-        if self.alt {
-            parts.push("Alt".to_string());
-        }
-        let key_disp = match self.key.as_str() {
-            "space" => "Space".to_string(),
-            "plus" => "+".to_string(),
-            "minus" => "-".to_string(),
-            "equal" => "=".to_string(),
-            k if k.len() == 1 => k.to_ascii_uppercase(),
-            k => k.to_string(),
-        };
-        parts.push(key_disp);
-        parts.join("+")
-    }
-}
-
-/// Normalizes a Slint key text string into a canonical lowercase token.
-pub fn normalize_key(raw: &str) -> String {
-    match raw {
-        " " => "space".to_string(),
-        "\t" => "tab".to_string(),
-        "\u{0008}" | "\u{007f}" => "delete".to_string(),
-        "+" => "equal".to_string(),
-        "=" => "equal".to_string(),
-        "_" => "minus".to_string(),
-        "-" => "minus".to_string(),
-        "{" => "[".to_string(),
-        "}" => "]".to_string(),
-        other => other.trim().to_ascii_lowercase(),
-    }
-}
-
 /// Bindable application actions.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum ShortcutAction {
     Undo,
     Redo,
-    RedoAlt,
     CopyLayer,
     PasteLayer,
     NewCanvas,
@@ -218,6 +154,7 @@ pub enum ShortcutAction {
     ToolBrush,
     ToolEraser,
     ToolBucket,
+    ToolShape,
     ToolSelectRect,
     ToolSelectLasso,
     ToolMagicWand,
@@ -244,6 +181,15 @@ pub enum ShortcutAction {
     RotateCw,
     ResetRotation,
     CycleBackground,
+    ToggleGrid,
+    CycleSymmetry,
+    CyclePerspective,
+    CanvasPanHold,
+    CanvasZoomHold,
+    CanvasRotateHold,
+    EyedropperHold,
+    WheelZoomIn,
+    WheelZoomOut,
 }
 
 impl ShortcutAction {
@@ -252,7 +198,6 @@ impl ShortcutAction {
         &[
             Self::Undo,
             Self::Redo,
-            Self::RedoAlt,
             Self::CopyLayer,
             Self::PasteLayer,
             Self::NewCanvas,
@@ -267,6 +212,7 @@ impl ShortcutAction {
             Self::ToolBrush,
             Self::ToolEraser,
             Self::ToolBucket,
+            Self::ToolShape,
             Self::ToolSelectRect,
             Self::ToolSelectLasso,
             Self::ToolMagicWand,
@@ -293,6 +239,15 @@ impl ShortcutAction {
             Self::RotateCw,
             Self::ResetRotation,
             Self::CycleBackground,
+            Self::ToggleGrid,
+            Self::CycleSymmetry,
+            Self::CyclePerspective,
+            Self::CanvasPanHold,
+            Self::CanvasZoomHold,
+            Self::CanvasRotateHold,
+            Self::EyedropperHold,
+            Self::WheelZoomIn,
+            Self::WheelZoomOut,
         ]
     }
 
@@ -300,7 +255,6 @@ impl ShortcutAction {
         match self {
             Self::Undo => "undo",
             Self::Redo => "redo",
-            Self::RedoAlt => "redo_alt",
             Self::CopyLayer => "copy_layer",
             Self::PasteLayer => "paste_layer",
             Self::NewCanvas => "new_canvas",
@@ -315,6 +269,7 @@ impl ShortcutAction {
             Self::ToolBrush => "tool_brush",
             Self::ToolEraser => "tool_eraser",
             Self::ToolBucket => "tool_bucket",
+            Self::ToolShape => "tool_shape",
             Self::ToolSelectRect => "tool_select_rect",
             Self::ToolSelectLasso => "tool_select_lasso",
             Self::ToolMagicWand => "tool_magic_wand",
@@ -341,6 +296,15 @@ impl ShortcutAction {
             Self::RotateCw => "rotate_cw",
             Self::ResetRotation => "reset_rotation",
             Self::CycleBackground => "cycle_background",
+            Self::ToggleGrid => "toggle_grid",
+            Self::CycleSymmetry => "cycle_symmetry",
+            Self::CyclePerspective => "cycle_perspective",
+            Self::CanvasPanHold => "canvas_pan_hold",
+            Self::CanvasZoomHold => "canvas_zoom_hold",
+            Self::CanvasRotateHold => "canvas_rotate_hold",
+            Self::EyedropperHold => "eyedropper_hold",
+            Self::WheelZoomIn => "wheel_zoom_in",
+            Self::WheelZoomOut => "wheel_zoom_out",
         }
     }
 
@@ -352,7 +316,6 @@ impl ShortcutAction {
         match self {
             Self::Undo => "Undo",
             Self::Redo => "Redo",
-            Self::RedoAlt => "Redo (Alt)",
             Self::CopyLayer => "Copy Layer / Selection",
             Self::PasteLayer => "Paste as New Layer",
             Self::NewCanvas => "New Canvas",
@@ -367,6 +330,7 @@ impl ShortcutAction {
             Self::ToolBrush => "Brush Tool",
             Self::ToolEraser => "Eraser Tool",
             Self::ToolBucket => "Fill (Bucket) Tool",
+            Self::ToolShape => "Shape Tool (Cycle Line / Rect / Ellipse)",
             Self::ToolSelectRect => "Rectangle Select Tool",
             Self::ToolSelectLasso => "Lasso Select Tool",
             Self::ToolMagicWand => "Magic Wand Tool",
@@ -393,6 +357,15 @@ impl ShortcutAction {
             Self::RotateCw => "Rotate Right (+15°)",
             Self::ResetRotation => "Reset Canvas Rotation",
             Self::CycleBackground => "Cycle Canvas Background",
+            Self::ToggleGrid => "Toggle Pixel Grid",
+            Self::CycleSymmetry => "Cycle Symmetry Ruler",
+            Self::CyclePerspective => "Cycle Perspective Ruler",
+            Self::CanvasPanHold => "Pan Canvas (Hold)",
+            Self::CanvasZoomHold => "Zoom Canvas (Hold)",
+            Self::CanvasRotateHold => "Rotate Canvas (Hold)",
+            Self::EyedropperHold => "Temporary Eyedropper (Hold)",
+            Self::WheelZoomIn => "Zoom In (Wheel)",
+            Self::WheelZoomOut => "Zoom Out (Wheel)",
         }
     }
 
@@ -406,11 +379,12 @@ impl ShortcutAction {
             | Self::LoadProject
             | Self::ExportOra
             | Self::ExportPng => "File",
-            Self::Undo | Self::Redo | Self::RedoAlt | Self::CopyLayer | Self::PasteLayer => "Edit",
+            Self::Undo | Self::Redo | Self::CopyLayer | Self::PasteLayer => "Edit",
             Self::ToolPen
             | Self::ToolBrush
             | Self::ToolEraser
             | Self::ToolBucket
+            | Self::ToolShape
             | Self::ToolSelectRect
             | Self::ToolSelectLasso
             | Self::ToolMagicWand
@@ -432,122 +406,230 @@ impl ShortcutAction {
             | Self::RotateCcw
             | Self::RotateCw
             | Self::ResetRotation
-            | Self::CycleBackground => "View",
+            | Self::CycleBackground
+            | Self::ToggleGrid
+            | Self::CycleSymmetry
+            | Self::CyclePerspective
+            | Self::CanvasPanHold
+            | Self::CanvasZoomHold
+            | Self::CanvasRotateHold
+            | Self::WheelZoomIn
+            | Self::WheelZoomOut => "View",
+            Self::EyedropperHold => "Tools",
         }
     }
 
     /// CLIP STUDIO PAINT-compliant default key binding.
-    pub fn default_binding(&self) -> KeyCombo {
+    pub fn default_binding(&self) -> KeyStroke {
+        let key = |k: &str| KeyStroke::new(Modifiers::default(), k);
+        let ctrl = |k: &str| KeyStroke::new(Modifiers::new(true, false, false, false), k);
+        let ctrl_shift = |k: &str| KeyStroke::new(Modifiers::new(true, true, false, false), k);
+        let shift = |k: &str| KeyStroke::new(Modifiers::new(false, true, false, false), k);
+
         match self {
-            Self::Undo => KeyCombo::ctrl("z"),
-            Self::Redo => KeyCombo::ctrl("y"),
-            Self::RedoAlt => KeyCombo::ctrl_shift("z"),
-            Self::CopyLayer => KeyCombo::ctrl("c"),
-            Self::PasteLayer => KeyCombo::ctrl("v"),
-            Self::NewCanvas => KeyCombo::ctrl("n"),
-            Self::CloseDocument => KeyCombo::ctrl("w"),
-            Self::NextDocument => KeyCombo::ctrl("tab"),
-            Self::SaveProject => KeyCombo::ctrl("s"),
-            Self::SaveProjectAs => KeyCombo::ctrl_shift("s"),
-            Self::LoadProject => KeyCombo::ctrl("o"),
-            Self::ExportOra => KeyCombo::ctrl_shift("e"),
-            Self::ExportPng => KeyCombo::ctrl("e"),
-            Self::ToolPen => KeyCombo::key("p"),
-            Self::ToolBrush => KeyCombo::key("b"),
-            Self::ToolEraser => KeyCombo::key("e"),
-            Self::ToolBucket => KeyCombo::key("g"),
-            Self::ToolSelectRect => KeyCombo::key("m"),
-            Self::ToolSelectLasso => KeyCombo::key("l"),
-            Self::ToolMagicWand => KeyCombo::key("w"),
-            Self::ToolEyedropper => KeyCombo::key("i"),
-            Self::ToolZoom => KeyCombo::key("z"),
-            Self::SelectAll => KeyCombo::ctrl("a"),
-            Self::Deselect => KeyCombo::ctrl("d"),
-            Self::InvertSelection => KeyCombo::ctrl_shift("i"),
-            Self::DeleteSelected => KeyCombo::key("delete"),
-            Self::TransformLayer => KeyCombo::ctrl("t"),
-            Self::FilterHsl => KeyCombo::ctrl("u"),
-            Self::FilterLevels => KeyCombo::ctrl("l"),
-            Self::FilterInvert => KeyCombo::ctrl("i"),
-            Self::SwapMainSubColor => KeyCombo::key("x"),
-            Self::ToggleTransparentColor => KeyCombo::key("c"),
-            Self::BrushSizeDecrease => KeyCombo::key("["),
-            Self::BrushSizeIncrease => KeyCombo::key("]"),
-            Self::FlipHorizontal => KeyCombo::key("h"),
-            Self::FitToWindow => KeyCombo::key("0"),
-            Self::Zoom100 => KeyCombo::key("1"),
-            Self::ZoomIn => KeyCombo::ctrl("equal"),
-            Self::ZoomOut => KeyCombo::ctrl("minus"),
-            Self::RotateCcw => KeyCombo::key("-"),
-            Self::RotateCw => KeyCombo::key("="),
-            Self::ResetRotation => KeyCombo::shift("0"),
-            Self::CycleBackground => KeyCombo::shift("b"),
+            Self::Undo => ctrl("z"),
+            Self::Redo => ctrl("y"),
+            Self::CopyLayer => ctrl("c"),
+            Self::PasteLayer => ctrl("v"),
+            Self::NewCanvas => ctrl("n"),
+            Self::CloseDocument => ctrl("w"),
+            Self::NextDocument => ctrl("tab"),
+            Self::SaveProject => ctrl("s"),
+            Self::SaveProjectAs => ctrl_shift("s"),
+            Self::LoadProject => ctrl("o"),
+            Self::ExportOra => ctrl_shift("e"),
+            Self::ExportPng => ctrl("e"),
+            Self::ToolPen => key("p"),
+            Self::ToolBrush => key("b"),
+            Self::ToolEraser => key("e"),
+            Self::ToolBucket => key("g"),
+            Self::ToolShape => key("u"),
+            Self::ToolSelectRect => key("m"),
+            Self::ToolSelectLasso => key("l"),
+            Self::ToolMagicWand => key("w"),
+            Self::ToolEyedropper => key("i"),
+            Self::ToolZoom => key("z"),
+            Self::SelectAll => ctrl("a"),
+            Self::Deselect => ctrl("d"),
+            Self::InvertSelection => ctrl_shift("i"),
+            Self::DeleteSelected => key("delete"),
+            Self::TransformLayer => ctrl("t"),
+            Self::FilterHsl => ctrl("u"),
+            Self::FilterLevels => ctrl("l"),
+            Self::FilterInvert => ctrl("i"),
+            Self::SwapMainSubColor => key("x"),
+            Self::ToggleTransparentColor => key("c"),
+            Self::BrushSizeDecrease => key("["),
+            Self::BrushSizeIncrease => key("]"),
+            Self::FlipHorizontal => key("h"),
+            Self::FitToWindow => key("0"),
+            Self::Zoom100 => key("1"),
+            Self::ZoomIn => ctrl("equal"),
+            Self::ZoomOut => ctrl("minus"),
+            Self::RotateCcw => key("-"),
+            Self::RotateCw => key("="),
+            Self::ResetRotation => shift("0"),
+            Self::CycleBackground => shift("b"),
+            Self::ToggleGrid => ctrl("'"),
+            Self::CycleSymmetry => shift("y"),
+            Self::CyclePerspective => shift("p"),
+            Self::CanvasPanHold => KeyStroke::hold_key(Modifiers::NONE, "space"),
+            Self::CanvasZoomHold => KeyStroke::hold_key(Modifiers::CTRL, "space"),
+            Self::CanvasRotateHold => KeyStroke::hold_key(Modifiers::SHIFT, "space"),
+            Self::EyedropperHold => KeyStroke::hold_key(Modifiers::NONE, "alt"),
+            Self::WheelZoomIn => KeyStroke::wheel(Modifiers::NONE, WheelDirection::Up),
+            Self::WheelZoomOut => KeyStroke::wheel(Modifiers::NONE, WheelDirection::Down),
+        }
+    }
+
+    /// Returns all default bindings for this action (including secondary mouse/wheel triggers).
+    pub fn default_bindings(&self) -> Vec<KeyStroke> {
+        match self {
+            Self::Redo => vec![
+                KeyStroke::ctrl("y"),
+                KeyStroke::new(Modifiers::new(true, true, false, false), "z"),
+            ],
+            Self::CanvasPanHold => vec![
+                KeyStroke::hold_key(Modifiers::NONE, "space"),
+                KeyStroke::mouse(Modifiers::NONE, MouseButton::Middle, TriggerMode::Hold),
+            ],
+            _ => vec![self.default_binding()],
         }
     }
 }
 
-/// Persisted shortcut mapping from `ShortcutAction` to `KeyCombo`.
-#[derive(Clone, Debug, Serialize, Deserialize)]
+/// Builds the `ActionRegistry` for all Laminis shortcut actions.
+pub fn laminis_action_registry() -> ActionRegistry {
+    let defs = ShortcutAction::all()
+        .iter()
+        .map(|action| {
+            ActionDef::new(
+                action.id(),
+                action.label(),
+                action.category(),
+                action.default_bindings(),
+            )
+        })
+        .collect();
+    ActionRegistry::new(defs).expect("Laminis action IDs must be unique")
+}
+
+/// Built-in application keymap presets (`CLIP STUDIO PAINT`, `Krita`, `Photoshop`).
+pub fn laminis_keymap_presets() -> Vec<KeymapPreset> {
+    let key = |k: &str| KeyStroke::plain(k);
+    let ctrl = |k: &str| KeyStroke::ctrl(k);
+    let ctrl_shift = |k: &str| KeyStroke::new(Modifiers::new(true, true, false, false), k);
+
+    let mut krita = BTreeMap::new();
+    krita.insert(ShortcutAction::Redo.id().into(), vec![ctrl_shift("z"), ctrl("y")]);
+    krita.insert(ShortcutAction::ToolBrush.id().into(), vec![key("b")]);
+    krita.insert(ShortcutAction::ToolPen.id().into(), vec![key("n")]);
+    krita.insert(ShortcutAction::ToolEraser.id().into(), vec![key("e")]);
+    krita.insert(ShortcutAction::ToolBucket.id().into(), vec![key("f")]);
+    krita.insert(ShortcutAction::ToolEyedropper.id().into(), vec![key("p")]);
+    krita.insert(ShortcutAction::ToolSelectRect.id().into(), vec![ctrl("r")]);
+    krita.insert(ShortcutAction::ToolSelectLasso.id().into(), vec![key("j")]);
+    krita.insert(ShortcutAction::Deselect.id().into(), vec![ctrl_shift("a")]);
+    krita.insert(ShortcutAction::FlipHorizontal.id().into(), vec![key("m")]);
+    krita.insert(ShortcutAction::FitToWindow.id().into(), vec![ctrl("0"), key("2")]);
+    krita.insert(ShortcutAction::ZoomIn.id().into(), vec![ctrl("equal"), key("=")]);
+    krita.insert(ShortcutAction::ZoomOut.id().into(), vec![ctrl("minus"), key("-")]);
+    krita.insert(ShortcutAction::RotateCcw.id().into(), vec![key("4")]);
+    krita.insert(ShortcutAction::RotateCw.id().into(), vec![key("6")]);
+    krita.insert(ShortcutAction::ResetRotation.id().into(), vec![key("5")]);
+    krita.insert(
+        ShortcutAction::EyedropperHold.id().into(),
+        vec![KeyStroke::hold_key(Modifiers::NONE, "ctrl")],
+    );
+
+    let mut ps = BTreeMap::new();
+    ps.insert(ShortcutAction::Redo.id().into(), vec![ctrl_shift("z"), ctrl("y")]);
+    ps.insert(ShortcutAction::ToolPen.id().into(), vec![key("p")]);
+    ps.insert(ShortcutAction::ToolBrush.id().into(), vec![key("b")]);
+    ps.insert(ShortcutAction::ToolEraser.id().into(), vec![key("e")]);
+    ps.insert(ShortcutAction::ToolBucket.id().into(), vec![key("g")]);
+    ps.insert(ShortcutAction::ToolEyedropper.id().into(), vec![key("i")]);
+    ps.insert(ShortcutAction::ToolSelectRect.id().into(), vec![key("m")]);
+    ps.insert(ShortcutAction::ToolSelectLasso.id().into(), vec![key("l")]);
+    ps.insert(ShortcutAction::ToolMagicWand.id().into(), vec![key("w")]);
+    ps.insert(ShortcutAction::Deselect.id().into(), vec![ctrl("d")]);
+    ps.insert(ShortcutAction::FitToWindow.id().into(), vec![ctrl("0")]);
+    ps.insert(ShortcutAction::Zoom100.id().into(), vec![ctrl("1")]);
+
+    vec![
+        KeymapPreset {
+            id: "csp".to_string(),
+            name: "CLIP STUDIO PAINT".to_string(),
+            bindings: BTreeMap::new(),
+        },
+        KeymapPreset {
+            id: "krita".to_string(),
+            name: "Krita".to_string(),
+            bindings: krita,
+        },
+        KeymapPreset {
+            id: "photoshop".to_string(),
+            name: "Photoshop".to_string(),
+            bindings: ps,
+        },
+    ]
+}
+
+/// Persisted shortcut mapping backed by `origiri_shortcuts::Keymap`.
+#[derive(Clone, Debug)]
 pub struct Keymap {
-    pub bindings: BTreeMap<ShortcutAction, KeyCombo>,
+    inner: EngineKeymap,
 }
 
 impl Default for Keymap {
     fn default() -> Self {
-        let mut bindings = BTreeMap::new();
-        for &action in ShortcutAction::all() {
-            bindings.insert(action, action.default_binding());
+        Self {
+            inner: EngineKeymap::with_presets(laminis_action_registry(), laminis_keymap_presets()),
         }
-        Self { bindings }
     }
 }
 
 impl Keymap {
     /// Loads a keymap from disk, filling in any missing newly added actions with defaults.
     pub fn load_from_file(path: &Path) -> Self {
-        let mut map = Self::default();
-        let Ok(raw) = std::fs::read_to_string(path) else {
-            return map;
-        };
-        if let Ok(loaded) = serde_json::from_str::<Self>(&raw) {
-            for (action, mut combo) in loaded.bindings {
-                combo.key = normalize_key(&combo.key);
-                if !combo.key.is_empty() {
-                    map.bindings.insert(action, combo);
-                }
-            }
+        Self {
+            inner: EngineKeymap::load_from_file_with_presets(
+                laminis_action_registry(),
+                laminis_keymap_presets(),
+                path,
+            ),
         }
-        map
     }
 
     /// Saves the keymap cleanly as pretty JSON.
     pub fn save_to_file(&self, path: &Path) -> std::io::Result<()> {
-        if let Some(parent) = path.parent() {
-            std::fs::create_dir_all(parent)?;
-        }
-        let json = serde_json::to_string_pretty(self)
-            .map_err(|e| std::io::Error::new(std::io::ErrorKind::InvalidData, e))?;
-        std::fs::write(path, json)
+        self.inner
+            .save_to_file(path)
+            .map_err(|e| std::io::Error::new(std::io::ErrorKind::Other, e))
     }
 
-    pub fn binding_for(&self, action: ShortcutAction) -> KeyCombo {
-        self.bindings
-            .get(&action)
-            .cloned()
-            .unwrap_or_else(|| action.default_binding())
+    /// Returns a shared reference to the underlying `origiri_shortcuts::Keymap`.
+    pub fn engine(&self) -> &EngineKeymap {
+        &self.inner
     }
 
-    /// Rebinds `action` to `combo`, clearing any duplicate binding on another action.
-    pub fn rebind(&mut self, action: ShortcutAction, mut combo: KeyCombo) {
-        combo.key = normalize_key(&combo.key);
-        if combo.key.is_empty() {
-            return;
-        }
-        self.bindings.insert(action, combo);
+    /// Returns a mutable reference to the underlying `origiri_shortcuts::Keymap`.
+    pub fn engine_mut(&mut self) -> &mut EngineKeymap {
+        &mut self.inner
     }
 
+    /// Returns the first binding formatted as display text, or empty if unbound.
+    pub fn binding_label(&self, action: ShortcutAction) -> String {
+        self.inner
+            .bindings_for(action.id())
+            .first()
+            .map(|s| s.to_string())
+            .unwrap_or_default()
+    }
+
+    /// Resets all bindings back to CLIP STUDIO PAINT defaults.
     pub fn reset_defaults(&mut self) {
-        *self = Self::default();
+        self.inner.reset_all();
     }
 
     /// Matches an incoming key press against the active keymap.
@@ -558,34 +640,86 @@ impl Keymap {
         shift: bool,
         alt: bool,
     ) -> Option<ShortcutAction> {
-        let key = normalize_key(raw_key);
+        let key = normalize_key_name(raw_key);
         if key.is_empty() {
             return None;
         }
-        // Check exact match (including shift) first.
-        for &action in ShortcutAction::all() {
-            if let Some(combo) = self.bindings.get(&action) {
-                if combo.key == key
-                    && combo.ctrl == ctrl
-                    && combo.shift == shift
-                    && combo.alt == alt
-                {
-                    return Some(action);
-                }
-            }
+        let stroke = KeyStroke::new(Modifiers::new(ctrl, shift, alt, false), &key);
+        if let Some(action) = self.inner.resolve(&stroke, &[]).first() {
+            return ShortcutAction::from_id(&action.id);
         }
         // Fallback for shifted punctuation keys (e.g. Shift+= producing "+" on US keyboards
-        // where Ctrl+Equal is bound to ZoomIn, or Shift+0 producing ")" on some layouts).
+        // where Ctrl+Equal is bound to ZoomIn).
         if shift && raw_key == "+" {
-            for &action in ShortcutAction::all() {
-                if let Some(combo) = self.bindings.get(&action) {
-                    if combo.key == "equal" && combo.ctrl == ctrl && !combo.shift && combo.alt == alt {
-                        return Some(action);
-                    }
+            let fallback = KeyStroke::new(Modifiers::new(ctrl, false, alt, false), "equal");
+            if let Some(action) = self.inner.resolve(&fallback, &[]).first() {
+                return ShortcutAction::from_id(&action.id);
+            }
+        }
+        None
+    }
+
+    /// Matches a spring-loaded hold key against the active keymap.
+    pub fn match_hold_key(
+        &self,
+        raw_key: &str,
+        ctrl: bool,
+        shift: bool,
+        alt: bool,
+    ) -> Option<ShortcutAction> {
+        let key = normalize_key_name(raw_key);
+        if key.is_empty() {
+            return None;
+        }
+        let stroke = KeyStroke::with_source(
+            Modifiers::new(ctrl, shift, alt, false),
+            InputSource::key(&key),
+            TriggerMode::Hold,
+        );
+        self.inner
+            .resolve(&stroke, &[])
+            .first()
+            .and_then(|action| ShortcutAction::from_id(&action.id))
+    }
+
+    /// Matches a mouse button (`"mouse:middle"` etc.) against Hold or Press bindings.
+    pub fn match_mouse(
+        &self,
+        source_id: &str,
+        ctrl: bool,
+        shift: bool,
+        alt: bool,
+    ) -> Option<ShortcutAction> {
+        let source = InputSource::from_token_id(source_id);
+        let mods = Modifiers::new(ctrl, shift, alt, false);
+        for mode in [TriggerMode::Hold, TriggerMode::Press] {
+            let stroke = KeyStroke::with_source(mods, source.clone(), mode);
+            if let Some(action) = self.inner.resolve(&stroke, &[]).first() {
+                if let Some(act) = ShortcutAction::from_id(&action.id) {
+                    return Some(act);
                 }
             }
         }
         None
+    }
+
+    /// Matches a wheel direction (`"wheel:up"` / `"wheel:down"`) against the active keymap.
+    pub fn match_wheel(
+        &self,
+        wheel_id: &str,
+        ctrl: bool,
+        shift: bool,
+        alt: bool,
+    ) -> Option<ShortcutAction> {
+        let stroke = KeyStroke::with_source(
+            Modifiers::new(ctrl, shift, alt, false),
+            InputSource::from_token_id(wheel_id),
+            TriggerMode::Press,
+        );
+        self.inner
+            .resolve(&stroke, &[])
+            .first()
+            .and_then(|action| ShortcutAction::from_id(&action.id))
     }
 }
 
@@ -597,7 +731,7 @@ mod tests {
     fn default_csp_bindings_match() {
         let km = Keymap::default();
         assert_eq!(km.match_key("z", true, false, false), Some(ShortcutAction::Undo));
-        assert_eq!(km.match_key("Z", true, true, false), Some(ShortcutAction::RedoAlt));
+        assert_eq!(km.match_key("Z", true, true, false), Some(ShortcutAction::Redo));
         assert_eq!(km.match_key("y", true, false, false), Some(ShortcutAction::Redo));
         assert_eq!(km.match_key("x", false, false, false), Some(ShortcutAction::SwapMainSubColor));
         assert_eq!(km.match_key("c", false, false, false), Some(ShortcutAction::ToggleTransparentColor));
@@ -618,6 +752,10 @@ mod tests {
         assert_eq!(km.match_key("u", true, false, false), Some(ShortcutAction::FilterHsl));
         assert_eq!(km.match_key("l", true, false, false), Some(ShortcutAction::FilterLevels));
         assert_eq!(km.match_key("i", true, false, false), Some(ShortcutAction::FilterInvert));
+        assert_eq!(km.match_key("u", false, false, false), Some(ShortcutAction::ToolShape));
+        assert_eq!(km.match_key("'", true, false, false), Some(ShortcutAction::ToggleGrid));
+        assert_eq!(km.match_key("y", false, true, false), Some(ShortcutAction::CycleSymmetry));
+        assert_eq!(km.match_key("p", false, true, false), Some(ShortcutAction::CyclePerspective));
     }
 
     #[test]
@@ -630,7 +768,10 @@ mod tests {
         let _ = std::fs::remove_dir_all(&dir);
 
         let mut km = Keymap::default();
-        km.rebind(ShortcutAction::FlipHorizontal, KeyCombo::ctrl("m"));
+        km.engine_mut().set_bindings(
+            ShortcutAction::FlipHorizontal.id(),
+            vec![KeyStroke::new(Modifiers::new(true, false, false, false), "m")],
+        );
         km.save_to_file(&path).expect("save keymap");
 
         let loaded = Keymap::load_from_file(&path);

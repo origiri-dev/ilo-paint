@@ -18,7 +18,9 @@ laminis-tablet = { workspace = true }
 
 #= Origiri Frameworks
 origiri = { workspace = true }
+origiri-keyboard = { workspace = true }
 origiri-panes = { workspace = true }
+origiri-shortcuts = { workspace = true }
 origiri-viewport = { workspace = true }
 
 #= Crates.io
@@ -28,3 +30,6 @@ rfd = { workspace = true }
 slint = { workspace = true }
 wgpu = { workspace = true }
 mimalloc = { workspace = true }
+
+[target.'cfg(target_os = "linux")'.dependencies]
+rfd = { workspace = true, features = ["xdg-portal"] }

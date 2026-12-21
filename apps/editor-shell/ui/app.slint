@@ -1,23 +1,37 @@
 import {
     ActionButton,
-    Badge,
+    CheckBox,
+    DropdownButton,
     IconButton,
     MenuBar,
     MenuBarMenu,
     MenuEntry,
+    OptionToggleButton,
     PaneCell,
     PaneGrounds,
     PaneHost,
     Separator,
     StatusBar,
+    TabItem,
     ToggleButton,
+    ToggleGroup,
     ToolBar,
     ToolBarSeparator,
+    ValueSlider,
 } from "@origiri/widgets.slint";
 import { Tokens, Ground } from "@origiri/tokens.slint";
 import { TablerIcons } from "@origiri-icons/icons.slint";
+import { KeyboardKey } from "@origiri-keyboard/keyboard_view.slint";
+import {
+    ShortcutBindingItem,
+    ShortcutActionItem,
+    ShortcutCategoryGroup,
+    ShortcutCategoryOption,
+    ShortcutConflictInfo,
+    ShortcutKeyGroupItem,
+} from "@origiri-shortcuts/shortcuts_view.slint";
 
-import { BrushRow, DocumentTab, LayerRow, ShortcutRow } from "types.slint";
+import { BrushRow, LayerRow } from "types.slint";
 import { CanvasPane } from "canvas_pane.slint";
 import { ColorPane } from "color_pane.slint";
 import { RecoveryDialog, UnsavedExitDialog } from "confirm_modals.slint";
@@ -31,7 +45,53 @@ import { ToolPropertyPane } from "tool_property_pane.slint";
 import { ToolStrip } from "tool_strip.slint";
 
 export { Tokens } from "@origiri/tokens.slint";
-export { BrushRow, DocumentTab, LayerRow, ShortcutRow } from "types.slint";
+export { TabItem } from "@origiri/widgets.slint";
+export { KeyboardKey } from "@origiri-keyboard/keyboard_view.slint";
+export {
+    ShortcutBindingItem,
+    ShortcutActionItem,
+    ShortcutCategoryGroup,
+    ShortcutCategoryOption,
+    ShortcutConflictInfo,
+    ShortcutKeyGroupItem,
+} from "@origiri-shortcuts/shortcuts_view.slint";
+export { BrushRow, LayerRow } from "types.slint";
+
+export struct MenuShortcuts {
+    new-canvas: [string],
+    open: [string],
+    close-tab: [string],
+    save: [string],
+    save-as: [string],
+    export-png: [string],
+    export-ora: [string],
+    undo: [string],
+    redo: [string],
+    copy: [string],
+    paste: [string],
+    transform: [string],
+    delete-selected: [string],
+    swap-color: [string],
+    transparent-color: [string],
+    select-all: [string],
+    deselect: [string],
+    invert-selection: [string],
+    filter-hsl: [string],
+    filter-levels: [string],
+    filter-invert: [string],
+    fit: [string],
+    zoom-100: [string],
+    zoom-in: [string],
+    zoom-out: [string],
+    flip-x: [string],
+    rotate-ccw: [string],
+    rotate-cw: [string],
+    rotate-reset: [string],
+    cycle-bg: [string],
+    toggle-grid: [string],
+    cycle-symmetry: [string],
+    cycle-perspective: [string],
+}
 
 export component AppWindow inherits Window {
     title: "Laminis — " + root.document-name + (root.document-dirty ? "*" : "");
@@ -42,7 +102,7 @@ export component AppWindow inherits Window {
     background: Tokens.window-background;
 
     // --- Document & Canvas State ---
-    in-out property <[DocumentTab]> document-tabs: [];
+    in-out property <[TabItem]> document-tabs: [];
     in-out property <int> active-document-index: 0;
     in-out property <string> document-name: "Untitled";
     in-out property <bool> document-dirty: false;
@@ -80,6 +140,20 @@ export component AppWindow inherits Window {
     in-out property <float> filter-p0: 0.0;
     in-out property <float> filter-p1: 0.0;
     in-out property <float> filter-p2: 0.0;
+    in-out property <bool> grid-visible: false;
+    in-out property <float> grid-spacing: 64.0;
+    in-out property <float> grid-subdivisions: 4.0;
+    in-out property <bool> grid-snap: false;
+    in-out property <string> symmetry-mode: "off";
+    in-out property <float> symmetry-center-x: 50.0;
+    in-out property <float> symmetry-center-y: 50.0;
+    in-out property <float> symmetry-radial-count: 6.0;
+    in-out property <string> perspective-mode: "off";
+    in-out property <float> perspective-horizon-y: 45.0;
+    in-out property <float> perspective-vp1-x: 50.0;
+    in-out property <float> perspective-vp2-x: 85.0;
+    in-out property <bool> perspective-snap: true;
+    in-out property <bool> shape-filled: false;
     in-out property <float> fill-tolerance: 15.0;
     in-out property <float> fill-area-scaling: 1.0;
     in-out property <float> fill-gap-close: 0.0;
@@ -128,14 +202,42 @@ export component AppWindow inherits Window {
 
     // --- Panes, Shortcuts & Status State ---
     in-out property <[PaneCell]> pane-cells: [];
+    in-out property <[MenuEntry]> pane-picker-items: [];
     in-out property <int> maximized-leaf-id: -1;
-    in-out property <[ShortcutRow]> shortcut-rows: [];
+    in-out property <[ShortcutActionItem]> shortcut-action-items: [];
+    in-out property <[ShortcutCategoryGroup]> shortcut-category-groups: [];
+    in-out property <[ShortcutKeyGroupItem]> shortcut-key-groups: [];
+    in-out property <[ShortcutCategoryOption]> shortcut-category-options: [];
+    in-out property <[KeyboardKey]> shortcut-keyboard-keys: [];
+    in-out property <float> shortcut-keyboard-width-u: 15.0;
+    in-out property <float> shortcut-keyboard-height-u: 5.0;
+    in-out property <ShortcutConflictInfo> shortcut-pending-conflict;
     in-out property <bool> shortcuts-open: false;
     in-out property <string> capturing-action-id: "";
+    in-out property <string> capturing-action-label: "";
+    in-out property <int> shortcut-editing-binding-index: -1;
+    in-out property <int> shortcut-active-filter-count: 0;
+    in-out property <[string]> shortcut-preset-names: [];
+    in-out property <string> shortcut-active-preset-name: "";
+    in-out property <bool> shortcut-active-preset-is-custom: false;
+    in-out property <MenuShortcuts> menu-shortcuts;
+    in-out property <string> shortcut-view-mode: "actions";
+    in-out property <string> shortcut-search-text: "";
+    in-out property <[string]> shortcut-search-key-tokens: [];
+    in-out property <string> shortcut-selected-action-id: "";
+    in-out property <ShortcutActionItem> shortcut-selected-action;
+    in-out property <bool> shortcut-filter-modified: false;
+    in-out property <bool> shortcut-filter-conflicts: false;
+    in-out property <bool> shortcut-filter-unbound: false;
+    in-out property <bool> shortcut-mod-ctrl: false;
+    in-out property <bool> shortcut-mod-shift: false;
+    in-out property <bool> shortcut-mod-alt: false;
+    in-out property <string> shortcut-capture-trigger-mode: "press";
     in-out property <string> tablet-info: "Tablet: Ready";
     in-out property <string> status-message: "Ready";
 
-    property <bool> space-held: false;
+    in-out property <bool> space-held: false;
+    in-out property <string> nav-hold-mode: "";
 
     // --- Pane Layout Callbacks ---
     callback relayout(length, length, length, length); // (origin_x, origin_y, width, height)
@@ -143,6 +245,7 @@ export component AppWindow inherits Window {
     callback toggle-pane-drawer(int);
     callback convert-pane-group(int);
     callback toggle-pane-maximize(int);
+    callback pane-picker-picked(string, int, string);
     callback resize-divider-start(int, int);
     callback resize-divider(int, int, float, float);
     callback resize-divider-end();
@@ -151,10 +254,33 @@ export component AppWindow inherits Window {
 
     // --- Keyboard & Menu Callbacks ---
     callback shortcut-key-pressed(string, bool, bool, bool);
+    callback shortcut-hold-key-pressed(string, bool, bool, bool) -> bool;
+    callback shortcut-hold-key-released(string);
+    callback canvas-pointer-action(string, bool, bool, bool) -> string;
+    callback canvas-wheel-action(string, bool, bool, bool, float) -> bool;
+    callback shortcut-search-text-changed(string);
+    callback shortcut-category-toggled(string);
+    callback shortcut-status-filters-changed(bool, bool, bool);
+    callback shortcut-clear-filters();
+    callback shortcut-toggle-category-section(string);
+    callback shortcut-select-action(string);
+    callback shortcut-edit-binding(string, int);
+    callback shortcut-update-binding-trigger(string, int, string);
+    callback shortcut-search-key-recorded(string, bool, bool, bool, bool);
+    callback shortcut-search-key-cleared();
+    callback shortcut-keyboard-modifiers-changed(bool, bool, bool);
+    callback shortcut-keyboard-key-clicked(string);
+    callback shortcut-capture-modifiers-changed(bool, bool, bool, bool);
     callback shortcut-capture-started(string);
     callback shortcut-capture-cancelled();
-    callback shortcut-key-captured(string, string, bool, bool, bool);
+    callback shortcut-key-captured(string, int, string, bool, bool, bool, bool, string);
+    callback shortcut-remove-binding(string, int);
+    callback shortcut-reset-action(string);
     callback shortcut-reset-defaults();
+    callback shortcut-preset-selected(int);
+    callback shortcut-create-preset(string);
+    callback shortcut-delete-preset();
+    callback shortcut-resolve-conflict(string);
 
     // --- Canvas Callbacks ---
     callback canvas-resized(length, length);
@@ -212,6 +338,18 @@ export component AppWindow inherits Window {
     callback filter-commit-requested();
     callback filter-cancel-requested();
     callback filter-instant-requested(string);
+    callback grid-toggled();
+    callback grid-settings-changed(float, int, bool);
+    callback symmetry-mode-changed(string);
+    callback symmetry-cycle-requested();
+    callback symmetry-params-changed(float, float, int);
+    callback perspective-mode-changed(string);
+    callback perspective-cycle-requested();
+    callback perspective-params-changed(float, float, float, bool);
+    callback shape-filled-toggled(bool);
+    callback canvas-shape-preview(string, length, length, length, length, bool);
+    callback canvas-shape-commit(string, length, length, length, length, bool);
+    callback canvas-shape-cancel();
 
     // --- Tool, Color & Brush Callbacks ---
     callback tool-selected(string);
@@ -305,6 +443,16 @@ export component AppWindow inherits Window {
                     return accept;
                 }
             }
+            if (!event.repeat && event.text != "") {
+                if (root.shortcut-hold-key-pressed(
+                    event.text,
+                    event.modifiers.control,
+                    event.modifiers.shift,
+                    event.modifiers.alt,
+                )) {
+                    return accept;
+                }
+            }
             if (event.text == " " && !event.repeat) {
                 root.space-held = true;
                 return accept;
@@ -325,6 +473,9 @@ export component AppWindow inherits Window {
         }
 
         key-released(event) => {
+            if (event.text != "") {
+                root.shortcut-hold-key-released(event.text);
+            }
             if (event.text == " ") {
                 root.space-held = false;
                 return accept;
@@ -354,44 +505,44 @@ export component AppWindow inherits Window {
                     id: "file",
                     label: "File",
                     items: [
-                        { id: "new-canvas", label: "New Canvas...  (Ctrl+N)", enabled: true },
-                        { id: "open", label: "Open...  (Ctrl+O)", enabled: true },
+                        { id: "new-canvas", label: "New Canvas...", shortcut: root.menu-shortcuts.new-canvas, enabled: true },
+                        { id: "open", label: "Open...", shortcut: root.menu-shortcuts.open, enabled: true },
                         { id: "import-image", label: "Import Image as Layer...", enabled: true },
-                        { id: "close-tab", label: "Close Tab  (Ctrl+W)", enabled: true },
+                        { id: "close-tab", label: "Close Tab", shortcut: root.menu-shortcuts.close-tab, enabled: true },
                         { separator: true },
-                        { id: "save", label: "Save  (Ctrl+S)", enabled: true },
-                        { id: "save-as", label: "Save As...  (Ctrl+Shift+S)", enabled: true },
+                        { id: "save", label: "Save", shortcut: root.menu-shortcuts.save, enabled: true },
+                        { id: "save-as", label: "Save As...", shortcut: root.menu-shortcuts.save-as, enabled: true },
                         { separator: true },
-                        { id: "export-png", label: "Export Image (PNG/JPEG/WebP)...  (Ctrl+E)", enabled: true },
-                        { id: "export-ora", label: "Export OpenRaster (.ora)...  (Ctrl+Shift+E)", enabled: true },
+                        { id: "export-png", label: "Export Image (PNG/JPEG/WebP)...", shortcut: root.menu-shortcuts.export-png, enabled: true },
+                        { id: "export-ora", label: "Export OpenRaster (.ora)...", shortcut: root.menu-shortcuts.export-ora, enabled: true },
                     ],
                 },
                 {
                     id: "edit",
                     label: "Edit",
                     items: [
-                        { id: "undo", label: "Undo  (Ctrl+Z)", enabled: true },
-                        { id: "redo", label: "Redo  (Ctrl+Y)", enabled: true },
+                        { id: "undo", label: "Undo", shortcut: root.menu-shortcuts.undo, enabled: true },
+                        { id: "redo", label: "Redo", shortcut: root.menu-shortcuts.redo, enabled: true },
                         { separator: true },
-                        { id: "copy", label: "Copy Layer / Selection  (Ctrl+C)", enabled: !root.active-layer-is-folder },
-                        { id: "paste", label: "Paste as New Layer  (Ctrl+V)", enabled: true },
+                        { id: "copy", label: "Copy Layer / Selection", shortcut: root.menu-shortcuts.copy, enabled: !root.active-layer-is-folder },
+                        { id: "paste", label: "Paste as New Layer", shortcut: root.menu-shortcuts.paste, enabled: true },
                         { separator: true },
-                        { id: "transform", label: "Free Transform  (Ctrl+T)", enabled: !root.active-layer-is-folder && !root.active-layer-locked },
-                        { id: "delete-selected", label: "Clear Selected  (Del)", enabled: !root.active-layer-is-folder && !root.active-layer-locked },
+                        { id: "transform", label: "Free Transform", shortcut: root.menu-shortcuts.transform, enabled: !root.active-layer-is-folder && !root.active-layer-locked },
+                        { id: "delete-selected", label: "Clear Selected", shortcut: root.menu-shortcuts.delete-selected, enabled: !root.active-layer-is-folder && !root.active-layer-locked },
                         { separator: true },
-                        { id: "swap-color", label: "Swap Main / Sub Color  (X)", enabled: true },
-                        { id: "transparent-color", label: "Toggle Transparent Color  (C)", enabled: true, selected: root.transparent-color-active },
+                        { id: "swap-color", label: "Swap Main / Sub Color", shortcut: root.menu-shortcuts.swap-color, enabled: true },
+                        { id: "transparent-color", label: "Toggle Transparent Color", shortcut: root.menu-shortcuts.transparent-color, enabled: true, selected: root.transparent-color-active },
                     ],
                 },
                 {
                     id: "select",
                     label: "Select",
                     items: [
-                        { id: "select-all", label: "Select All  (Ctrl+A)", enabled: true },
-                        { id: "deselect", label: "Deselect  (Ctrl+D)", enabled: root.selection-active },
-                        { id: "invert-selection", label: "Invert Selection  (Ctrl+Shift+I)", enabled: true },
+                        { id: "select-all", label: "Select All", shortcut: root.menu-shortcuts.select-all, enabled: true },
+                        { id: "deselect", label: "Deselect", shortcut: root.menu-shortcuts.deselect, enabled: root.selection-active },
+                        { id: "invert-selection", label: "Invert Selection", shortcut: root.menu-shortcuts.invert-selection, enabled: true },
                         { separator: true },
-                        { id: "delete-selected", label: "Clear Selected Pixels  (Del)", enabled: !root.active-layer-is-folder && !root.active-layer-locked },
+                        { id: "delete-selected", label: "Clear Selected Pixels", shortcut: root.menu-shortcuts.delete-selected, enabled: !root.active-layer-is-folder && !root.active-layer-locked },
                     ],
                 },
                 {
@@ -420,14 +571,14 @@ export component AppWindow inherits Window {
                     id: "filter",
                     label: "Filter",
                     items: [
-                        { id: "filter-hsl", label: "Hue / Saturation / Lightness...  (Ctrl+U)", enabled: !root.active-layer-is-folder && !root.active-layer-locked },
+                        { id: "filter-hsl", label: "Hue / Saturation / Lightness...", shortcut: root.menu-shortcuts.filter-hsl, enabled: !root.active-layer-is-folder && !root.active-layer-locked },
                         { id: "filter-bc", label: "Brightness / Contrast...", enabled: !root.active-layer-is-folder && !root.active-layer-locked },
-                        { id: "filter-levels", label: "Levels & Gamma...  (Ctrl+L)", enabled: !root.active-layer-is-folder && !root.active-layer-locked },
+                        { id: "filter-levels", label: "Levels & Gamma...", shortcut: root.menu-shortcuts.filter-levels, enabled: !root.active-layer-is-folder && !root.active-layer-locked },
                         { separator: true },
                         { id: "filter-blur", label: "Gaussian Blur...", enabled: !root.active-layer-is-folder && !root.active-layer-locked },
                         { id: "filter-sharpen", label: "Sharpen (Unsharp Mask)...", enabled: !root.active-layer-is-folder && !root.active-layer-locked },
                         { separator: true },
-                        { id: "filter-invert", label: "Invert Colors  (Ctrl+I)", enabled: !root.active-layer-is-folder && !root.active-layer-locked },
+                        { id: "filter-invert", label: "Invert Colors", shortcut: root.menu-shortcuts.filter-invert, enabled: !root.active-layer-is-folder && !root.active-layer-locked },
                         { id: "filter-grayscale", label: "Convert to Grayscale", enabled: !root.active-layer-is-folder && !root.active-layer-locked },
                     ],
                 },
@@ -435,17 +586,21 @@ export component AppWindow inherits Window {
                     id: "view",
                     label: "View",
                     items: [
-                        { id: "fit", label: "Fit to Window  (0)", enabled: true },
-                        { id: "zoom-100", label: "Actual Pixels 100%  (1)", enabled: true },
-                        { id: "zoom-in", label: "Zoom In  (Ctrl+=)", enabled: true },
-                        { id: "zoom-out", label: "Zoom Out  (Ctrl+-)", enabled: true },
+                        { id: "fit", label: "Fit to Window", shortcut: root.menu-shortcuts.fit, enabled: true },
+                        { id: "zoom-100", label: "Actual Pixels 100%", shortcut: root.menu-shortcuts.zoom-100, enabled: true },
+                        { id: "zoom-in", label: "Zoom In", shortcut: root.menu-shortcuts.zoom-in, enabled: true },
+                        { id: "zoom-out", label: "Zoom Out", shortcut: root.menu-shortcuts.zoom-out, enabled: true },
                         { separator: true },
-                        { id: "flip-x", label: "Flip Horizontal  (H)", enabled: true, selected: root.canvas-flipped-x },
-                        { id: "rotate-ccw", label: "Rotate Left 15°  (-)", enabled: true },
-                        { id: "rotate-cw", label: "Rotate Right 15°  (=)", enabled: true },
-                        { id: "rotate-reset", label: "Reset Rotation  (Shift+0)", enabled: true },
+                        { id: "flip-x", label: "Flip Horizontal", shortcut: root.menu-shortcuts.flip-x, enabled: true, selected: root.canvas-flipped-x },
+                        { id: "rotate-ccw", label: "Rotate Left 15°", shortcut: root.menu-shortcuts.rotate-ccw, enabled: true },
+                        { id: "rotate-cw", label: "Rotate Right 15°", shortcut: root.menu-shortcuts.rotate-cw, enabled: true },
+                        { id: "rotate-reset", label: "Reset Rotation", shortcut: root.menu-shortcuts.rotate-reset, enabled: true },
                         { separator: true },
-                        { id: "cycle-bg", label: "Cycle Canvas Background  (Shift+B)", enabled: true },
+                        { id: "cycle-bg", label: "Cycle Canvas Background", shortcut: root.menu-shortcuts.cycle-bg, enabled: true },
+                        { separator: true },
+                        { id: "toggle-grid", label: "Show Pixel Grid", shortcut: root.menu-shortcuts.toggle-grid, enabled: true, selected: root.grid-visible },
+                        { id: "cycle-symmetry", label: "Cycle Symmetry Ruler", shortcut: root.menu-shortcuts.cycle-symmetry, enabled: true, selected: root.symmetry-mode != "off" },
+                        { id: "cycle-perspective", label: "Cycle Perspective Ruler", shortcut: root.menu-shortcuts.cycle-perspective, enabled: true, selected: root.perspective-mode != "off" },
                     ],
                 },
                 {
@@ -509,6 +664,9 @@ export component AppWindow inherits Window {
                 else if (item_id == "rotate-cw") { root.canvas-rotated(0.2617994); }
                 else if (item_id == "rotate-reset") { root.canvas-rotation-reset(); }
                 else if (item_id == "cycle-bg") { root.canvas-background-cycled(); }
+                else if (item_id == "toggle-grid") { root.grid-toggled(); }
+                else if (item_id == "cycle-symmetry") { root.symmetry-cycle-requested(); }
+                else if (item_id == "cycle-perspective") { root.perspective-cycle-requested(); }
                 else if (item_id == "shortcuts") { root.shortcuts-open = true; }
                 else if (item_id == "save-workspace") { root.workspace-save-requested(); }
                 else if (item_id == "reset-workspace") { root.workspace-reset-requested(); }
@@ -526,12 +684,10 @@ export component AppWindow inherits Window {
         x: 0px;
         y: menu-strip.height;
         width: parent.width;
-        height: 36px;
         z: 10;
 
         IconButton {
             ground: Ground.surface;
-            size: Tokens.target-min;
             icon: TablerIcons.arrow-back-up;
             icon-size: 16px;
             accessible-label: "Undo (Ctrl+Z)";
@@ -540,7 +696,6 @@ export component AppWindow inherits Window {
 
         IconButton {
             ground: Ground.surface;
-            size: Tokens.target-min;
             icon: TablerIcons.arrow-forward-up;
             icon-size: 16px;
             accessible-label: "Redo (Ctrl+Y)";
@@ -549,22 +704,28 @@ export component AppWindow inherits Window {
 
         ToolBarSeparator {}
 
-        // Quick active sub-tool badge & diameter stepper
-        ActionButton {
+        // Quick active brush label & diameter stepper
+        Text {
             text: root.brush-preset-name;
-            clicked => { root.brush-cycle-requested(); global-keys.focus(); }
+            color: Tokens.text-primary;
+            font-size: Tokens.font-size-small;
+            font-weight: 600;
+            vertical-alignment: center;
         }
 
-        IconButton {
-            ground: Ground.surface;
-            size: 24px;
-            icon: TablerIcons.circle-minus;
-            icon-size: 14px;
-            accessible-label: "Decrease Brush Size";
-            clicked => {
-                root.brush-size = max(1.0, root.brush-size - 4.0);
-                root.brush-size-changed(root.brush-size);
-                global-keys.focus();
+        VerticalLayout {
+            alignment: center;
+            IconButton {
+                ground: Ground.surface;
+                size: Tokens.target-min;
+                icon: TablerIcons.circle-minus;
+                icon-size: 14px;
+                accessible-label: "Decrease Brush Size";
+                clicked => {
+                    root.brush-size = max(1.0, root.brush-size - 4.0);
+                    root.brush-size-changed(root.brush-size);
+                    global-keys.focus();
+                }
             }
         }
 
@@ -575,30 +736,35 @@ export component AppWindow inherits Window {
             vertical-alignment: center;
         }
 
-        IconButton {
-            ground: Ground.surface;
-            size: 24px;
-            icon: TablerIcons.circle-plus;
-            icon-size: 14px;
-            accessible-label: "Increase Brush Size";
-            clicked => {
-                root.brush-size = min(250.0, root.brush-size + 4.0);
-                root.brush-size-changed(root.brush-size);
-                global-keys.focus();
+        VerticalLayout {
+            alignment: center;
+            IconButton {
+                ground: Ground.surface;
+                size: Tokens.target-min;
+                icon: TablerIcons.circle-plus;
+                icon-size: 14px;
+                accessible-label: "Increase Brush Size";
+                clicked => {
+                    root.brush-size = min(250.0, root.brush-size + 4.0);
+                    root.brush-size-changed(root.brush-size);
+                    global-keys.focus();
+                }
             }
         }
 
         ToolBarSeparator {}
 
-        ActionButton {
-            text: "Smooth: " + root.brush-smoother-name;
-            clicked => {
-                if (root.brush-smoother-name == "Stabilizer") {
-                    root.brush-smoother-name = "Weighted";
-                } else if (root.brush-smoother-name == "Weighted") {
-                    root.brush-smoother-name = "None";
-                } else {
+        DropdownButton {
+            width: 120px;
+            text: root.brush-smoother-name;
+            options: ["Stabilizer", "Weighted", "None"];
+            picked(idx) => {
+                if (idx == 0) {
                     root.brush-smoother-name = "Stabilizer";
+                } else if (idx == 1) {
+                    root.brush-smoother-name = "Weighted";
+                } else {
+                    root.brush-smoother-name = "None";
                 }
                 root.brush-smoother-changed(root.brush-smoother-name);
                 global-keys.focus();
@@ -629,28 +795,158 @@ export component AppWindow inherits Window {
             clicked => { root.canvas-rotation-reset(); global-keys.focus(); }
         }
 
-        ActionButton {
-            text: "BG: " + root.background-mode-name;
-            clicked => { root.canvas-background-cycled(); global-keys.focus(); }
+        ToolBarSeparator {}
+
+        OptionToggleButton {
+            text: "Grid";
+            icon: TablerIcons.grid-pattern;
+            checked: root.grid-visible;
+            popover-width: 240px;
+            toggled(_v) => { root.grid-toggled(); global-keys.focus(); }
+
+            ValueSlider {
+                label: "Spacing (px)";
+                value <=> root.grid-spacing;
+                minimum: 8.0;
+                maximum: 256.0;
+                step: 4.0;
+                decimals: 0;
+                value-changed(v) => {
+                    root.grid-settings-changed(v, Math.round(root.grid-subdivisions), root.grid-snap);
+                }
+            }
+
+            ValueSlider {
+                label: "Subdivisions";
+                value <=> root.grid-subdivisions;
+                minimum: 1.0;
+                maximum: 8.0;
+                step: 1.0;
+                decimals: 0;
+                value-changed(v) => {
+                    root.grid-settings-changed(root.grid-spacing, Math.round(v), root.grid-snap);
+                }
+            }
+
+            CheckBox {
+                text: "Snap to Grid";
+                checked <=> root.grid-snap;
+                toggled(v) => {
+                    root.grid-settings-changed(root.grid-spacing, Math.round(root.grid-subdivisions), v);
+                }
+            }
+        }
+
+        OptionToggleButton {
+            text: "Sym";
+            icon: TablerIcons.flip-vertical;
+            checked: root.symmetry-mode != "off";
+            popover-width: 260px;
+            toggled(v) => {
+                root.symmetry-mode-changed(v ? "vertical" : "off");
+                global-keys.focus();
+            }
+
+            ToggleGroup {
+                items: [
+                    { id: "vertical", label: "V" },
+                    { id: "horizontal", label: "H" },
+                    { id: "quadrant", label: "4x" },
+                    { id: "radial", label: "Radial" },
+                ];
+                selected-id: root.symmetry-mode;
+                selected(m) => {
+                    root.symmetry-mode-changed(m);
+                }
+            }
+
+            if root.symmetry-mode == "radial": ValueSlider {
+                label: "Radial Count";
+                value <=> root.symmetry-radial-count;
+                minimum: 3.0;
+                maximum: 24.0;
+                step: 1.0;
+                decimals: 0;
+                value-changed(v) => {
+                    root.symmetry-params-changed(root.symmetry-center-x, root.symmetry-center-y, Math.round(v));
+                }
+            }
+
+            ValueSlider {
+                label: "Center X (%)";
+                value <=> root.symmetry-center-x;
+                minimum: 0.0;
+                maximum: 100.0;
+                step: 1.0;
+                decimals: 0;
+                value-changed(v) => {
+                    root.symmetry-params-changed(v, root.symmetry-center-y, Math.round(root.symmetry-radial-count));
+                }
+            }
+
+            ValueSlider {
+                label: "Center Y (%)";
+                value <=> root.symmetry-center-y;
+                minimum: 0.0;
+                maximum: 100.0;
+                step: 1.0;
+                decimals: 0;
+                value-changed(v) => {
+                    root.symmetry-params-changed(root.symmetry-center-x, v, Math.round(root.symmetry-radial-count));
+                }
+            }
+        }
+
+        OptionToggleButton {
+            text: "Persp";
+            icon: TablerIcons.perspective;
+            checked: root.perspective-mode != "off";
+            popover-width: 240px;
+            toggled(v) => {
+                root.perspective-mode-changed(v ? "one_point" : "off");
+                global-keys.focus();
+            }
+
+            ToggleGroup {
+                items: [
+                    { id: "one_point", label: "1-Pt" },
+                    { id: "two_point", label: "2-Pt" },
+                ];
+                selected-id: root.perspective-mode;
+                selected(m) => {
+                    root.perspective-mode-changed(m);
+                }
+            }
+
+            ValueSlider {
+                label: "Horizon Y (%)";
+                value <=> root.perspective-horizon-y;
+                minimum: 0.0;
+                maximum: 100.0;
+                step: 1.0;
+                decimals: 0;
+                value-changed(v) => {
+                    root.perspective-params-changed(v, root.perspective-vp1-x, root.perspective-vp2-x, root.perspective-snap);
+                }
+            }
+
+            CheckBox {
+                text: "Snap to Ruler";
+                checked <=> root.perspective-snap;
+                toggled(v) => {
+                    root.perspective-params-changed(root.perspective-horizon-y, root.perspective-vp1-x, root.perspective-vp2-x, v);
+                }
+            }
         }
 
         Rectangle { horizontal-stretch: 1; }
 
         IconButton {
             ground: Ground.surface;
-            size: Tokens.target-min;
             icon: TablerIcons.keyboard;
             icon-size: 16px;
             accessible-label: "Keyboard Shortcuts";
             clicked => { root.shortcuts-open = true; }
-        }
-
-        VerticalLayout {
-            alignment: center;
-            Badge {
-                text: root.tablet-info;
-                variant: root.tablet-info == "Tablet: Native" ? "success" : "neutral";
-            }
         }
     }
 
@@ -706,8 +1002,10 @@ export component AppWindow inherits Window {
                 height: 100%;
                 canvas-image: root.canvas-image;
                 document-tabs: root.document-tabs;
+                active-document-index: root.active-document-index;
                 active-tool: root.active-tool;
                 space-held: root.space-held;
+                nav-hold-mode: root.nav-hold-mode;
                 transform-active: root.transform-active;
 
                 document-selected(i) => { root.document-selected(i); }
@@ -733,6 +1031,11 @@ export component AppWindow inherits Window {
                 canvas-lasso-end => { root.canvas-lasso-end(); }
                 canvas-magic-wand(x, y, m) => { root.canvas-magic-wand(x, y, m); }
                 canvas-transform-drag(dx, dy, ds, dr) => { root.transform-drag-delta(dx, dy, ds, dr); }
+                canvas-shape-preview(k, x0, y0, x1, y1, sh) => { root.canvas-shape-preview(k, x0, y0, x1, y1, sh); }
+                canvas-shape-commit(k, x0, y0, x1, y1, sh) => { root.canvas-shape-commit(k, x0, y0, x1, y1, sh); }
+                canvas-shape-cancel => { root.canvas-shape-cancel(); }
+                canvas-pointer-action(b, c, s, a) => { root.canvas-pointer-action(b, c, s, a) }
+                canvas-wheel-action(w, c, s, a, dy) => { root.canvas-wheel-action(w, c, s, a, dy) }
                 focus-requested => { global-keys.focus(); }
             }
 
@@ -777,7 +1080,29 @@ export component AppWindow inherits Window {
                 brush-curve-preset <=> root.brush-curve-preset;
                 brush-airbrush-enabled <=> root.brush-airbrush-enabled;
                 brush-smoother-name <=> root.brush-smoother-name;
+                grid-visible <=> root.grid-visible;
+                grid-spacing <=> root.grid-spacing;
+                grid-subdivisions <=> root.grid-subdivisions;
+                grid-snap <=> root.grid-snap;
+                symmetry-mode <=> root.symmetry-mode;
+                symmetry-center-x <=> root.symmetry-center-x;
+                symmetry-center-y <=> root.symmetry-center-y;
+                symmetry-radial-count <=> root.symmetry-radial-count;
+                perspective-mode <=> root.perspective-mode;
+                perspective-horizon-y <=> root.perspective-horizon-y;
+                perspective-vp1-x <=> root.perspective-vp1-x;
+                perspective-vp2-x <=> root.perspective-vp2-x;
+                perspective-snap <=> root.perspective-snap;
+                shape-filled <=> root.shape-filled;
 
+                tool-selected(t) => { root.tool-selected(t); global-keys.focus(); }
+                shape-filled-toggled(v) => { root.shape-filled-toggled(v); }
+                grid-toggled => { root.grid-toggled(); global-keys.focus(); }
+                grid-settings-changed(sp, sub, sn) => { root.grid-settings-changed(sp, sub, sn); }
+                symmetry-mode-changed(m) => { root.symmetry-mode-changed(m); global-keys.focus(); }
+                symmetry-params-changed(cx, cy, rc) => { root.symmetry-params-changed(cx, cy, rc); }
+                perspective-mode-changed(m) => { root.perspective-mode-changed(m); global-keys.focus(); }
+                perspective-params-changed(hy, v1, v2, sn) => { root.perspective-params-changed(hy, v1, v2, sn); }
                 transform-params-changed(tx, ty, sc, rot) => { root.transform-params-changed(tx, ty, sc, rot); }
                 transform-flip-h => { root.transform-flip-h-requested(); }
                 transform-flip-v => { root.transform-flip-v-requested(); }
@@ -886,12 +1211,14 @@ export component AppWindow inherits Window {
             height: 100%;
             cells: root.pane-cells;
             maximized-leaf-id: root.maximized-leaf-id;
+            picker-items: root.pane-picker-items;
 
             relayout(w, h) => { root.relayout(pane-area.x, pane-area.y, w, h); }
             select-tab(group_id, idx) => { root.select-pane-tab(group_id, idx); }
             toggle-drawer(drawer_id) => { root.toggle-pane-drawer(drawer_id); }
             convert-group(group_id) => { root.convert-pane-group(group_id); }
             toggle-maximize(leaf_id) => { root.toggle-pane-maximize(leaf_id); }
+            picker-picked(kind, target_id, entry_id) => { root.pane-picker-picked(kind, target_id, entry_id); }
             resize-divider-start(id, index) => { root.resize-divider-start(id, index); }
             resize-divider(id, index, extra, delta) => { root.resize-divider(id, index, extra, delta); }
             resize-divider-end => { root.resize-divider-end(); }
@@ -951,13 +1278,57 @@ export component AppWindow inherits Window {
         width: parent.width;
         height: parent.height;
         z: 200;
-        rows: root.shortcut-rows;
+        action-items: root.shortcut-action-items;
+        category-groups: root.shortcut-category-groups;
+        shortcut-items: root.shortcut-key-groups;
+        category-options: root.shortcut-category-options;
+        keyboard-keys: root.shortcut-keyboard-keys;
+        keyboard-width-u: root.shortcut-keyboard-width-u;
+        keyboard-height-u: root.shortcut-keyboard-height-u;
+        pending-conflict: root.shortcut-pending-conflict;
         capturing-action-id: root.capturing-action-id;
+        capturing-action-label: root.capturing-action-label;
+        editing-binding-index: root.shortcut-editing-binding-index;
+        active-filter-count: root.shortcut-active-filter-count;
+        preset-names: root.shortcut-preset-names;
+        active-preset-name: root.shortcut-active-preset-name;
+        active-preset-is-custom: root.shortcut-active-preset-is-custom;
+        view-mode <=> root.shortcut-view-mode;
+        search-text <=> root.shortcut-search-text;
+        search-key-tokens <=> root.shortcut-search-key-tokens;
+        selected-action-id <=> root.shortcut-selected-action-id;
+        selected-action <=> root.shortcut-selected-action;
+        filter-modified <=> root.shortcut-filter-modified;
+        filter-conflicts <=> root.shortcut-filter-conflicts;
+        filter-unbound <=> root.shortcut-filter-unbound;
+        mod-ctrl <=> root.shortcut-mod-ctrl;
+        mod-shift <=> root.shortcut-mod-shift;
+        mod-alt <=> root.shortcut-mod-alt;
+        capture-trigger-mode <=> root.shortcut-capture-trigger-mode;
 
+        search-text-changed(t) => { root.shortcut-search-text-changed(t); }
+        category-toggled(cat) => { root.shortcut-category-toggled(cat); }
+        status-filters-changed(m, c, u) => { root.shortcut-status-filters-changed(m, c, u); }
+        clear-filters => { root.shortcut-clear-filters(); }
+        toggle-category-section(cat) => { root.shortcut-toggle-category-section(cat); }
+        select-action(id) => { root.shortcut-select-action(id); }
+        edit-binding(id, idx) => { root.shortcut-edit-binding(id, idx); }
+        update-binding-trigger(id, idx, m) => { root.shortcut-update-binding-trigger(id, idx, m); }
+        search-key-recorded(k, c, s, a, m) => { root.shortcut-search-key-recorded(k, c, s, a, m); }
+        search-key-cleared => { root.shortcut-search-key-cleared(); }
+        keyboard-modifiers-changed(c, s, a) => { root.shortcut-keyboard-modifiers-changed(c, s, a); }
+        keyboard-key-clicked(k) => { root.shortcut-keyboard-key-clicked(k); }
+        capture-modifiers-changed(c, s, a, m) => { root.shortcut-capture-modifiers-changed(c, s, a, m); }
         start-capture(id) => { root.shortcut-capture-started(id); }
         cancel-capture => { root.shortcut-capture-cancelled(); }
-        key-captured(id, key, ctrl, shift, alt) => { root.shortcut-key-captured(id, key, ctrl, shift, alt); }
-        reset-defaults => { root.shortcut-reset-defaults(); }
+        key-captured(id, bi, key, ctrl, shift, alt, meta, mode) => { root.shortcut-key-captured(id, bi, key, ctrl, shift, alt, meta, mode); }
+        remove-binding(id, idx) => { root.shortcut-remove-binding(id, idx); }
+        reset-action(id) => { root.shortcut-reset-action(id); }
+        reset-all => { root.shortcut-reset-defaults(); }
+        preset-selected(idx) => { root.shortcut-preset-selected(idx); }
+        create-preset(name) => { root.shortcut-create-preset(name); }
+        delete-preset => { root.shortcut-delete-preset(); }
+        resolve-conflict(mode) => { root.shortcut-resolve-conflict(mode); }
         closed => {
             root.capturing-action-id = "";
             root.shortcuts-open = false;

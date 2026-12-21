@@ -1,15 +1,16 @@
 import { Tokens, Ground } from "@origiri/tokens.slint";
-import { IconButton, Separator, Wash } from "@origiri/widgets.slint";
+import { IconButton, ScrollableTabBar, Separator, TabItem } from "@origiri/widgets.slint";
 import { TablerIcons } from "@origiri-icons/icons.slint";
-import { DocumentTab } from "types.slint";
 
-// Clean, uncluttered 2D illustration canvas viewport with a sleek top document tab strip
+// Clean, uncluttered 2D illustration canvas viewport with an origiri ScrollableTabBar
 // and zero floating HUDs over the artwork.
 export component CanvasPane inherits Rectangle {
     in property <image> canvas-image;
-    in property <[DocumentTab]> document-tabs: [];
+    in property <[TabItem]> document-tabs: [];
+    in property <int> active-document-index: 0;
     in property <string> active-tool: "pen";
     in property <bool> space-held: false;
+    in property <string> nav-hold-mode: "";
     in property <bool> transform-active: false;
 
     callback document-selected(int);
@@ -36,97 +37,42 @@ export component CanvasPane inherits Rectangle {
     callback canvas-lasso-end();
     callback canvas-magic-wand(length, length, string);
     callback canvas-transform-drag(float, float, float, float);
+    callback canvas-shape-preview(string, length, length, length, length, bool);
+    callback canvas-shape-commit(string, length, length, length, length, bool);
+    callback canvas-shape-cancel();
+    callback canvas-pointer-action(string, bool, bool, bool) -> string;
+    callback canvas-wheel-action(string, bool, bool, bool, float) -> bool;
     callback focus-requested();
 
     background: Tokens.window-background;
     clip: true;
 
-    // 1. Multi-Document Tab Strip (28px)
+    // 1. Multi-Document Tab Strip (origiri ScrollableTabBar + "+" button)
     doc-tab-bar := Rectangle {
         x: 0px;
         y: 0px;
         width: parent.width;
-        height: 28px;
+        height: tab-bar.height;
         background: Tokens.layer;
 
         HorizontalLayout {
-            padding-left: 4px;
-            padding-right: 4px;
-            spacing: 2px;
-            alignment: start;
+            padding-right: Tokens.spacing-small;
+            spacing: Tokens.spacing-small;
 
-            Flickable {
+            tab-bar := ScrollableTabBar {
                 horizontal-stretch: 1;
-                min-width: 0px;
-                height: 100%;
-                content-width: tabs-row.preferred-width;
-                content-height: 28px;
-
-                tabs-row := HorizontalLayout {
-                    height: 28px;
-                    spacing: 2px;
-                    alignment: start;
-
-                    for tab[i] in root.document-tabs: Wash {
-                        ground: Ground.surface;
-                        selected: tab.active;
-                        highlighted: !tab.active && tab-click.has-hover;
-                        height: 28px;
-                        min-width: 96px;
-                        max-width: 210px;
-                        clip: true;
-
-                        // Active document accent underline
-                        if tab.active: Rectangle {
-                            x: 0px;
-                            y: parent.height - 2px;
-                            width: parent.width;
-                            height: 2px;
-                            background: Tokens.accent;
-                        }
-
-                        tab-click := TouchArea {
-                            width: 100%;
-                            height: 100%;
-                            mouse-cursor: pointer;
-                            clicked => {
-                                root.document-selected(i);
-                                root.focus-requested();
-                            }
-                        }
-
-                        HorizontalLayout {
-                            padding-left: Tokens.spacing-small;
-                            padding-right: 4px;
-                            spacing: 4px;
-                            alignment: start;
-
-                            Text {
-                                horizontal-stretch: 1;
-                                text: tab.name + (tab.dirty ? "*" : "");
-                                color: tab.active ? Tokens.text-primary : Tokens.on(Ground.surface).text-secondary;
-                                font-size: Tokens.font-size-small;
-                                font-weight: tab.active ? 600 : 400;
-                                vertical-alignment: center;
-                                overflow: elide;
-                            }
-
-                            VerticalLayout {
-                                alignment: center;
-                                IconButton {
-                                    ground: Ground.surface;
-                                    size: 18px;
-                                    icon: TablerIcons.x;
-                                    icon-size: 11px;
-                                    accessible-label: "Close Document";
-                                    clicked => {
-                                        root.document-closed(i);
-                                        root.focus-requested();
-                                    }
-                                }
-                            }
-                        }
-                    }
+                ground: Ground.surface;
+                tabs: root.document-tabs;
+                current-index: root.active-document-index;
+                stretch-tabs: false;
+                tab-max-width: 220px;
+                tab-selected(i, _id) => {
+                    root.document-selected(i);
+                    root.focus-requested();
+                }
+                tab-closed(i, _id) => {
+                    root.document-closed(i);
+                    root.focus-requested();
                 }
             }
 
@@ -134,7 +80,7 @@ export component CanvasPane inherits Rectangle {
                 alignment: center;
                 IconButton {
                     ground: Ground.surface;
-                    size: 22px;
+                    size: Tokens.target-min;
                     icon: TablerIcons.plus;
                     icon-size: 14px;
                     accessible-label: "New Document Tab";
@@ -174,10 +120,10 @@ export component CanvasPane inherits Rectangle {
         canvas-touch := TouchArea {
             width: 100%;
             height: 100%;
-            mouse-cursor: root.space-held || root.active-tool == "hand"
-                ? (self.panning ? grabbing : grab)
+            mouse-cursor: root.nav-hold-mode == "pan" || root.nav-hold-mode == "rotate" || root.space-held || root.active-tool == "hand"
+                ? (self.panning || self.scrub-rotating ? grabbing : grab)
+                : root.nav-hold-mode == "zoom" || root.active-tool == "zoom" ? ew-resize
                 : root.transform-active ? move
-                : root.active-tool == "zoom" ? ew-resize
                 : crosshair;
 
             property <bool> drawing: false;
@@ -189,6 +135,8 @@ export component CanvasPane inherits Rectangle {
             property <bool> dragging-ellipse: false;
             property <bool> dragging-lasso: false;
             property <bool> dragging-transform: false;
+            property <bool> dragging-shape: false;
+            property <bool> shift-held: false;
             property <string> drag-sel-mode: "";
             property <length> start-x;
             property <length> start-y;
@@ -204,6 +152,7 @@ export component CanvasPane inherits Rectangle {
             }
 
             pointer-event(event) => {
+                shift-held = event.modifiers.shift;
                 if (event.kind == PointerEventKind.down) {
                     root.focus-requested();
                     start-x = self.mouse-x;
@@ -213,10 +162,35 @@ export component CanvasPane inherits Rectangle {
                     last-x = self.mouse-x;
                     last-y = self.mouse-y;
 
-                    if (event.button == PointerEventButton.middle || event.button == PointerEventButton.right) {
-                        panning = true;
+                    if (event.button == PointerEventButton.middle || event.button == PointerEventButton.right || event.button == PointerEventButton.back || event.button == PointerEventButton.forward) {
+                        let btn-id = event.button == PointerEventButton.middle ? "mouse:middle"
+                            : event.button == PointerEventButton.right ? "mouse:right"
+                            : event.button == PointerEventButton.back ? "mouse:back"
+                            : "mouse:forward";
+                        let act = root.canvas-pointer-action(btn-id, event.modifiers.control, event.modifiers.shift, event.modifiers.alt);
+                        if (act == "pan") {
+                            panning = true;
+                        } else if (act == "zoom") {
+                            scrub-zooming = true;
+                        } else if (act == "rotate") {
+                            scrub-rotating = true;
+                        } else if (act == "eyedropper") {
+                            picking-color = true;
+                            root.canvas-eyedropper(self.mouse-x, self.mouse-y);
+                        } else if (act == "" && (event.button == PointerEventButton.middle || event.button == PointerEventButton.right)) {
+                            panning = true;
+                        }
                     } else if (event.button == PointerEventButton.left) {
-                        if (root.space-held) {
+                        if (root.nav-hold-mode == "pan") {
+                            panning = true;
+                        } else if (root.nav-hold-mode == "zoom") {
+                            scrub-zooming = true;
+                        } else if (root.nav-hold-mode == "rotate") {
+                            scrub-rotating = true;
+                        } else if (root.nav-hold-mode == "eyedropper") {
+                            picking-color = true;
+                            root.canvas-eyedropper(self.mouse-x, self.mouse-y);
+                        } else if (root.space-held) {
                             if (event.modifiers.control) {
                                 scrub-zooming = true;
                             } else if (event.modifiers.shift) {
@@ -232,6 +206,9 @@ export component CanvasPane inherits Rectangle {
                             scrub-zooming = true;
                         } else if (root.active-tool == "bucket") {
                             root.canvas-flood-fill(self.mouse-x, self.mouse-y);
+                        } else if (root.active-tool == "shape_line" || root.active-tool == "shape_rect" || root.active-tool == "shape_ellipse") {
+                            dragging-shape = true;
+                            root.canvas-shape-preview(root.active-tool, start-x, start-y, self.mouse-x, self.mouse-y, event.modifiers.shift);
                         } else if (root.active-tool == "magic_wand") {
                             let m = event.modifiers.shift ? "add" : (event.modifiers.alt ? "subtract" : "");
                             root.canvas-magic-wand(self.mouse-x, self.mouse-y, m);
@@ -257,6 +234,14 @@ export component CanvasPane inherits Rectangle {
                     if (drawing) {
                         drawing = false;
                         root.canvas-stroke-end(self.mouse-x, self.mouse-y);
+                    }
+                    if (dragging-shape) {
+                        dragging-shape = false;
+                        if (event.kind == PointerEventKind.cancel) {
+                            root.canvas-shape-cancel();
+                        } else {
+                            root.canvas-shape-commit(root.active-tool, start-x, start-y, self.mouse-x, self.mouse-y, event.modifiers.shift);
+                        }
                     }
                     if (dragging-rect) {
                         dragging-rect = false;
@@ -287,6 +272,8 @@ export component CanvasPane inherits Rectangle {
 
                 if (drawing) {
                     root.canvas-stroke-move(self.mouse-x, self.mouse-y, 1.0);
+                } else if (dragging-shape) {
+                    root.canvas-shape-preview(root.active-tool, start-x, start-y, self.mouse-x, self.mouse-y, shift-held);
                 } else if (panning) {
                     root.canvas-panned(dx, dy);
                 } else if (scrub-zooming) {
@@ -323,6 +310,10 @@ export component CanvasPane inherits Rectangle {
                     } else {
                         root.canvas-transform-drag(0.0, 0.0, event.delta-y > 0px ? 0.05 : -0.05, 0.0);
                     }
+                    return accept;
+                }
+                let wheel-id = event.delta-y > 0px ? "wheel:up" : "wheel:down";
+                if (root.canvas-wheel-action(wheel-id, event.modifiers.control, event.modifiers.shift, event.modifiers.alt, event.delta-y / 1px)) {
                     return accept;
                 }
                 if (event.modifiers.shift) {

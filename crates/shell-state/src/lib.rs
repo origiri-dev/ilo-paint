@@ -3,7 +3,7 @@
 pub mod keymap;
 pub mod paths;
 
-pub use keymap::{ActiveColorSlot, KeyCombo, Keymap, ShortcutAction, ToolId};
+pub use keymap::{ActiveColorSlot, Keymap, ShortcutAction, ToolId, laminis_action_registry};
 pub use paths::AppPaths;
 
 use std::path::{Path, PathBuf};
@@ -14,6 +14,7 @@ use laminis_tablet::TabletEvent;
 use origiri_panes::edit::DividerDragBaseline;
 use origiri_panes::layout::{CellKind, LayoutMetrics, PaneRect, Rect, layout_tree};
 use origiri_panes::pane_tree::{GroupChild, PaneNode, PaneTree, SplitChild};
+use origiri_panes::registry::{ViewDef, ViewRegistry};
 
 /// Events passed to the 2D canvas GPU engine.
 #[derive(Debug, Clone)]
@@ -94,6 +95,18 @@ pub enum CanvasEvent {
     CommitFilter,
     CancelFilter,
     ApplyInstantFilter { kind: String },
+    ToggleGrid,
+    SetGridSettings { spacing_px: f32, subdivisions: u32, snap: bool },
+    SetSymmetryMode { mode: String },
+    CycleSymmetryMode,
+    SetSymmetryParams { center_x: f32, center_y: f32, radial_count: u32 },
+    SetPerspectiveMode { mode: String },
+    CyclePerspectiveMode,
+    SetPerspectiveParams { horizon_y: f32, vp1_x: f32, vp2_x: f32, snap: bool },
+    SetShapeFilled { filled: bool },
+    ShapePreviewUpdate { kind: String, start: Vec2, end: Vec2, shift_held: bool },
+    ShapeCommit { kind: String, start: Vec2, end: Vec2, shift_held: bool },
+    ShapeCancel,
     AddLayer,
     AddFolder,
     RemoveLayer { index: usize },
@@ -280,9 +293,25 @@ fn tree_contains_view(node: &PaneNode, target: &str) -> bool {
     }
 }
 
+/// Registered view catalog for Laminis's dockable workspace.
+/// `canvas` is pinned (`ViewDef::fixed`) so it cannot be switched away,
+/// while tool/inspector panes are freely switchable.
+pub fn laminis_view_registry() -> ViewRegistry {
+    ViewRegistry::new(vec![
+        ViewDef::fixed("canvas", "Canvas"),
+        ViewDef::new("subtools", "Sub Tools"),
+        ViewDef::new("tool-property", "Tool Property"),
+        ViewDef::new("color", "Color"),
+        ViewDef::new("navigator", "Navigator"),
+        ViewDef::new("layers", "Layers"),
+    ])
+    .expect("laminis view registry is valid")
+}
+
 /// State machine for pane layout in Laminis editor.
 pub struct PaneState {
     pub tree: PaneTree,
+    pub registry: ViewRegistry,
     pub viewport: Rect,
     pub metrics: LayoutMetrics,
     pub maximized_leaf_id: Option<i32>,
@@ -299,6 +328,7 @@ impl PaneState {
     pub fn new() -> Self {
         Self {
             tree: PaneTree::new(Some(build_pane_tree())),
+            registry: laminis_view_registry(),
             viewport: Rect { x: 0.0, y: 0.0, w: 1280.0, h: 720.0 },
             metrics: LayoutMetrics { grid_unit: 20.0 },
             maximized_leaf_id: None,
@@ -307,14 +337,14 @@ impl PaneState {
     }
 
     /// Loads a persisted workspace layout JSON from disk, falling back to the
-    /// default CSP dock layout if the file is missing, invalid, or uses legacy view types.
+    /// default CSP dock layout if the file is missing, invalid, or contains unregistered views.
     pub fn load_from_file(path: &Path) -> Self {
         let mut state = Self::new();
         let Ok(raw) = std::fs::read_to_string(path) else {
             return state;
         };
         if let Ok(root) = serde_json::from_str::<PaneNode>(&raw) {
-            if tree_contains_view(&root, "canvas") && !tree_contains_view(&root, "sidebar") {
+            if tree_contains_view(&root, "canvas") && state.registry.validate_tree(&root).is_ok() {
                 state.tree = PaneTree::new(Some(root));
             }
         }
@@ -397,6 +427,18 @@ impl PaneState {
 
     pub fn end_resize_divider(&mut self) {
         self.divider_drag = None;
+    }
+
+    pub fn switch_pane_view(&mut self, pane_id: i32, new_view_id: &str) -> bool {
+        self.registry
+            .switch_pane_view(&mut self.tree, pane_id, new_view_id)
+    }
+
+    pub fn add_tab_view(&mut self, group_id: i32, view_id: &str) -> bool {
+        let Some(def) = self.registry.get(view_id).filter(|v| v.switchable) else {
+            return false;
+        };
+        self.tree.add_tab(group_id, &def.title, &def.id).is_some()
     }
 }
 

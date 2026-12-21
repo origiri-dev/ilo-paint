@@ -33,21 +33,25 @@ laminis-viewport = { path = "crates/viewport" }
 #= Origiri Frameworks
 origiri = { git = "https://github.com/kakusika/origiri-frameworks.git" }
 origiri-build = { git = "https://github.com/kakusika/origiri-frameworks.git" }
+origiri-hyohon = { git = "https://github.com/kakusika/origiri-frameworks.git" }
+origiri-hyohon-lint = { git = "https://github.com/kakusika/origiri-frameworks.git" }
 origiri-icons = { git = "https://github.com/kakusika/origiri-frameworks.git" }
+origiri-keyboard = { git = "https://github.com/kakusika/origiri-frameworks.git" }
 origiri-panes = { git = "https://github.com/kakusika/origiri-frameworks.git" }
+origiri-shortcuts = { git = "https://github.com/kakusika/origiri-frameworks.git" }
+origiri-shortcuts-view = { git = "https://github.com/kakusika/origiri-frameworks.git" }
 origiri-theme = { git = "https://github.com/kakusika/origiri-frameworks.git", features = ["os"] }
 origiri-viewport = { git = "https://github.com/kakusika/origiri-frameworks.git" }
+origiri-windows = { git = "https://github.com/kakusika/origiri-frameworks.git", features = ["backdrop"] }
 
 #= Crates.io
 anyhow = "1"
-ash = "0.38"
 bevy_ecs = "0.19"
 directories = "6.0"
 glam = { version = "0.33", features = ["serde"] }
 gltf = "1.4"
 image = { version = "0.25", default-features = false, features = ["jpeg", "png", "webp"] }
-rfd = { version = "0.15", default-features = false, features = ["xdg-portal", "tokio"] }
-naga = { version = "30", features = ["wgsl-in", "spv-out"] }
+rfd = { version = "0.15", default-features = false, features = ["tokio"] }
 octotablet = "0.1"
 raw-window-handle = "0.6"
 serde = { version = "1.0", features = ["derive"] }
@@ -60,10 +64,10 @@ slint = { version = "1.19", default-features = false, features = [
   "raw-window-handle-06",
   "renderer-skia",
   "unstable-wgpu-30",
+  "unstable-winit-030",
 ] }
 slint-build = "1.19"
 wgpu = { version = "30", default-features = false, features = ["wgsl"] }
-wgpu-hal = { version = "30", features = ["vulkan"] }
 wgpu-types = "30"
 mimalloc = { version = "0.1", default-features = false }
 bytemuck = { version = "1.21", features = ["derive"] }
