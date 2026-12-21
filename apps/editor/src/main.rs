@@ -781,22 +781,9 @@ fn main() -> Result<()> {
         h: 720.0,
     }));
 
-    let window_handle = Arc::new(app.window().window_handle());
-    let (tablet_manager, has_native) = match TabletManager::new_from_window(&window_handle) {
-        Ok(mgr) => {
-            eprintln!("[laminis] Native pen tablet backend connected");
-            (Rc::new(RefCell::new(mgr)), true)
-        }
-        Err(err) => {
-            eprintln!("[laminis] Native pen tablet unavailable ({err}), fallback active");
-            (Rc::new(RefCell::new(TabletManager::new_fallback())), false)
-        }
-    };
-    app.set_tablet_info(if has_native {
-        "Tablet: Native".into()
-    } else {
-        "Tablet: Fallback".into()
-    });
+    // Native pen tablet backend is initialized in RenderingSetup once the winit window exists.
+    let tablet_manager = Rc::new(RefCell::new(TabletManager::new_fallback()));
+    app.set_tablet_info("Tablet: Fallback".into());
 
     // Pen tablet polling timer (125 Hz)
     let _tablet_timer = slint::Timer::default();
@@ -972,6 +959,7 @@ fn main() -> Result<()> {
     let notifier_events = canvas_events.clone();
     let notifier_async_events = async_file_events.clone();
     let notifier_app = app.as_weak();
+    let notifier_tablet = tablet_manager.clone();
     let setup_brushes_dir = brushes_dir.clone();
     let setup_recovery_path = recovery_path.clone();
     let setup_doc_path = current_doc_path.clone();
@@ -981,6 +969,20 @@ fn main() -> Result<()> {
         };
         match state {
             slint::RenderingState::RenderingSetup => {
+                if let Some(app) = notifier_app.upgrade() {
+                    let window_handle = Arc::new(app.window().window_handle());
+                    match TabletManager::new_from_window(&window_handle) {
+                        Ok(mgr) => {
+                            eprintln!("[laminis] Native pen tablet backend connected");
+                            *notifier_tablet.borrow_mut() = mgr;
+                            app.set_tablet_info("Tablet: Native".into());
+                        }
+                        Err(err) => {
+                            eprintln!("[laminis] Native pen tablet unavailable ({err}), fallback active");
+                            app.set_tablet_info("Tablet: Fallback".into());
+                        }
+                    }
+                }
                 let bridge = ViewportBridge::new(960, 640);
                 let nav_bridge = ViewportBridge::new(NAV_THUMB_SIZE, NAV_THUMB_SIZE);
                 let mut canvas = Canvas::new(device, 2048, 2048, wgpu::TextureFormat::Rgba8Unorm);

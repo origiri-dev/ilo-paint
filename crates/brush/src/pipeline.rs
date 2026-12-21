@@ -165,7 +165,7 @@ impl StrokePipeline {
 
             loop {
                 step_iterations += 1;
-                if step_iterations > 32 {
+                if step_iterations > 256 {
                     break;
                 }
 

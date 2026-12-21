@@ -26,8 +26,6 @@ struct TileDabUniforms {
 pub struct DabPipeline {
     pipeline: wgpu::RenderPipeline,
     bind_group_layout: wgpu::BindGroupLayout,
-    uniform_buffer: wgpu::Buffer,
-    uniform_capacity: usize,
     tip_sampler: wgpu::Sampler,
     grain_sampler: wgpu::Sampler,
     sel_sampler: wgpu::Sampler,
@@ -41,9 +39,6 @@ pub struct DabPipeline {
     sel_active: bool,
     tip_indices: HashMap<String, u32>,
     grain_indices: HashMap<String, u32>,
-    bind_group: wgpu::BindGroup,
-    instance_buffer: wgpu::Buffer,
-    instance_capacity: usize,
 }
 
 impl DabPipeline {
@@ -147,26 +142,6 @@ impl DabPipeline {
         let (tip_array_tex, tip_array_view) = Self::create_r8_array(device, TIP_TEX_SIZE, 1, "Brush Tip Array");
         let (grain_array_tex, grain_array_view) = Self::create_r8_array(device, GRAIN_TEX_SIZE, 1, "Paper Grain Array");
         let (sel_tex, sel_view) = Self::create_r8_2d(device, 1, 1, "Selection Mask 2D");
-
-        let uniform_capacity = 256;
-        let uniform_buffer = device.create_buffer(&wgpu::BufferDescriptor {
-            label: Some("Tile Dab Dynamic Uniform Buffer"),
-            size: (uniform_capacity * UNIFORM_STRIDE) as u64,
-            usage: wgpu::BufferUsages::UNIFORM | wgpu::BufferUsages::COPY_DST,
-            mapped_at_creation: false,
-        });
-
-        let bind_group = Self::create_bind_group(
-            device,
-            &bind_group_layout,
-            &uniform_buffer,
-            &tip_array_view,
-            &tip_sampler,
-            &grain_array_view,
-            &grain_sampler,
-            &sel_view,
-            &sel_sampler,
-        );
 
         let pipeline_layout = device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
             label: Some("Tile Dab Pipeline Layout"),
@@ -283,19 +258,9 @@ impl DabPipeline {
             cache: None,
         });
 
-        let instance_capacity = 4096;
-        let instance_buffer = device.create_buffer(&wgpu::BufferDescriptor {
-            label: Some("Tile Dab Instance Buffer"),
-            size: (instance_capacity * size_of::<DabInstance>()) as u64,
-            usage: wgpu::BufferUsages::VERTEX | wgpu::BufferUsages::COPY_DST,
-            mapped_at_creation: false,
-        });
-
         Self {
             pipeline,
             bind_group_layout,
-            uniform_buffer,
-            uniform_capacity,
             tip_sampler,
             grain_sampler,
             sel_sampler,
@@ -309,9 +274,6 @@ impl DabPipeline {
             sel_active: false,
             tip_indices: HashMap::new(),
             grain_indices: HashMap::new(),
-            bind_group,
-            instance_buffer,
-            instance_capacity,
         }
     }
 
@@ -353,7 +315,6 @@ impl DabPipeline {
                     self._sel_tex = tex;
                     self.sel_view = view;
                     self.sel_tex_dims = (w, h);
-                    self.rebuild_bind_group(device);
                 }
                 let align = wgpu::COPY_BYTES_PER_ROW_ALIGNMENT;
                 let padded_row = w.div_ceil(align) * align;
@@ -420,20 +381,6 @@ impl DabPipeline {
         } else {
             None
         }
-    }
-
-    fn rebuild_bind_group(&mut self, device: &wgpu::Device) {
-        self.bind_group = Self::create_bind_group(
-            device,
-            &self.bind_group_layout,
-            &self.uniform_buffer,
-            &self.tip_array_view,
-            &self.tip_sampler,
-            &self.grain_array_view,
-            &self.grain_sampler,
-            &self.sel_view,
-            &self.sel_sampler,
-        );
     }
 
     fn create_r8_array(
@@ -541,8 +488,6 @@ impl DabPipeline {
         }
         self._grain_array_tex = grain_tex;
         self.grain_array_view = grain_view;
-
-        self.rebuild_bind_group(device);
     }
 
     /// Resolves a registered brush tip texture ID to its GPU array layer index.
@@ -607,12 +552,13 @@ impl DabPipeline {
         })
     }
 
-    /// Renders `dabs` into each target `(TileCoord, &TileTexture)` in a single uploaded batch.
+    /// Renders `dabs` into each target `(TileCoord, &TileTexture)` using immutable per-batch
+    /// GPU buffers so multiple calls within the same `CommandEncoder` never overwrite each other.
     #[allow(clippy::too_many_arguments)]
     pub fn draw_to_tiles(
         &mut self,
         device: &wgpu::Device,
-        queue: &wgpu::Queue,
+        _queue: &wgpu::Queue,
         encoder: &mut wgpu::CommandEncoder,
         targets: &[(TileCoord, &TileTexture)],
         dabs: &[DabInstance],
@@ -623,29 +569,30 @@ impl DabPipeline {
             return;
         }
 
-        if dabs.len() > self.instance_capacity {
-            self.instance_capacity = (dabs.len() * 2).max(self.instance_capacity * 2);
-            self.instance_buffer = device.create_buffer(&wgpu::BufferDescriptor {
-                label: Some("Tile Dab Instance Buffer (Expanded)"),
-                size: (self.instance_capacity * size_of::<DabInstance>()) as u64,
-                usage: wgpu::BufferUsages::VERTEX | wgpu::BufferUsages::COPY_DST,
-                mapped_at_creation: false,
-            });
-        }
-        queue.write_buffer(&self.instance_buffer, 0, bytemuck::cast_slice(dabs));
+        let instance_bytes = bytemuck::cast_slice(dabs);
+        let instance_size = (instance_bytes.len() as u64)
+            .div_ceil(wgpu::COPY_BUFFER_ALIGNMENT)
+            * wgpu::COPY_BUFFER_ALIGNMENT;
+        let instance_buffer = device.create_buffer(&wgpu::BufferDescriptor {
+            label: Some("Tile Dab Instance Buffer"),
+            size: instance_size.max(wgpu::COPY_BUFFER_ALIGNMENT),
+            usage: wgpu::BufferUsages::VERTEX,
+            mapped_at_creation: true,
+        });
+        instance_buffer
+            .slice(..instance_bytes.len() as u64)
+            .get_mapped_range_mut()
+            .expect("mapped_at_creation instance buffer should be writable")
+            .copy_from_slice(instance_bytes);
+        instance_buffer.unmap();
 
-        if targets.len() > self.uniform_capacity {
-            self.uniform_capacity = (targets.len() * 2).max(self.uniform_capacity * 2);
-            self.uniform_buffer = device.create_buffer(&wgpu::BufferDescriptor {
-                label: Some("Tile Dab Dynamic Uniform Buffer (Expanded)"),
-                size: (self.uniform_capacity * UNIFORM_STRIDE) as u64,
-                usage: wgpu::BufferUsages::UNIFORM | wgpu::BufferUsages::COPY_DST,
-                mapped_at_creation: false,
-            });
-            self.rebuild_bind_group(device);
-        }
-
-        let mut staging = vec![0u8; targets.len() * UNIFORM_STRIDE];
+        let uniform_size = (targets.len() * UNIFORM_STRIDE) as u64;
+        let uniform_buffer = device.create_buffer(&wgpu::BufferDescriptor {
+            label: Some("Tile Dab Dynamic Uniform Buffer"),
+            size: uniform_size,
+            usage: wgpu::BufferUsages::UNIFORM,
+            mapped_at_creation: true,
+        });
         for (i, (coord, _)) in targets.iter().enumerate() {
             let (ox, oy) = coord.pixel_origin();
             let u = TileDabUniforms {
@@ -656,10 +603,26 @@ impl DabPipeline {
                 _pad: 0.0,
             };
             let bytes = bytemuck::bytes_of(&u);
-            let start = i * UNIFORM_STRIDE;
-            staging[start..start + bytes.len()].copy_from_slice(bytes);
+            let start = (i * UNIFORM_STRIDE) as u64;
+            uniform_buffer
+                .slice(start..start + bytes.len() as u64)
+                .get_mapped_range_mut()
+                .expect("mapped_at_creation uniform buffer should be writable")
+                .copy_from_slice(bytes);
         }
-        queue.write_buffer(&self.uniform_buffer, 0, &staging);
+        uniform_buffer.unmap();
+
+        let bind_group = Self::create_bind_group(
+            device,
+            &self.bind_group_layout,
+            &uniform_buffer,
+            &self.tip_array_view,
+            &self.tip_sampler,
+            &self.grain_array_view,
+            &self.grain_sampler,
+            &self.sel_view,
+            &self.sel_sampler,
+        );
 
         for (i, (_, tile)) in targets.iter().enumerate() {
             let dynamic_offset = (i * UNIFORM_STRIDE) as u32;
@@ -680,8 +643,8 @@ impl DabPipeline {
                 multiview_mask: None,
             });
             rpass.set_pipeline(&self.pipeline);
-            rpass.set_bind_group(0, &self.bind_group, &[dynamic_offset]);
-            rpass.set_vertex_buffer(0, self.instance_buffer.slice(..));
+            rpass.set_bind_group(0, &bind_group, &[dynamic_offset]);
+            rpass.set_vertex_buffer(0, instance_buffer.slice(..));
             rpass.draw(0..6, 0..dabs.len() as u32);
         }
     }
