@@ -1,0 +1,70 @@
+# Builds the Windows installer (one .exe with the headless WiX v7 MSI embedded)
+# on Windows using the native MSVC toolchain. Run it manually from the Actions
+# tab for a test build, or push a `v<version>` tag to attach it to that release.
+name: windows-installer
+
+on:
+  workflow_dispatch:
+  push:
+    tags: ["v*"]
+
+permissions:
+  contents: write
+
+env:
+  CARGO_TERM_COLOR: always
+
+jobs:
+  installer:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v7
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: Swatinem/rust-cache@v2
+
+      - name: Build IloPaint
+        run: cargo build --release --locked -p ilo-paint-editor
+
+      - name: Install WiX
+        run: |
+          dotnet tool install --global wix --version 7.0.0
+          # WiX v7 refuses every command until its EULA is accepted.
+          wix eula accept wix7
+
+      - name: Read version
+        id: version
+        shell: pwsh
+        run: |
+          $match = Select-String -Path Cargo.toml -Pattern '^version\s*=\s*"([^"]+)"' | Select-Object -First 1
+          $version = $match.Matches[0].Groups[1].Value
+          if ($env:GITHUB_REF_TYPE -eq 'tag' -and $env:GITHUB_REF_NAME -ne "v$version") {
+            throw "tag $env:GITHUB_REF_NAME does not match the workspace version $version"
+          }
+          "version=$version" >> $env:GITHUB_OUTPUT
+
+      - name: Build embedded MSI and installer executable
+        shell: pwsh
+        run: |
+          $version = '${{ steps.version.outputs.version }}'
+          $productCode = "{$([guid]::NewGuid().ToString().ToUpper())}"
+          $msiPath = Join-Path $env:RUNNER_TEMP "ilo-paint-$version-x86_64.msi"
+          wix build packaging/wix/ilo-paint.wxs -arch x64 `
+            -d Version=$version -d ProductCode=$productCode `
+            -d BinDir=target/release `
+            -o $msiPath
+          $env:ILO_PAINT_EMBEDDED_MSI = $msiPath
+          $env:ILO_PAINT_EMBEDDED_PRODUCT_CODE = $productCode
+          cargo build --release --locked -p ilo-paint-installer
+          Copy-Item target/release/ilo-paint-installer.exe "ilo-paint-$version-x86_64-installer.exe"
+
+      - uses: actions/upload-artifact@v7
+        with:
+          name: ilo-paint-installer
+          path: ilo-paint-*-x86_64-installer.exe
+          if-no-files-found: error
+
+      - name: Attach to release
+        if: github.ref_type == 'tag'
+        uses: softprops/action-gh-release@v3
+        with:
+          files: ilo-paint-*-x86_64-installer.exe

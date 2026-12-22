@@ -5,7 +5,7 @@ pub mod theme;
 use std::cell::RefCell;
 use std::rc::Rc;
 
-use laminis_shell_state::{CellInfo, PaneState};
+use ilo_paint_state::{CellInfo, PaneState};
 use origiri_panes::layout::Rect;
 use slint::{ModelRc, SharedString, VecModel};
 

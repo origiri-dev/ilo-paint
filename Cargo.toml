@@ -3,14 +3,8 @@ resolver = "3"
 members = [
   "apps/editor",
   "apps/editor-shell",
-  "crates/brush",
-  "crates/canvas",
-  "crates/core",
-  "crates/project",
-  "crates/scene",
+  "apps/installer",
   "crates/shell-state",
-  "crates/tablet",
-  "crates/viewport",
 ]
 default-members = ["apps/editor"]
 
@@ -20,15 +14,18 @@ edition = "2024"
 rust-version = "1.95"
 
 [workspace.dependencies]
-laminis-brush = { path = "crates/brush" }
-laminis-canvas = { path = "crates/canvas" }
-laminis-core = { path = "crates/core" }
-laminis-editor-shell = { path = "apps/editor-shell" }
-laminis-project = { path = "crates/project" }
-laminis-scene = { path = "crates/scene" }
-laminis-shell-state = { path = "crates/shell-state" }
-laminis-tablet = { path = "crates/tablet" }
-laminis-viewport = { path = "crates/viewport" }
+#= Internal
+ilo-paint-shell = { path = "apps/editor-shell" }
+ilo-paint-state = { path = "crates/shell-state" }
+
+#= Laminis Engine
+laminis-brush = { git = "https://github.com/origiri-dev/laminis.git" }
+laminis-canvas = { git = "https://github.com/origiri-dev/laminis.git" }
+laminis-core = { git = "https://github.com/origiri-dev/laminis.git" }
+laminis-project = { git = "https://github.com/origiri-dev/laminis.git" }
+laminis-scene = { git = "https://github.com/origiri-dev/laminis.git" }
+laminis-tablet = { git = "https://github.com/origiri-dev/laminis.git" }
+laminis-viewport = { git = "https://github.com/origiri-dev/laminis.git" }
 
 #= Origiri Frameworks
 origiri = { git = "https://github.com/kakusika/origiri-frameworks.git" }
@@ -36,6 +33,8 @@ origiri-build = { git = "https://github.com/kakusika/origiri-frameworks.git" }
 origiri-hyohon = { git = "https://github.com/kakusika/origiri-frameworks.git" }
 origiri-hyohon-lint = { git = "https://github.com/kakusika/origiri-frameworks.git" }
 origiri-icons = { git = "https://github.com/kakusika/origiri-frameworks.git" }
+origiri-installer = { git = "https://github.com/kakusika/origiri-frameworks.git" }
+origiri-installer-msi = { git = "https://github.com/kakusika/origiri-frameworks.git" }
 origiri-keyboard = { git = "https://github.com/kakusika/origiri-frameworks.git" }
 origiri-panes = { git = "https://github.com/kakusika/origiri-frameworks.git" }
 origiri-shortcuts = { git = "https://github.com/kakusika/origiri-frameworks.git" }
@@ -46,13 +45,9 @@ origiri-windows = { git = "https://github.com/kakusika/origiri-frameworks.git", 
 
 #= Crates.io
 anyhow = "1"
-bevy_ecs = "0.19"
 directories = "6.0"
 glam = { version = "0.33", features = ["serde"] }
-gltf = "1.4"
-image = { version = "0.25", default-features = false, features = ["jpeg", "png", "webp"] }
 rfd = { version = "0.15", default-features = false, features = ["tokio"] }
-octotablet = "0.1"
 raw-window-handle = "0.6"
 serde = { version = "1.0", features = ["derive"] }
 serde_json = "1.0"
@@ -71,7 +66,6 @@ wgpu = { version = "30", default-features = false, features = ["wgsl"] }
 wgpu-types = "30"
 mimalloc = { version = "0.1", default-features = false }
 bytemuck = { version = "1.21", features = ["derive"] }
-zip = { version = "2.2", default-features = false, features = ["deflate"] }
 
 [profile.dev.package."*"]
 opt-level = 3

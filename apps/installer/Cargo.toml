@@ -1,0 +1,38 @@
+[package]
+name = "ilo-paint-installer"
+description = "Windows installer wizard for IloPaint"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+build = "build.rs"
+
+[[bin]]
+name = "ilo-paint-installer"
+path = "src/main.rs"
+
+[lints.rust]
+unsafe_code = "deny"
+unsafe_op_in_unsafe_fn = "deny"
+
+[dependencies]
+origiri = { workspace = true }
+origiri-installer = { workspace = true }
+origiri-installer-msi = { workspace = true }
+origiri-theme = { workspace = true }
+origiri-windows = { workspace = true }
+rfd = { workspace = true }
+# Lightweight software-rendered Slint configuration (does not link Skia or wgpu).
+slint = { version = "1.19", default-features = false, features = [
+  "backend-winit",
+  "compat-1-2",
+  "raw-window-handle-06",
+  "renderer-software",
+  "unstable-winit-030",
+] }
+
+[target.'cfg(target_os = "linux")'.dependencies]
+rfd = { workspace = true, features = ["xdg-portal"] }
+
+[build-dependencies]
+origiri-build = { workspace = true }
+slint-build = { workspace = true }

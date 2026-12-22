@@ -45,6 +45,22 @@ export component ToolPropertyPane inherits Rectangle {
     in-out property <bool> brush-airbrush-enabled: false;
     in-out property <string> brush-smoother-name: "Stabilizer";
 
+    // --- Rulers, Grid & Shape State ---
+    in-out property <bool> grid-visible: false;
+    in-out property <float> grid-spacing: 64.0;
+    in-out property <float> grid-subdivisions: 4.0;
+    in-out property <bool> grid-snap: false;
+    in-out property <string> symmetry-mode: "off";
+    in-out property <float> symmetry-center-x: 50.0;
+    in-out property <float> symmetry-center-y: 50.0;
+    in-out property <float> symmetry-radial-count: 6.0;
+    in-out property <string> perspective-mode: "off";
+    in-out property <float> perspective-horizon-y: 45.0;
+    in-out property <float> perspective-vp1-x: 50.0;
+    in-out property <float> perspective-vp2-x: 85.0;
+    in-out property <bool> perspective-snap: true;
+    in-out property <bool> shape-filled: false;
+
     // --- Transform Callbacks ---
     callback transform-params-changed(float, float, float, float);
     callback transform-flip-h();
@@ -80,6 +96,19 @@ export component ToolPropertyPane inherits Rectangle {
     callback brush-airbrush-toggled(bool);
     callback brush-smoother-changed(string);
 
+    // --- Rulers, Grid & Shape Callbacks ---
+    callback tool-selected(string);
+    callback shape-filled-toggled(bool);
+    callback grid-toggled();
+    callback grid-settings-changed(float, int, bool);
+    callback symmetry-mode-changed(string);
+    callback symmetry-params-changed(float, float, int);
+    callback perspective-mode-changed(string);
+    callback perspective-params-changed(float, float, float, bool);
+
+    property <bool> is-shape-tool: root.active-tool == "shape_line"
+        || root.active-tool == "shape_rect"
+        || root.active-tool == "shape_ellipse";
     property <bool> is-fill-or-wand: root.active-tool == "bucket" || root.active-tool == "magic_wand";
     property <bool> is-selection-tool: root.active-tool == "select_rect"
         || root.active-tool == "select_ellipse"
@@ -96,6 +125,38 @@ export component ToolPropertyPane inherits Rectangle {
             padding: Tokens.spacing-small;
             spacing: Tokens.spacing-small;
             alignment: start;
+
+            // Contextual 0: Raster Shape Tool Controls (Line / Rectangle / Ellipse)
+            if root.is-shape-tool: Section {
+                title: "Shape Tool (Shift = 15° / 1:1)";
+                compact: true;
+                collapsible: false;
+
+                AdaptiveToggleGroup {
+                    width: 100%;
+                    items: [
+                        { id: "shape_line", label: "Line" },
+                        { id: "shape_rect", label: "Rect" },
+                        { id: "shape_ellipse", label: "Ellipse" },
+                    ];
+                    selected-id: root.active-tool;
+                    selected(id) => { root.tool-selected(id); }
+                }
+
+                if root.active-tool != "shape_line": ToggleSwitch {
+                    ground: Ground.surface;
+                    text: "Fill Shape (Solid)";
+                    checked <=> root.shape-filled;
+                    toggled(v) => { root.shape-filled-toggled(v); }
+                }
+
+                SectionLabel {
+                    secondary: true;
+                    text: root.shape-filled && root.active-tool != "shape_line"
+                        ? "Solid anti-aliased fill (respects Symmetry & Selection)."
+                        : "Outline uses active brush tip, size, grain & Symmetry.";
+                }
+            }
 
             // Contextual 1: Interactive Free Transform Controls (Ctrl+T)
             if root.transform-active: Section {
@@ -423,6 +484,154 @@ export component ToolPropertyPane inherits Rectangle {
                     text: root.brush-airbrush-enabled
                         ? "Airbrush Spray: 50 dabs/s"
                         : "Airbrush Spray: Off (distance only)";
+                }
+            }
+
+            // Rulers & Grid Controls (Grid, Symmetry, 1-Pt/2-Pt Perspective)
+            Section {
+                title: "Rulers & Grid";
+                compact: true;
+                collapsible: true;
+
+                ToggleSwitch {
+                    ground: Ground.surface;
+                    text: "Pixel Grid (Ctrl+')";
+                    checked: root.grid-visible;
+                    toggled(_v) => { root.grid-toggled(); }
+                }
+
+                if root.grid-visible: VerticalLayout {
+                    spacing: Tokens.spacing-small;
+
+                    ValueSlider {
+                        label: "Grid Size (px)";
+                        value <=> root.grid-spacing;
+                        minimum: 16.0;
+                        maximum: 256.0;
+                        step: 8.0;
+                        decimals: 0;
+                        value-changed(v) => { root.grid-settings-changed(v, Math.round(root.grid-subdivisions), root.grid-snap); }
+                    }
+
+                    ValueSlider {
+                        label: "Subdivisions";
+                        value <=> root.grid-subdivisions;
+                        minimum: 1.0;
+                        maximum: 8.0;
+                        step: 1.0;
+                        decimals: 0;
+                        value-changed(v) => { root.grid-settings-changed(root.grid-spacing, Math.round(v), root.grid-snap); }
+                    }
+
+                    ToggleSwitch {
+                        ground: Ground.surface;
+                        text: "Snap to Grid";
+                        checked <=> root.grid-snap;
+                        toggled(v) => { root.grid-settings-changed(root.grid-spacing, Math.round(root.grid-subdivisions), v); }
+                    }
+                }
+
+                SectionLabel { text: "Symmetry Ruler (Shift+Y)"; }
+
+                AdaptiveToggleGroup {
+                    width: 100%;
+                    items: [
+                        { id: "off", label: "Off" },
+                        { id: "vertical", label: "Vert" },
+                        { id: "horizontal", label: "Horiz" },
+                        { id: "quadrant", label: "4-Way" },
+                        { id: "radial", label: "Radial" },
+                    ];
+                    selected-id <=> root.symmetry-mode;
+                    selected(id) => { root.symmetry-mode-changed(id); }
+                }
+
+                if root.symmetry-mode != "off": VerticalLayout {
+                    spacing: Tokens.spacing-small;
+
+                    if root.symmetry-mode == "radial": ValueSlider {
+                        label: "Radial Spokes";
+                        value <=> root.symmetry-radial-count;
+                        minimum: 2.0;
+                        maximum: 16.0;
+                        step: 1.0;
+                        decimals: 0;
+                        value-changed(v) => { root.symmetry-params-changed(root.symmetry-center-x / 100.0, root.symmetry-center-y / 100.0, Math.round(v)); }
+                    }
+
+                    ValueSlider {
+                        label: "Axis X (%)";
+                        value <=> root.symmetry-center-x;
+                        minimum: 5.0;
+                        maximum: 95.0;
+                        step: 1.0;
+                        decimals: 0;
+                        value-changed(v) => { root.symmetry-params-changed(v / 100.0, root.symmetry-center-y / 100.0, Math.round(root.symmetry-radial-count)); }
+                    }
+
+                    ValueSlider {
+                        label: "Axis Y (%)";
+                        value <=> root.symmetry-center-y;
+                        minimum: 5.0;
+                        maximum: 95.0;
+                        step: 1.0;
+                        decimals: 0;
+                        value-changed(v) => { root.symmetry-params-changed(root.symmetry-center-x / 100.0, v / 100.0, Math.round(root.symmetry-radial-count)); }
+                    }
+                }
+
+                SectionLabel { text: "Perspective Ruler (Shift+P)"; }
+
+                AdaptiveToggleGroup {
+                    width: 100%;
+                    items: [
+                        { id: "off", label: "Off" },
+                        { id: "one_point", label: "1-Point" },
+                        { id: "two_point", label: "2-Point" },
+                    ];
+                    selected-id <=> root.perspective-mode;
+                    selected(id) => { root.perspective-mode-changed(id); }
+                }
+
+                if root.perspective-mode != "off": VerticalLayout {
+                    spacing: Tokens.spacing-small;
+
+                    ToggleSwitch {
+                        ground: Ground.surface;
+                        text: "Magnetic Stroke Snap";
+                        checked <=> root.perspective-snap;
+                        toggled(v) => { root.perspective-params-changed(root.perspective-horizon-y / 100.0, root.perspective-vp1-x / 100.0, root.perspective-vp2-x / 100.0, v); }
+                    }
+
+                    ValueSlider {
+                        label: "Horizon Y (%)";
+                        value <=> root.perspective-horizon-y;
+                        minimum: 5.0;
+                        maximum: 95.0;
+                        step: 1.0;
+                        decimals: 0;
+                        value-changed(v) => { root.perspective-params-changed(v / 100.0, root.perspective-vp1-x / 100.0, root.perspective-vp2-x / 100.0, root.perspective-snap); }
+                    }
+
+                    ValueSlider {
+                        label: "VP 1 X (%)";
+                        value <=> root.perspective-vp1-x;
+                        minimum: -50.0;
+                        maximum: 150.0;
+                        step: 1.0;
+                        decimals: 0;
+                        value-changed(v) => { root.perspective-params-changed(root.perspective-horizon-y / 100.0, v / 100.0, root.perspective-vp2-x / 100.0, root.perspective-snap); }
+                    }
+
+                    if root.perspective-mode == "two_point": ValueSlider {
+                        label: "VP 2 X (%)";
+                        value <=> root.perspective-vp2-x;
+                        minimum: -50.0;
+                        maximum: 150.0;
+                        step: 1.0;
+                        decimals: 0;
+                        value-changed(v) => { root.perspective-params-changed(root.perspective-horizon-y / 100.0, root.perspective-vp1-x / 100.0, v / 100.0, root.perspective-snap); }
+                    }
                 }
             }
         }

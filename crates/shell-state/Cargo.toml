@@ -1,5 +1,5 @@
 [package]
-name = "laminis-shell-state"
+name = "ilo-paint-state"
 version.workspace = true
 edition.workspace = true
 rust-version.workspace = true

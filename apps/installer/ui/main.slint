@@ -1,0 +1,60 @@
+import { Tokens } from "@origiri/tokens.slint";
+import {
+    ComponentGroupItem,
+    ComponentItem,
+    DataLocationItem,
+    DataOutcomeItem,
+    InstallerState,
+    InstallerView,
+    RunningBlock,
+    StepItem,
+    SummaryItem,
+    ToggleItem,
+} from "@origiri-installer/installer_view.slint";
+
+export {
+    Tokens,
+    ComponentGroupItem,
+    ComponentItem,
+    DataLocationItem,
+    DataOutcomeItem,
+    InstallerState,
+    RunningBlock,
+    StepItem,
+    SummaryItem,
+    ToggleItem,
+}
+
+export component InstallerWindow inherits Window {
+    in property <InstallerState> state <=> view.state;
+
+    title: root.state.window-title;
+    preferred-width: 760px;
+    preferred-height: 510px;
+    min-width: 680px;
+    min-height: 460px;
+    background: Tokens.window-background;
+
+    callback set-language <=> view.set-language;
+    callback set-maintenance-choice <=> view.set-maintenance-choice;
+    callback component-toggled <=> view.component-toggled;
+    callback group-toggled <=> view.group-toggled;
+    callback install-dir-edited <=> view.install-dir-edited;
+    callback browse-install-dir <=> view.browse-install-dir;
+    callback remove-user-data-toggled <=> view.remove-user-data-toggled;
+    callback close-running <=> view.close-running;
+    callback recheck-running <=> view.recheck-running;
+    callback launch-on-finish-toggled <=> view.launch-on-finish-toggled;
+    callback go-back <=> view.go-back;
+    callback go-next <=> view.go-next;
+    callback confirm-exit <=> view.confirm-exit;
+
+    public function request-cancel() {
+        view.request-cancel();
+    }
+
+    view := InstallerView {
+        width: 100%;
+        height: 100%;
+    }
+}

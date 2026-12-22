@@ -224,6 +224,7 @@ export component LayersPane inherits Rectangle {
         // 2. Scrollable Drag-and-Drop Reorderable Layer Tree (Top-to-Bottom)
         Flickable {
             vertical-stretch: 1;
+            interactive: false;
             content-height: reorder-list.preferred-height + Tokens.spacing-small * 2;
 
             VerticalLayout {
@@ -252,6 +253,7 @@ export component LayersPane inherits Rectangle {
                             selected: row.active;
                             focus-ring-inset: true;
                             height: max(Tokens.control-height + 2px, 32px);
+                            accessible-label: row.name;
                             clicked => { root.layer-selected(row.stack_index); }
 
                             // CSP clipping indicator accent bar on left edge of clipped layers
@@ -273,10 +275,7 @@ export component LayersPane inherits Rectangle {
                                 // Drag grip handle for reordering
                                 VerticalLayout {
                                     alignment: center;
-                                    ReorderHandle {
-                                        width: 16px;
-                                        min-height: 24px;
-                                    }
+                                    ReorderHandle {}
                                 }
 
                                 // Visibility eye toggle
@@ -284,7 +283,7 @@ export component LayersPane inherits Rectangle {
                                     alignment: center;
                                     IconButton {
                                         ground: Ground.surface;
-                                        size: 22px;
+                                        size: Tokens.target-min;
                                         icon: row.visible ? TablerIcons.eye : TablerIcons.eye-off;
                                         icon-size: 13px;
                                         selected: row.visible;
@@ -298,7 +297,7 @@ export component LayersPane inherits Rectangle {
                                     alignment: center;
                                     IconButton {
                                         ground: Ground.surface;
-                                        size: 20px;
+                                        size: Tokens.target-min;
                                         icon: row.expanded ? TablerIcons.chevron-down : TablerIcons.chevron-right;
                                         icon-size: 12px;
                                         accessible-label: row.expanded ? "Collapse folder" : "Expand folder";

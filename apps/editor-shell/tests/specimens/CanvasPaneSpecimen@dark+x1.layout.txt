@@ -1,0 +1,37 @@
+CanvasPane#1 CanvasPane (0, 0) 640x400
+#1  (0, 0) 640x400
+CanvasPane::doc-tab-bar Rectangle (0, 0) 640x36
+HorizontalLayout#1 HorizontalLayout (0, 0) 640x36 layout=HorizontalLayout
+CanvasPane::tab-bar ScrollableTabBar (0, 0) 608x36
+HorizontalLayout#2 HorizontalLayout (0, 0) 608x36 layout=HorizontalLayout
+ScrollableTabBar::flick Flickable (0, 0) 608x36
+#2  (0, 0) 608x36
+ScrollableTabBar::inner TabBar (0, 0) 608x36 role=TabList
+NavigableFrame::nav Navigable (0, 0) 608x36
+TabBar::underline Rectangle (0, 34) 160x2
+TabBar::row HorizontalLayout (0, 0) 608x36 layout=HorizontalLayout
+Wash#1 Wash (0, 0) 160x36 role=Tab label="Illustration.laminis"
+#3  (0, 0) 160x36
+TabBar::tab-touch TouchArea (0, 0) 160x36
+HorizontalLayout#3 HorizontalLayout (0, 0) 160x36 layout=HorizontalLayout
+TabLabel#1 TabLabel (8, 0) 144x36
+Text#1 Text (8, 0) 144x36 role=Text label="Illustration.laminis *"
+Wash#2 Wash (160, 0) 76x36 role=Tab label="Sketch 2"
+#4  (160, 0) 76x36
+TabBar::tab-touch TouchArea (160, 0) 76x36
+HorizontalLayout#4 HorizontalLayout (160, 0) 76x36 layout=HorizontalLayout
+TabLabel#2 TabLabel (168, 0) 60x36
+Text#2 Text (168, 0) 60x36 role=Text label="Sketch 2"
+#5  (0, 0) 0x0
+VerticalLayout#1 VerticalLayout (612, 0) 24x36 layout=VerticalLayout
+IconButton#1 IconButton (612, 6) 24x24 role=Button label="New Document Tab"
+PressableWash::press Pressable (612, 6) 24x24
+Pressable::touch TouchArea (612, 6) 24x24
+IconButton::glyph Icon (617, 11) 14x14 role=Image
+#6  (612, 6) 0x0
+Separator#1 Separator (0, 35) 640x1
+CanvasPane::canvas-surface Rectangle (0, 36) 640x364
+#7  (0, 36) 640x364
+Image#1 Image (0, 36) 640x364 role=Image
+CanvasPane::canvas-touch TouchArea (0, 36) 640x364
+focus order: NavigableFrame::nav -> PressableWash::press

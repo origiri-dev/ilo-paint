@@ -1,19 +1,21 @@
 [package]
-name = "laminis-editor"
+name = "ilo-paint-editor"
 version.workspace = true
 edition.workspace = true
 
 [[bin]]
-name = "laminis"
+name = "ilo-paint"
 path = "src/main.rs"
 
 [dependencies]
 #= Internal
+ilo-paint-shell = { workspace = true }
+ilo-paint-state = { workspace = true }
+
+#= Laminis Engine
 laminis-brush = { workspace = true }
 laminis-canvas = { workspace = true }
-laminis-editor-shell = { workspace = true }
 laminis-project = { workspace = true }
-laminis-shell-state = { workspace = true }
 laminis-tablet = { workspace = true }
 
 #= Origiri Frameworks

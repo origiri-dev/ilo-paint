@@ -1,0 +1,112 @@
+ToolStrip#1 ToolStrip (0, 0) 41x680
+Rectangle#1 Rectangle (40, 0) 1x680
+VerticalLayout#1 VerticalLayout (0, 0) 41x680 layout=VerticalLayout
+Flickable#1 Flickable (4, 4) 32x585
+#1  (4, 4) 32x585
+ToolStrip::tools-col VerticalLayout (4, 4) 32x585 layout=VerticalLayout
+IconButton#1 IconButton (4, 4) 32x32 role=Button label="Pen Tool (P)"
+PressableWash::press Pressable (4, 4) 32x32 focused
+Pressable::touch TouchArea (4, 4) 32x32
+IconButton::glyph Icon (12, 12) 16x16 role=Image
+#2  (4, 4) 0x0
+FocusRing#1 FocusRing (4, 4) 32x32
+Rectangle#2 Rectangle (2, 2) 36x36
+IconButton#2 IconButton (4, 38) 32x32 role=Button label="Pencil Tool"
+PressableWash::press Pressable (4, 38) 32x32
+Pressable::touch TouchArea (4, 38) 32x32
+IconButton::glyph Icon (12, 46) 16x16 role=Image
+#3  (4, 38) 0x0
+IconButton#3 IconButton (4, 72) 32x32 role=Button label="Brush Tool (B)"
+PressableWash::press Pressable (4, 72) 32x32
+Pressable::touch TouchArea (4, 72) 32x32
+IconButton::glyph Icon (12, 80) 16x16 role=Image
+#4  (4, 72) 0x0
+IconButton#4 IconButton (4, 106) 32x32 role=Button label="Airbrush Tool"
+PressableWash::press Pressable (4, 106) 32x32
+Pressable::touch TouchArea (4, 106) 32x32
+IconButton::glyph Icon (12, 114) 16x16 role=Image
+#5  (4, 106) 0x0
+IconButton#5 IconButton (4, 140) 32x32 role=Button label="Eraser Tool (E)"
+PressableWash::press Pressable (4, 140) 32x32
+Pressable::touch TouchArea (4, 140) 32x32
+IconButton::glyph Icon (12, 148) 16x16 role=Image
+#6  (4, 140) 0x0
+IconButton#6 IconButton (4, 174) 32x32 role=Button label="Fill / Bucket Tool (G)"
+PressableWash::press Pressable (4, 174) 32x32
+Pressable::touch TouchArea (4, 174) 32x32
+IconButton::glyph Icon (12, 182) 16x16 role=Image
+#7  (4, 174) 0x0
+Separator#1 Separator (4, 208) 32x1
+IconButton#7 IconButton (4, 211) 32x32 role=Button label="Line Tool (U)"
+PressableWash::press Pressable (4, 211) 32x32
+Pressable::touch TouchArea (4, 211) 32x32
+IconButton::glyph Icon (12, 219) 16x16 role=Image
+#8  (4, 211) 0x0
+IconButton#8 IconButton (4, 245) 32x32 role=Button label="Rectangle Tool (U)"
+PressableWash::press Pressable (4, 245) 32x32
+Pressable::touch TouchArea (4, 245) 32x32
+IconButton::glyph Icon (12, 253) 16x16 role=Image
+#9  (4, 245) 0x0
+IconButton#9 IconButton (4, 279) 32x32 role=Button label="Ellipse Tool (U)"
+PressableWash::press Pressable (4, 279) 32x32
+Pressable::touch TouchArea (4, 279) 32x32
+IconButton::glyph Icon (12, 287) 16x16 role=Image
+#10  (4, 279) 0x0
+Separator#2 Separator (4, 313) 32x1
+IconButton#10 IconButton (4, 316) 32x32 role=Button label="Rectangle Select (M)"
+PressableWash::press Pressable (4, 316) 32x32
+Pressable::touch TouchArea (4, 316) 32x32
+IconButton::glyph Icon (12, 324) 16x16 role=Image
+#11  (4, 316) 0x0
+IconButton#11 IconButton (4, 350) 32x32 role=Button label="Ellipse Select"
+PressableWash::press Pressable (4, 350) 32x32
+Pressable::touch TouchArea (4, 350) 32x32
+IconButton::glyph Icon (12, 358) 16x16 role=Image
+#12  (4, 350) 0x0
+IconButton#12 IconButton (4, 384) 32x32 role=Button label="Lasso Select (L)"
+PressableWash::press Pressable (4, 384) 32x32
+Pressable::touch TouchArea (4, 384) 32x32
+IconButton::glyph Icon (12, 392) 16x16 role=Image
+#13  (4, 384) 0x0
+IconButton#13 IconButton (4, 418) 32x32 role=Button label="Magic Wand Select (W)"
+PressableWash::press Pressable (4, 418) 32x32
+Pressable::touch TouchArea (4, 418) 32x32
+IconButton::glyph Icon (12, 426) 16x16 role=Image
+#14  (4, 418) 0x0
+IconButton#14 IconButton (4, 452) 32x32 role=Button label="Free Transform (Ctrl+T)"
+PressableWash::press Pressable (4, 452) 32x32
+Pressable::touch TouchArea (4, 452) 32x32
+IconButton::glyph Icon (12, 460) 16x16 role=Image
+#15  (4, 452) 0x0
+Separator#3 Separator (4, 486) 32x1
+IconButton#15 IconButton (4, 489) 32x32 role=Button label="Eyedropper Tool (I)"
+PressableWash::press Pressable (4, 489) 32x32
+Pressable::touch TouchArea (4, 489) 32x32
+IconButton::glyph Icon (12, 497) 16x16 role=Image
+#16  (4, 489) 0x0
+IconButton#16 IconButton (4, 523) 32x32 role=Button label="Hand / Pan Tool (Hold Space)"
+PressableWash::press Pressable (4, 523) 32x32
+Pressable::touch TouchArea (4, 523) 32x32
+IconButton::glyph Icon (12, 531) 16x16 role=Image
+#17  (4, 523) 0x0
+IconButton#17 IconButton (4, 557) 32x32 role=Button label="Zoom Tool (Z)"
+PressableWash::press Pressable (4, 557) 32x32
+Pressable::touch TouchArea (4, 557) 32x32
+IconButton::glyph Icon (12, 565) 16x16 role=Image
+#18  (4, 557) 0x0
+Separator#4 Separator (4, 591) 32x1
+Rectangle#3 Rectangle (4, 594) 32x34
+Rectangle#4 Rectangle (15, 605) 19x19
+TouchArea#1 TouchArea (15, 605) 19x19
+Rectangle#5 Rectangle (5, 595) 19x19
+TouchArea#2 TouchArea (5, 595) 19x19
+Rectangle#6 Rectangle (25, 594) 11x11
+Icon#1 Icon (25, 594) 11x11 role=Image
+TouchArea#3 TouchArea (25, 594) 11x11
+Rectangle#7 Rectangle (4, 630) 32x18
+#19  (4, 630) 32x18
+Rectangle#8 Rectangle (6, 632) 6x6
+Rectangle#9 Rectangle (18, 632) 6x6
+Rectangle#10 Rectangle (12, 638) 6x6
+Rectangle#11 Rectangle (24, 638) 6x6
+TouchArea#4 TouchArea (4, 630) 32x18

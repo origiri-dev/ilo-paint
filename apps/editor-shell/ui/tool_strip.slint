@@ -16,7 +16,7 @@ export component ToolStrip inherits Rectangle {
     callback color-slot-selected(string);
     callback colors-swapped();
 
-    width: 44px;
+    width: 41px;
     background: Tokens.layer;
 
     // Right edge hairline separating the tool strip from the dock workspace
@@ -29,163 +29,187 @@ export component ToolStrip inherits Rectangle {
     }
 
     VerticalLayout {
-        padding-top: 4px;
+        padding-top: Tokens.spacing-small;
         padding-bottom: 6px;
-        padding-left: 5px;
-        padding-right: 6px;
+        padding-left: Tokens.spacing-small;
+        padding-right: Tokens.spacing-small + 1px;
         spacing: 2px;
         alignment: start;
 
-        // Drawing tools
-        IconButton {
-            ground: Ground.surface;
-            size: 28px;
-            icon: TablerIcons.fountain;
-            icon-size: 16px;
-            selected: !root.transform-active && root.active-tool == "pen";
-            accessible-label: "Pen Tool (P)";
-            clicked => { root.tool-selected("pen"); }
-        }
-
-        IconButton {
-            ground: Ground.surface;
-            size: 28px;
-            icon: TablerIcons.pencil;
-            icon-size: 16px;
-            selected: !root.transform-active && root.active-tool == "pencil";
-            accessible-label: "Pencil Tool";
-            clicked => { root.tool-selected("pencil"); }
-        }
-
-        IconButton {
-            ground: Ground.surface;
-            size: 28px;
-            icon: TablerIcons.brush;
-            icon-size: 16px;
-            selected: !root.transform-active && root.active-tool == "brush";
-            accessible-label: "Brush Tool (B)";
-            clicked => { root.tool-selected("brush"); }
-        }
-
-        IconButton {
-            ground: Ground.surface;
-            size: 28px;
-            icon: TablerIcons.spray;
-            icon-size: 16px;
-            selected: !root.transform-active && root.active-tool == "airbrush";
-            accessible-label: "Airbrush Tool";
-            clicked => { root.tool-selected("airbrush"); }
-        }
-
-        IconButton {
-            ground: Ground.surface;
-            size: 28px;
-            icon: TablerIcons.eraser;
-            icon-size: 16px;
-            selected: !root.transform-active && root.active-tool == "eraser";
-            accessible-label: "Eraser Tool (E)";
-            clicked => { root.tool-selected("eraser"); }
-        }
-
-        IconButton {
-            ground: Ground.surface;
-            size: 28px;
-            icon: TablerIcons.bucket-droplet;
-            icon-size: 16px;
-            selected: !root.transform-active && root.active-tool == "bucket";
-            accessible-label: "Fill / Bucket Tool (G)";
-            clicked => { root.tool-selected("bucket"); }
-        }
-
-        Separator {}
-
-        // Selection & Transform tools
-        IconButton {
-            ground: Ground.surface;
-            size: 28px;
-            icon: TablerIcons.marquee-2;
-            icon-size: 16px;
-            selected: !root.transform-active && root.active-tool == "select_rect";
-            accessible-label: "Rectangle Select (M)";
-            clicked => { root.tool-selected("select_rect"); }
-        }
-
-        IconButton {
-            ground: Ground.surface;
-            size: 28px;
-            icon: TablerIcons.circle-dashed;
-            icon-size: 16px;
-            selected: !root.transform-active && root.active-tool == "select_ellipse";
-            accessible-label: "Ellipse Select";
-            clicked => { root.tool-selected("select_ellipse"); }
-        }
-
-        IconButton {
-            ground: Ground.surface;
-            size: 28px;
-            icon: TablerIcons.lasso;
-            icon-size: 16px;
-            selected: !root.transform-active && root.active-tool == "select_lasso";
-            accessible-label: "Lasso Select (L)";
-            clicked => { root.tool-selected("select_lasso"); }
-        }
-
-        IconButton {
-            ground: Ground.surface;
-            size: 28px;
-            icon: TablerIcons.wand;
-            icon-size: 16px;
-            selected: !root.transform-active && root.active-tool == "magic_wand";
-            accessible-label: "Magic Wand Select (W)";
-            clicked => { root.tool-selected("magic_wand"); }
-        }
-
-        IconButton {
-            ground: Ground.surface;
-            size: 28px;
-            icon: TablerIcons.transform;
-            icon-size: 16px;
-            selected: root.transform-active;
-            accessible-label: "Free Transform (Ctrl+T)";
-            clicked => { root.transform-toggled(); }
-        }
-
-        Separator {}
-
-        // Utility & Navigation tools
-        IconButton {
-            ground: Ground.surface;
-            size: 28px;
-            icon: TablerIcons.color-picker;
-            icon-size: 16px;
-            selected: !root.transform-active && root.active-tool == "eyedropper";
-            accessible-label: "Eyedropper Tool (I)";
-            clicked => { root.tool-selected("eyedropper"); }
-        }
-
-        IconButton {
-            ground: Ground.surface;
-            size: 28px;
-            icon: TablerIcons.hand-stop;
-            icon-size: 16px;
-            selected: !root.transform-active && root.active-tool == "hand";
-            accessible-label: "Hand / Pan Tool (Hold Space)";
-            clicked => { root.tool-selected("hand"); }
-        }
-
-        IconButton {
-            ground: Ground.surface;
-            size: 28px;
-            icon: TablerIcons.zoom-in;
-            icon-size: 16px;
-            selected: !root.transform-active && root.active-tool == "zoom";
-            accessible-label: "Zoom Tool (Z)";
-            clicked => { root.tool-selected("zoom"); }
-        }
-
-        // Push color slots to the bottom of the tool strip (CSP convention)
-        Rectangle {
+        Flickable {
             vertical-stretch: 1;
+            min-height: 0px;
+            width: 100%;
+            content-height: tools-col.preferred-height;
+
+            tools-col := VerticalLayout {
+                width: parent.width;
+                spacing: 2px;
+                alignment: start;
+
+                // Drawing tools
+                IconButton {
+                    ground: Ground.surface;
+                    icon: TablerIcons.fountain;
+                    icon-size: 16px;
+                    selected: !root.transform-active && root.active-tool == "pen";
+                    accessible-label: "Pen Tool (P)";
+                    clicked => { root.tool-selected("pen"); }
+                }
+
+                IconButton {
+                    ground: Ground.surface;
+                    icon: TablerIcons.pencil;
+                    icon-size: 16px;
+                    selected: !root.transform-active && root.active-tool == "pencil";
+                    accessible-label: "Pencil Tool";
+                    clicked => { root.tool-selected("pencil"); }
+                }
+
+                IconButton {
+                    ground: Ground.surface;
+                    icon: TablerIcons.brush;
+                    icon-size: 16px;
+                    selected: !root.transform-active && root.active-tool == "brush";
+                    accessible-label: "Brush Tool (B)";
+                    clicked => { root.tool-selected("brush"); }
+                }
+
+                IconButton {
+                    ground: Ground.surface;
+                    icon: TablerIcons.spray;
+                    icon-size: 16px;
+                    selected: !root.transform-active && root.active-tool == "airbrush";
+                    accessible-label: "Airbrush Tool";
+                    clicked => { root.tool-selected("airbrush"); }
+                }
+
+                IconButton {
+                    ground: Ground.surface;
+                    icon: TablerIcons.eraser;
+                    icon-size: 16px;
+                    selected: !root.transform-active && root.active-tool == "eraser";
+                    accessible-label: "Eraser Tool (E)";
+                    clicked => { root.tool-selected("eraser"); }
+                }
+
+                IconButton {
+                    ground: Ground.surface;
+                    icon: TablerIcons.bucket-droplet;
+                    icon-size: 16px;
+                    selected: !root.transform-active && root.active-tool == "bucket";
+                    accessible-label: "Fill / Bucket Tool (G)";
+                    clicked => { root.tool-selected("bucket"); }
+                }
+
+                Separator {}
+
+                // Raster Shape tools (U cycles Line / Rect / Ellipse)
+                IconButton {
+                    ground: Ground.surface;
+                    icon: TablerIcons.line;
+                    icon-size: 16px;
+                    selected: !root.transform-active && root.active-tool == "shape_line";
+                    accessible-label: "Line Tool (U)";
+                    clicked => { root.tool-selected("shape_line"); }
+                }
+
+                IconButton {
+                    ground: Ground.surface;
+                    icon: TablerIcons.rectangle;
+                    icon-size: 16px;
+                    selected: !root.transform-active && root.active-tool == "shape_rect";
+                    accessible-label: "Rectangle Tool (U)";
+                    clicked => { root.tool-selected("shape_rect"); }
+                }
+
+                IconButton {
+                    ground: Ground.surface;
+                    icon: TablerIcons.circle;
+                    icon-size: 16px;
+                    selected: !root.transform-active && root.active-tool == "shape_ellipse";
+                    accessible-label: "Ellipse Tool (U)";
+                    clicked => { root.tool-selected("shape_ellipse"); }
+                }
+
+                Separator {}
+
+                // Selection & Transform tools
+                IconButton {
+                    ground: Ground.surface;
+                    icon: TablerIcons.marquee-2;
+                    icon-size: 16px;
+                    selected: !root.transform-active && root.active-tool == "select_rect";
+                    accessible-label: "Rectangle Select (M)";
+                    clicked => { root.tool-selected("select_rect"); }
+                }
+
+                IconButton {
+                    ground: Ground.surface;
+                    icon: TablerIcons.circle-dashed;
+                    icon-size: 16px;
+                    selected: !root.transform-active && root.active-tool == "select_ellipse";
+                    accessible-label: "Ellipse Select";
+                    clicked => { root.tool-selected("select_ellipse"); }
+                }
+
+                IconButton {
+                    ground: Ground.surface;
+                    icon: TablerIcons.lasso;
+                    icon-size: 16px;
+                    selected: !root.transform-active && root.active-tool == "select_lasso";
+                    accessible-label: "Lasso Select (L)";
+                    clicked => { root.tool-selected("select_lasso"); }
+                }
+
+                IconButton {
+                    ground: Ground.surface;
+                    icon: TablerIcons.wand;
+                    icon-size: 16px;
+                    selected: !root.transform-active && root.active-tool == "magic_wand";
+                    accessible-label: "Magic Wand Select (W)";
+                    clicked => { root.tool-selected("magic_wand"); }
+                }
+
+                IconButton {
+                    ground: Ground.surface;
+                    icon: TablerIcons.transform;
+                    icon-size: 16px;
+                    selected: root.transform-active;
+                    accessible-label: "Free Transform (Ctrl+T)";
+                    clicked => { root.transform-toggled(); }
+                }
+
+                Separator {}
+
+                // Utility & Navigation tools
+                IconButton {
+                    ground: Ground.surface;
+                    icon: TablerIcons.color-picker;
+                    icon-size: 16px;
+                    selected: !root.transform-active && root.active-tool == "eyedropper";
+                    accessible-label: "Eyedropper Tool (I)";
+                    clicked => { root.tool-selected("eyedropper"); }
+                }
+
+                IconButton {
+                    ground: Ground.surface;
+                    icon: TablerIcons.hand-stop;
+                    icon-size: 16px;
+                    selected: !root.transform-active && root.active-tool == "hand";
+                    accessible-label: "Hand / Pan Tool (Hold Space)";
+                    clicked => { root.tool-selected("hand"); }
+                }
+
+                IconButton {
+                    ground: Ground.surface;
+                    icon: TablerIcons.zoom-in;
+                    icon-size: 16px;
+                    selected: !root.transform-active && root.active-tool == "zoom";
+                    accessible-label: "Zoom Tool (Z)";
+                    clicked => { root.tool-selected("zoom"); }
+                }
+            }
         }
 
         Separator {}

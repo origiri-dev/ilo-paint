@@ -1,0 +1,297 @@
+AppWindow::global-keys FocusScope (0, 0) 1280x800
+AppWindow::pane-area Rectangle (41, 68) 1239x704
+PaneGrounds#1 PaneGrounds (41, 68) 1239x704
+AppWindow::pane-host PaneHost (41, 68) 1239x704
+AppWindow::tool-strip ToolStrip (0, 68) 41x704
+Rectangle#1 Rectangle (40, 68) 1x704
+VerticalLayout#1 VerticalLayout (0, 68) 41x704 layout=VerticalLayout
+Flickable#1 Flickable (4, 72) 32x585
+#1  (4, 72) 32x585
+ToolStrip::tools-col VerticalLayout (4, 72) 32x585 layout=VerticalLayout
+IconButton#1 IconButton (4, 72) 32x32 role=Button label="Pen Tool (P)"
+PressableWash::press Pressable (4, 72) 32x32 focused
+Pressable::touch TouchArea (4, 72) 32x32 pressed
+IconButton::glyph Icon (12, 80) 16x16 role=Image
+#2  (4, 72) 0x0
+IconButton#2 IconButton (4, 106) 32x32 role=Button label="Pencil Tool"
+PressableWash::press Pressable (4, 106) 32x32
+Pressable::touch TouchArea (4, 106) 32x32
+IconButton::glyph Icon (12, 114) 16x16 role=Image
+#3  (4, 106) 0x0
+IconButton#3 IconButton (4, 140) 32x32 role=Button label="Brush Tool (B)"
+PressableWash::press Pressable (4, 140) 32x32
+Pressable::touch TouchArea (4, 140) 32x32
+IconButton::glyph Icon (12, 148) 16x16 role=Image
+#4  (4, 140) 0x0
+IconButton#4 IconButton (4, 174) 32x32 role=Button label="Airbrush Tool"
+PressableWash::press Pressable (4, 174) 32x32
+Pressable::touch TouchArea (4, 174) 32x32
+IconButton::glyph Icon (12, 182) 16x16 role=Image
+#5  (4, 174) 0x0
+IconButton#5 IconButton (4, 208) 32x32 role=Button label="Eraser Tool (E)"
+PressableWash::press Pressable (4, 208) 32x32
+Pressable::touch TouchArea (4, 208) 32x32
+IconButton::glyph Icon (12, 216) 16x16 role=Image
+#6  (4, 208) 0x0
+IconButton#6 IconButton (4, 242) 32x32 role=Button label="Fill / Bucket Tool (G)"
+PressableWash::press Pressable (4, 242) 32x32
+Pressable::touch TouchArea (4, 242) 32x32
+IconButton::glyph Icon (12, 250) 16x16 role=Image
+#7  (4, 242) 0x0
+Separator#1 Separator (4, 276) 32x1
+IconButton#7 IconButton (4, 279) 32x32 role=Button label="Line Tool (U)"
+PressableWash::press Pressable (4, 279) 32x32
+Pressable::touch TouchArea (4, 279) 32x32
+IconButton::glyph Icon (12, 287) 16x16 role=Image
+#8  (4, 279) 0x0
+IconButton#8 IconButton (4, 313) 32x32 role=Button label="Rectangle Tool (U)"
+PressableWash::press Pressable (4, 313) 32x32
+Pressable::touch TouchArea (4, 313) 32x32
+IconButton::glyph Icon (12, 321) 16x16 role=Image
+#9  (4, 313) 0x0
+IconButton#9 IconButton (4, 347) 32x32 role=Button label="Ellipse Tool (U)"
+PressableWash::press Pressable (4, 347) 32x32
+Pressable::touch TouchArea (4, 347) 32x32
+IconButton::glyph Icon (12, 355) 16x16 role=Image
+#10  (4, 347) 0x0
+Separator#2 Separator (4, 381) 32x1
+IconButton#10 IconButton (4, 384) 32x32 role=Button label="Rectangle Select (M)"
+PressableWash::press Pressable (4, 384) 32x32
+Pressable::touch TouchArea (4, 384) 32x32
+IconButton::glyph Icon (12, 392) 16x16 role=Image
+#11  (4, 384) 0x0
+IconButton#11 IconButton (4, 418) 32x32 role=Button label="Ellipse Select"
+PressableWash::press Pressable (4, 418) 32x32
+Pressable::touch TouchArea (4, 418) 32x32
+IconButton::glyph Icon (12, 426) 16x16 role=Image
+#12  (4, 418) 0x0
+IconButton#12 IconButton (4, 452) 32x32 role=Button label="Lasso Select (L)"
+PressableWash::press Pressable (4, 452) 32x32
+Pressable::touch TouchArea (4, 452) 32x32
+IconButton::glyph Icon (12, 460) 16x16 role=Image
+#13  (4, 452) 0x0
+IconButton#13 IconButton (4, 486) 32x32 role=Button label="Magic Wand Select (W)"
+PressableWash::press Pressable (4, 486) 32x32
+Pressable::touch TouchArea (4, 486) 32x32
+IconButton::glyph Icon (12, 494) 16x16 role=Image
+#14  (4, 486) 0x0
+IconButton#14 IconButton (4, 520) 32x32 role=Button label="Free Transform (Ctrl+T)"
+PressableWash::press Pressable (4, 520) 32x32
+Pressable::touch TouchArea (4, 520) 32x32
+IconButton::glyph Icon (12, 528) 16x16 role=Image
+#15  (4, 520) 0x0
+Separator#3 Separator (4, 554) 32x1
+IconButton#15 IconButton (4, 557) 32x32 role=Button label="Eyedropper Tool (I)"
+PressableWash::press Pressable (4, 557) 32x32
+Pressable::touch TouchArea (4, 557) 32x32
+IconButton::glyph Icon (12, 565) 16x16 role=Image
+#16  (4, 557) 0x0
+IconButton#16 IconButton (4, 591) 32x32 role=Button label="Hand / Pan Tool (Hold Space)"
+PressableWash::press Pressable (4, 591) 32x32
+Pressable::touch TouchArea (4, 591) 32x32
+IconButton::glyph Icon (12, 599) 16x16 role=Image
+#17  (4, 591) 0x0
+IconButton#17 IconButton (4, 625) 32x32 role=Button label="Zoom Tool (Z)"
+PressableWash::press Pressable (4, 625) 32x32
+Pressable::touch TouchArea (4, 625) 32x32
+IconButton::glyph Icon (12, 633) 16x16 role=Image
+#18  (4, 625) 0x0
+Separator#4 Separator (4, 659) 32x1
+Rectangle#2 Rectangle (4, 662) 32x34
+Rectangle#3 Rectangle (15, 673) 19x19
+TouchArea#1 TouchArea (15, 673) 19x19
+Rectangle#4 Rectangle (5, 663) 19x19
+TouchArea#2 TouchArea (5, 663) 19x19
+Rectangle#5 Rectangle (25, 662) 11x11
+Icon#1 Icon (25, 662) 11x11 role=Image
+TouchArea#3 TouchArea (25, 662) 11x11
+Rectangle#6 Rectangle (4, 698) 32x18
+#19  (4, 698) 32x18
+Rectangle#7 Rectangle (6, 700) 6x6
+Rectangle#8 Rectangle (18, 700) 6x6
+Rectangle#9 Rectangle (12, 706) 6x6
+Rectangle#10 Rectangle (24, 706) 6x6
+TouchArea#4 TouchArea (4, 698) 32x18
+AppWindow::option-bar ToolBar (0, 28) 1280x40
+#20  (0, 28) 1280x40
+HorizontalLayout#1 HorizontalLayout (0, 28) 1280x40 layout=HorizontalLayout
+IconButton#18 IconButton (8, 32) 32x32 role=Button label="Undo (Ctrl+Z)"
+PressableWash::press Pressable (8, 32) 32x32
+Pressable::touch TouchArea (8, 32) 32x32
+IconButton::glyph Icon (16, 40) 16x16 role=Image
+#21  (8, 32) 0x0
+IconButton#19 IconButton (44, 32) 32x32 role=Button label="Redo (Ctrl+Y)"
+PressableWash::press Pressable (44, 32) 32x32
+Pressable::touch TouchArea (44, 32) 32x32
+IconButton::glyph Icon (52, 40) 16x16 role=Image
+#22  (44, 32) 0x0
+ToolBarSeparator#1 ToolBarSeparator (80, 32) 1x32
+VerticalSeparator#1 VerticalSeparator (80, 39) 1x18
+Text#1 Text (85, 32) 38x32 role=Text label="G-Pen"
+VerticalLayout#2 VerticalLayout (127, 32) 24x32 layout=VerticalLayout
+IconButton#20 IconButton (127, 36) 24x24 role=Button label="Decrease Brush Size"
+PressableWash::press Pressable (127, 36) 24x24
+Pressable::touch TouchArea (127, 36) 24x24
+IconButton::glyph Icon (132, 41) 14x14 role=Image
+#23  (127, 36) 0x0
+Text#2 Text (155, 32) 33x32 role=Text label="16 px"
+VerticalLayout#3 VerticalLayout (192, 32) 24x32 layout=VerticalLayout
+IconButton#21 IconButton (192, 36) 24x24 role=Button label="Increase Brush Size"
+PressableWash::press Pressable (192, 36) 24x24
+Pressable::touch TouchArea (192, 36) 24x24
+IconButton::glyph Icon (197, 41) 14x14 role=Image
+#24  (192, 36) 0x0
+ToolBarSeparator#2 ToolBarSeparator (220, 32) 1x32
+VerticalSeparator#2 VerticalSeparator (220, 39) 1x18
+DropdownButton#1 DropdownButton (225, 32) 120x32 role=Combobox label="Stabilizer"
+PressableFace::press Pressable (225, 32) 120x32
+Pressable::touch TouchArea (225, 32) 120x32
+HorizontalLayout#2 HorizontalLayout (225, 32) 120x32 layout=HorizontalLayout
+Text#3 Text (233, 32) 86x32 role=Text label="Stabilizer"
+Rectangle#11 Rectangle (323, 32) 14x32
+Icon#2 Icon (324, 42) 12x12 role=Image
+#25  (225, 32) 0x0
+ToolBarSeparator#3 ToolBarSeparator (349, 32) 1x32
+VerticalSeparator#3 VerticalSeparator (349, 39) 1x18
+ToggleButton#1 ToggleButton (354, 32) 78x32 role=Button label="Flip"
+ToggleButton::frame PressableFace (354, 32) 78x32
+PressableFace::press Pressable (354, 32) 78x32
+Pressable::touch TouchArea (354, 32) 78x32
+ToggleButton::layout HorizontalLayout (354, 32) 78x32 layout=HorizontalLayout
+VerticalLayout#4 VerticalLayout (370, 32) 16x32 layout=VerticalLayout
+Icon#3 Icon (370, 40) 16x16 role=Image
+Text#4 Text (390, 32) 26x32 role=Text label="Flip"
+#26  (354, 32) 0x0
+ActionButton#1 ActionButton (436, 32) 64x32 role=Button label="Fit"
+ActionButton::frame PressableFace (436, 32) 64x32
+PressableFace::press Pressable (436, 32) 64x32
+Pressable::touch TouchArea (436, 32) 64x32
+ActionButton::label Text (444, 32) 48x32 role=Text label="Fit"
+#27  (436, 32) 0x0
+ActionButton#2 ActionButton (504, 32) 64x32 role=Button label="100%"
+ActionButton::frame PressableFace (504, 32) 64x32
+PressableFace::press Pressable (504, 32) 64x32
+Pressable::touch TouchArea (504, 32) 64x32
+ActionButton::label Text (512, 32) 48x32 role=Text label="100%"
+#28  (504, 32) 0x0
+ActionButton#3 ActionButton (572, 32) 64x32 role=Button label="0°"
+ActionButton::frame PressableFace (572, 32) 64x32
+PressableFace::press Pressable (572, 32) 64x32
+Pressable::touch TouchArea (572, 32) 64x32
+ActionButton::label Text (580, 32) 48x32 role=Text label="0°"
+#29  (572, 32) 0x0
+ToolBarSeparator#4 ToolBarSeparator (640, 32) 1x32
+VerticalSeparator#4 VerticalSeparator (640, 39) 1x18
+OptionToggleButton#1 OptionToggleButton (645, 32) 87x32
+#30  (645, 32) 87x32
+OptionToggleButton::row HorizontalLayout (645, 32) 87x32 layout=HorizontalLayout
+OptionToggleButton::toggle-slot ButtonFace (645, 32) 62x32
+OptionToggleButton::toggle-press Pressable (645, 32) 62x32 role=Checkbox label="Grid"
+Pressable::touch TouchArea (645, 32) 62x32
+#31  (645, 32) 0x0
+OptionToggleButton::toggle-content HorizontalLayout (645, 32) 62x32 layout=HorizontalLayout
+Rectangle#12 Rectangle (653, 32) 16x32
+Icon#4 Icon (653, 40) 16x16 role=Image
+Text#5 Text (673, 32) 30x32 role=Text label="Grid"
+Rectangle#13 Rectangle (707, 32) 1x32
+OptionToggleButton::detail-slot Wash (708, 32) 24x32
+OptionToggleButton::detail-press Pressable (708, 32) 24x32 role=Button label="Grid options"
+Pressable::touch TouchArea (708, 32) 24x32
+#32  (708, 32) 0x0
+Icon#5 Icon (714, 42) 12x12 role=Image
+OptionToggleButton#2 OptionToggleButton (736, 32) 88x32
+#33  (736, 32) 88x32
+OptionToggleButton::row HorizontalLayout (736, 32) 88x32 layout=HorizontalLayout
+OptionToggleButton::toggle-slot ButtonFace (736, 32) 63x32
+OptionToggleButton::toggle-press Pressable (736, 32) 63x32 role=Checkbox label="Sym"
+Pressable::touch TouchArea (736, 32) 63x32
+#34  (736, 32) 0x0
+OptionToggleButton::toggle-content HorizontalLayout (736, 32) 63x32 layout=HorizontalLayout
+Rectangle#14 Rectangle (744, 32) 16x32
+Icon#6 Icon (744, 40) 16x16 role=Image
+Text#6 Text (764, 32) 31x32 role=Text label="Sym"
+Rectangle#15 Rectangle (799, 32) 1x32
+OptionToggleButton::detail-slot Wash (800, 32) 24x32
+OptionToggleButton::detail-press Pressable (800, 32) 24x32 role=Button label="Sym options"
+Pressable::touch TouchArea (800, 32) 24x32
+#35  (800, 32) 0x0
+Icon#7 Icon (806, 42) 12x12 role=Image
+OptionToggleButton#3 OptionToggleButton (828, 32) 97x32
+#36  (828, 32) 97x32
+OptionToggleButton::row HorizontalLayout (828, 32) 97x32 layout=HorizontalLayout
+OptionToggleButton::toggle-slot ButtonFace (828, 32) 72x32
+OptionToggleButton::toggle-press Pressable (828, 32) 72x32 role=Checkbox label="Persp"
+Pressable::touch TouchArea (828, 32) 72x32
+#37  (828, 32) 0x0
+OptionToggleButton::toggle-content HorizontalLayout (828, 32) 72x32 layout=HorizontalLayout
+Rectangle#16 Rectangle (836, 32) 16x32
+Icon#8 Icon (836, 40) 16x16 role=Image
+Text#7 Text (856, 32) 40x32 role=Text label="Persp"
+Rectangle#17 Rectangle (900, 32) 1x32
+OptionToggleButton::detail-slot Wash (901, 32) 24x32
+OptionToggleButton::detail-press Pressable (901, 32) 24x32 role=Button label="Persp options"
+Pressable::touch TouchArea (901, 32) 24x32
+#38  (901, 32) 0x0
+Icon#9 Icon (907, 42) 12x12 role=Image
+Rectangle#18 Rectangle (929, 32) 0x32
+IconButton#22 IconButton (933, 32) 32x32 role=Button label="Keyboard Shortcuts"
+PressableWash::press Pressable (933, 32) 32x32
+Pressable::touch TouchArea (933, 32) 32x32
+IconButton::glyph Icon (941, 40) 16x16 role=Image
+#39  (933, 32) 0x0
+Separator#5 Separator (0, 67) 1280x1
+AppWindow::status-bar StatusBar (0, 772) 1280x28
+HorizontalLayout#3 HorizontalLayout (0, 772) 1280x28 layout=HorizontalLayout
+HorizontalLayout#4 HorizontalLayout (8, 772) 50x28 layout=HorizontalLayout
+VerticalLayout#5 VerticalLayout (8, 772) 8x28 layout=VerticalLayout
+Rectangle#19 Rectangle (8, 782) 8x8
+Text#8 Text (20, 772) 38x28 role=Text label="Ready"
+Rectangle#20 Rectangle (66, 772) 1119x28
+#40  (66, 772) 1119x28
+Text#9 Text (66, 772) 1119x28 role=Text label="2048×2048 px @ 350 DPI  •  100%  •  0°  •  X: 0 Y: 0"
+Text#10 Text (1193, 772) 79x28 role=Text label="G-Pen (16px)"
+Separator#6 Separator (0, 772) 1280x1
+AppWindow::menu-strip Rectangle (0, 0) 1280x28
+MenuBar#1 MenuBar (4, 0) 1272x28 role=TabList
+MenuBar::strip Rectangle (4, 0) 1272x28
+#41  (4, 0) 1272x28
+#42  (4, 0) 0x0
+MenuBar::row HorizontalLayout (4, 0) 1272x28 layout=HorizontalLayout
+#43  (4, 0) 0x0
+MenuBar::btn Wash (4, 0) 34x28 role=Button label="File"
+MenuButtonFace#1 MenuButtonFace (4, 0) 34x28
+Text#11 Text (10, 0) 22x28 role=Text label="File"
+MenuBar::touch TouchArea (4, 0) 34x28
+#44  (40, 0) 0x0
+MenuBar::btn Wash (40, 0) 37x28 role=Button label="Edit"
+MenuButtonFace#2 MenuButtonFace (40, 0) 37x28
+Text#12 Text (46, 0) 25x28 role=Text label="Edit"
+MenuBar::touch TouchArea (40, 0) 37x28
+#45  (79, 0) 0x0
+MenuBar::btn Wash (79, 0) 50x28 role=Button label="Select"
+MenuButtonFace#3 MenuButtonFace (79, 0) 50x28
+Text#13 Text (85, 0) 38x28 role=Text label="Select"
+MenuBar::touch TouchArea (79, 0) 50x28
+#46  (131, 0) 0x0
+MenuBar::btn Wash (131, 0) 46x28 role=Button label="Layer"
+MenuButtonFace#4 MenuButtonFace (131, 0) 46x28
+Text#14 Text (137, 0) 34x28 role=Text label="Layer"
+MenuBar::touch TouchArea (131, 0) 46x28
+#47  (179, 0) 0x0
+MenuBar::btn Wash (179, 0) 44x28 role=Button label="Filter"
+MenuButtonFace#5 MenuButtonFace (179, 0) 44x28
+Text#15 Text (185, 0) 32x28 role=Text label="Filter"
+MenuBar::touch TouchArea (179, 0) 44x28
+#48  (225, 0) 0x0
+MenuBar::btn Wash (225, 0) 41x28 role=Button label="View"
+MenuButtonFace#6 MenuButtonFace (225, 0) 41x28
+Text#16 Text (231, 0) 29x28 role=Text label="View"
+MenuBar::touch TouchArea (225, 0) 41x28
+#49  (268, 0) 0x0
+MenuBar::btn Wash (268, 0) 62x28 role=Button label="Window"
+MenuButtonFace#7 MenuButtonFace (268, 0) 62x28
+Text#17 Text (274, 0) 50x28 role=Text label="Window"
+MenuBar::touch TouchArea (268, 0) 62x28
+MenuBar::fs KeyFocusScope (4, 0) 1272x28
+#50  (4, 0) 0x0
+Separator#7 Separator (0, 27) 1280x1

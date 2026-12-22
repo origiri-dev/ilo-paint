@@ -20,9 +20,9 @@ pub struct AppPaths {
 }
 
 impl AppPaths {
-    /// Resolves OS-standard directories for Laminis.
+    /// Resolves OS-standard directories for IloPaint.
     pub fn resolve() -> Option<Self> {
-        let dirs = ProjectDirs::from("org", "origiri", "laminis")?;
+        let dirs = ProjectDirs::from("org", "origiri", "ilo-paint")?;
         Some(Self {
             config_dir: dirs.config_dir().to_path_buf(),
             data_dir: dirs.data_dir().to_path_buf(),

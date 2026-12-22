@@ -1,0 +1,60 @@
+// Specimens for Laminis editor-shell UI components (run by origiri-hyohon).
+
+import { Tokens } from "@origiri/tokens.slint";
+import { AppWindow } from "../ui/app.slint";
+import { ToolStrip } from "../ui/tool_strip.slint";
+import { LayersPane } from "../ui/layers_pane.slint";
+import { CanvasPane } from "../ui/canvas_pane.slint";
+
+export { Tokens }
+
+export component ToolStripSpecimen inherits Window {
+    preferred-width: 64px;
+    preferred-height: 680px;
+    background: Tokens.background;
+
+    ToolStrip {
+        x: 0px;
+        y: 0px;
+        height: parent.height;
+    }
+}
+
+export component LayersPaneSpecimen inherits Window {
+    preferred-width: 280px;
+    preferred-height: 460px;
+    background: Tokens.layer;
+
+    LayersPane {
+        width: 100%;
+        height: 100%;
+        layer-rows: [
+            { stack_index: 2, name: "Folder", visible: true, opacity: 1.0, blend_mode: "Normal", alpha_lock: false, clip_to_below: false, reference: false, locked: false, active: false, is_folder: true, expanded: true, depth: 0 },
+            { stack_index: 1, name: "Lineart", visible: true, opacity: 1.0, blend_mode: "Multiply", alpha_lock: false, clip_to_below: false, reference: false, locked: false, active: true, is_folder: false, expanded: false, depth: 1 },
+            { stack_index: 0, name: "Background", visible: true, opacity: 1.0, blend_mode: "Normal", alpha_lock: false, clip_to_below: false, reference: false, locked: true, active: false, is_folder: false, expanded: false, depth: 0 },
+        ];
+        active-layer-index: 1;
+        active-layer-name: "Lineart";
+    }
+}
+
+export component CanvasPaneSpecimen inherits Window {
+    preferred-width: 640px;
+    preferred-height: 400px;
+    background: Tokens.window-background;
+
+    CanvasPane {
+        width: 100%;
+        height: 100%;
+        document-tabs: [
+            { id: "0", title: "Illustration.laminis", dirty: true, closable: false },
+            { id: "1", title: "Sketch 2", dirty: false, closable: false },
+        ];
+        active-document-index: 0;
+    }
+}
+
+export component AppWindowSpecimen inherits AppWindow {
+    preferred-width: 1280px;
+    preferred-height: 800px;
+}

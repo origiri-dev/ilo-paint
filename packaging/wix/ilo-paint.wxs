@@ -1,0 +1,155 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+  IloPaint headless Windows MSI package (WiX v7), embedded inside
+  `apps/installer` (`ilo-paint-installer.exe`).
+
+  Build (on Windows; GitHub Actions, .github/workflows/windows-installer.yml),
+  after `wix eula accept wix7`:
+    wix build packaging/wix/ilo-paint.wxs -arch x64
+      -d Version=<x.y.z> -d ProductCode=<{GUID}>
+      -d BinDir=<dir containing ilo-paint.exe>
+      -o ilo-paint.msi
+
+  Features map 1-to-1 to `apps/installer/src/spec.rs`:
+    - Core             (required: ilo-paint.exe, Start Menu shortcut, HKLM\SOFTWARE\IloPaint)
+    - FileAssociations (optional, default ON: .laminis and .ora OpenWithProgids / shell open)
+    - DesktopShortcut  (optional, default OFF: Desktop shortcut)
+    - CliPath          (optional, default OFF: appends INSTALLFOLDER to system PATH)
+-->
+<Wix xmlns="http://wixtoolset.org/schemas/v4/wxs">
+  <Package Name="IloPaint"
+           Manufacturer="Origiri"
+           Version="$(Version)"
+           ProductCode="$(ProductCode)"
+           UpgradeCode="E47B2C19-8D4A-4F6E-9B3C-1A7D5E8F2C40"
+           Scope="perMachine"
+           Compressed="yes">
+
+    <!-- Any other build replaces the installed one, older or same-version included. -->
+    <MajorUpgrade AllowDowngrades="yes" />
+    <MediaTemplate EmbedCab="yes" />
+
+    <Property Id="ARPURLINFOABOUT" Value="https://github.com/origiri-dev/ilo-paint" />
+    <!-- Apps & Features offers Uninstall; running ilo-paint-installer.exe handles Change / Repair. -->
+    <Property Id="ARPNOMODIFY" Value="1" />
+    <Property Id="ARPNOREPAIR" Value="1" />
+
+    <!-- Remember custom install location across upgrades, repairs, and Settings uninstalls.
+         Absent on fresh installs so command-line INSTALLFOLDER="<path>" from ilo-paint-installer wins. -->
+    <Property Id="INSTALLFOLDER">
+      <RegistrySearch Id="RememberInstallFolder"
+                      Root="HKLM"
+                      Key="SOFTWARE\IloPaint"
+                      Name="InstallDir"
+                      Type="raw" />
+    </Property>
+    <SetProperty Id="ARPINSTALLLOCATION" Value="[INSTALLFOLDER]" After="CostFinalize" />
+
+    <StandardDirectory Id="ProgramFiles64Folder">
+      <Directory Id="INSTALLFOLDER" Name="IloPaint" />
+    </StandardDirectory>
+    <StandardDirectory Id="ProgramMenuFolder" />
+    <StandardDirectory Id="DesktopFolder" />
+
+    <Feature Id="Core" Title="IloPaint" Level="1" AllowAbsent="no"
+             Description="IloPaint studio executable, Start Menu shortcut, and registry metadata.">
+      <Component Id="MainExecutable" Directory="INSTALLFOLDER">
+        <File Id="IloPaintExe" Source="$(BinDir)\ilo-paint.exe" KeyPath="yes">
+          <Shortcut Id="IloPaintStartMenuShortcut"
+                    Directory="ProgramMenuFolder"
+                    Name="IloPaint"
+                    Description="GPU-first 2D paint studio powered by Laminis"
+                    WorkingDirectory="INSTALLFOLDER"
+                    Advertise="no" />
+        </File>
+      </Component>
+      <Component Id="ProductMetadataRegistry" Directory="INSTALLFOLDER">
+        <RegistryKey Root="HKLM" Key="SOFTWARE\IloPaint">
+          <RegistryValue Name="Version" Type="string" Value="$(Version)" KeyPath="yes" />
+          <RegistryValue Name="ProductCode" Type="string" Value="[ProductCode]" />
+          <RegistryValue Name="InstallDir" Type="string" Value="[INSTALLFOLDER]" />
+        </RegistryKey>
+      </Component>
+    </Feature>
+
+    <Feature Id="FileAssociations" Title="File Associations" Level="1"
+             Description="Register IloPaint for .laminis project files and .ora (OpenRaster) images.">
+      <Component Id="FileAssociationRegistration" Directory="INSTALLFOLDER">
+        <RegistryKey Root="HKLM" Key="SOFTWARE\Classes\IloPaint.Project">
+          <RegistryValue Type="string" Value="IloPaint Project" KeyPath="yes" />
+          <RegistryValue Name="FriendlyTypeName" Type="string" Value="IloPaint Project" />
+          <RegistryKey Key="DefaultIcon">
+            <RegistryValue Type="string" Value="[INSTALLFOLDER]ilo-paint.exe,0" />
+          </RegistryKey>
+          <RegistryKey Key="shell\open\command">
+            <RegistryValue Type="string" Value="&quot;[INSTALLFOLDER]ilo-paint.exe&quot; &quot;%1&quot;" />
+          </RegistryKey>
+        </RegistryKey>
+
+        <RegistryKey Root="HKLM" Key="SOFTWARE\Classes\IloPaint.OpenRaster">
+          <RegistryValue Type="string" Value="OpenRaster Image" />
+          <RegistryValue Name="FriendlyTypeName" Type="string" Value="OpenRaster Image" />
+          <RegistryKey Key="DefaultIcon">
+            <RegistryValue Type="string" Value="[INSTALLFOLDER]ilo-paint.exe,0" />
+          </RegistryKey>
+          <RegistryKey Key="shell\open\command">
+            <RegistryValue Type="string" Value="&quot;[INSTALLFOLDER]ilo-paint.exe&quot; &quot;%1&quot;" />
+          </RegistryKey>
+        </RegistryKey>
+
+        <RegistryValue Root="HKLM" Key="SOFTWARE\Classes\.laminis\OpenWithProgids" Name="IloPaint.Project" Type="string" Value="" />
+        <RegistryValue Root="HKLM" Key="SOFTWARE\Classes\.ora\OpenWithProgids" Name="IloPaint.OpenRaster" Type="string" Value="" />
+
+        <RegistryKey Root="HKLM" Key="SOFTWARE\Classes\Applications\ilo-paint.exe">
+          <RegistryValue Name="FriendlyAppName" Type="string" Value="IloPaint" />
+          <RegistryKey Key="SupportedTypes">
+            <RegistryValue Name=".laminis" Type="string" Value="" />
+            <RegistryValue Name=".ora" Type="string" Value="" />
+          </RegistryKey>
+          <RegistryKey Key="shell\open\command">
+            <RegistryValue Type="string" Value="&quot;[INSTALLFOLDER]ilo-paint.exe&quot; &quot;%1&quot;" />
+          </RegistryKey>
+        </RegistryKey>
+      </Component>
+    </Feature>
+
+    <!-- Level 2 is above the default INSTALLLEVEL of 1: optional unless requested via ADDLOCAL. -->
+    <Feature Id="DesktopShortcut" Title="Desktop Shortcut" Level="2"
+             Description="Create an IloPaint shortcut on the Desktop.">
+      <Component Id="DesktopShortcutComponent" Directory="DesktopFolder">
+        <Shortcut Id="IloPaintDesktopShortcut"
+                  Directory="DesktopFolder"
+                  Name="IloPaint"
+                  Description="GPU-first 2D paint studio powered by Laminis"
+                  Target="[INSTALLFOLDER]ilo-paint.exe"
+                  WorkingDirectory="INSTALLFOLDER"
+                  Advertise="no" />
+        <RegistryValue Root="HKLM"
+                       Key="SOFTWARE\IloPaint\Components"
+                       Name="DesktopShortcut"
+                       Type="integer"
+                       Value="1"
+                       KeyPath="yes" />
+      </Component>
+    </Feature>
+
+    <Feature Id="CliPath" Title="Add to System PATH" Level="2"
+             Description="Add the install folder to the system PATH.">
+      <Component Id="CliPathComponent" Directory="INSTALLFOLDER">
+        <RegistryValue Root="HKLM"
+                       Key="SOFTWARE\IloPaint\Components"
+                       Name="CliPath"
+                       Type="integer"
+                       Value="1"
+                       KeyPath="yes" />
+        <Environment Id="IloPaintSystemPath"
+                     Name="PATH"
+                     Value="[INSTALLFOLDER]"
+                     Permanent="no"
+                     Part="last"
+                     Action="set"
+                     System="yes" />
+      </Component>
+    </Feature>
+  </Package>
+</Wix>

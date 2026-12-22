@@ -1,3 +1,5 @@
+#![cfg_attr(all(target_os = "windows", not(debug_assertions)), windows_subsystem = "windows")]
+
 #[global_allocator]
 static GLOBAL: mimalloc::MiMalloc = mimalloc::MiMalloc;
 
@@ -22,12 +24,12 @@ use laminis_canvas::{
     PerspectiveMode, PerspectiveStrokeLock, SelectionMode, ShapeKind, ShapePreview,
     StrokeBlendMode, SymmetryMode, TransformParams, constrain_shape_end,
 };
-use laminis_editor_shell::{
+use ilo_paint_shell::{
     AppWindow, BrushRow, KeyboardKey, LayerRow, MenuShortcuts, PaneCell, ShortcutActionItem,
     ShortcutBindingItem, ShortcutCategoryGroup, ShortcutCategoryOption, ShortcutConflictInfo,
     ShortcutKeyGroupItem, TabItem, picker_menu_entries, relayout_panes,
 };
-use laminis_shell_state::{
+use ilo_paint_state::{
     ActiveColorSlot, AppPaths, CanvasEvent, Keymap, PaneState, ShortcutAction, ToolId,
 };
 use laminis_tablet::{StylusButton, TabletEvent, TabletManager};
@@ -1228,12 +1230,12 @@ fn main() -> Result<()> {
         .require_wgpu_30(slint::wgpu_30::WGPUConfiguration::Automatic(
             ViewportBridge::recommended_wgpu_settings(),
         ))
-        .with_winit_window_attributes_hook(laminis_editor_shell::theme::window_attributes)
+        .with_winit_window_attributes_hook(ilo_paint_shell::theme::window_attributes)
         .select()?;
 
     let app = AppWindow::new()?;
-    laminis_editor_shell::theme::apply_native(&app);
-    let _theme_watch = laminis_editor_shell::theme::watch_native(&app);
+    ilo_paint_shell::theme::apply_native(&app);
+    let _theme_watch = ilo_paint_shell::theme::watch_native(&app);
 
     let current_doc_path: Arc<Mutex<Option<PathBuf>>> = Arc::new(Mutex::new(None));
     let async_file_events: Arc<Mutex<Vec<CanvasEvent>>> = Arc::new(Mutex::new(Vec::new()));

@@ -4,13 +4,13 @@ default:
 
 #[ Application ]
 
-# Type-check UI shell and state without building Vulkan viewport or canvas shaders.
+# Type-check UI shell and state without building canvas shaders.
 check-fast:
-    cargo check -p laminis-shell-state -p laminis-editor-shell
+    cargo check -p ilo-paint-state -p ilo-paint-shell
 
 # Run unit tests in shell and state.
 test-fast:
-    cargo test -p laminis-shell-state -p laminis-editor-shell
+    cargo test -p ilo-paint-state -p ilo-paint-shell
 
 #[ Documentation ]
 

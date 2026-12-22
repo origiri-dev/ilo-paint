@@ -1,13 +1,13 @@
 [package]
-name = "laminis-editor-shell"
-description = "Slint UI shell for Laminis 3D/2D editor"
+name = "ilo-paint-shell"
+description = "Slint UI shell for IloPaint 2D/3D studio"
 version.workspace = true
 edition.workspace = true
 rust-version.workspace = true
 build = "build.rs"
 
 [dependencies]
-laminis-shell-state = { workspace = true }
+ilo-paint-state = { workspace = true }
 
 #= Origiri Frameworks
 origiri = { workspace = true }

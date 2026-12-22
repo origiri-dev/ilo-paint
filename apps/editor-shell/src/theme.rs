@@ -1,11 +1,34 @@
 //! Native OS theme resolution and live-watch glue between `origiri-theme`
 //! and Slint's shared `Tokens` global (`@origiri/tokens.slint`).
 
+use std::sync::atomic::{AtomicBool, Ordering};
+
 use origiri_theme::os::{ColorScheme, OsTheme, Watch};
 use origiri_theme::{ResolvedTheme, Rgba, ThemeSettings};
+use origiri_windows::backdrop::{self, Backdrop};
+use slint::winit_030::WinitWindowAccessor;
+use slint::winit_030::winit::window::WindowAttributes;
 use slint::{Color, ComponentHandle};
 
 use crate::{AppWindow, Tokens};
+
+/// Set once a window was created transparent for the system backdrop ([`window_attributes`]).
+static TRANSPARENT_WINDOWS: AtomicBool = AtomicBool::new(false);
+
+/// Reports whether the main window shows a transparent system backdrop (Mica).
+pub fn backdrop_active() -> bool {
+    TRANSPARENT_WINDOWS.load(Ordering::Relaxed) && backdrop::is_supported()
+}
+
+/// Configures newly created winit windows for transparency when a system backdrop is supported.
+pub fn window_attributes(attributes: WindowAttributes) -> WindowAttributes {
+    if backdrop::is_supported() {
+        TRANSPARENT_WINDOWS.store(true, Ordering::Relaxed);
+        attributes.with_transparent(true)
+    } else {
+        attributes
+    }
+}
 
 fn to_slint_color(rgba: Rgba) -> Color {
     Color::from_argb_u8(rgba.a, rgba.r, rgba.g, rgba.b)
@@ -22,6 +45,7 @@ pub fn settings_from_os(os: &OsTheme) -> ThemeSettings {
         variant: variant.to_string(),
         accent: os.accent,
         preset_override: os.full_palette,
+        backdrop: backdrop_active(),
         ..ThemeSettings::default()
     }
 }
@@ -50,10 +74,34 @@ pub fn apply_settings(app: &AppWindow, settings: &ThemeSettings) {
     apply_resolved(app, &origiri_theme::resolve(settings));
 }
 
+fn apply_backdrop(app: &AppWindow, is_dark: bool) {
+    if !backdrop_active() {
+        return;
+    }
+    let weak = app.as_weak();
+    let spawned = slint::spawn_local(async move {
+        let Some(window) = weak.upgrade() else {
+            return;
+        };
+        match window.window().winit_window().await {
+            Ok(native) => {
+                if let Err(err) = backdrop::apply(&*native, Backdrop::Mica, is_dark) {
+                    eprintln!("[laminis] system backdrop: {err}");
+                }
+            }
+            Err(err) => eprintln!("[laminis] system backdrop: no native window: {err}"),
+        }
+    });
+    if let Err(err) = spawned {
+        eprintln!("[laminis] system backdrop: {err}");
+    }
+}
+
 /// Detects the current OS appearance and applies it as the Native theme.
 pub fn apply_native(app: &AppWindow) {
     let os = origiri_theme::os::detect();
     apply_settings(app, &settings_from_os(&os));
+    apply_backdrop(app, os.color_scheme == ColorScheme::Dark);
 }
 
 /// Starts watching OS appearance changes and reapplies the Native theme on the
@@ -65,6 +113,7 @@ pub fn watch_native(app: &AppWindow) -> Option<Watch> {
         let _ = slint::invoke_from_event_loop(move || {
             if let Some(app) = weak.upgrade() {
                 apply_settings(&app, &settings_from_os(&os));
+                apply_backdrop(&app, os.color_scheme == ColorScheme::Dark);
             }
         });
     }) {
