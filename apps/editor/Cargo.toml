@@ -20,6 +20,7 @@ laminis-tablet  = { workspace = true }
 
 #= Origiri Frameworks
 origiri           = { workspace = true }
+origiri-appearance = { workspace = true }
 origiri-keyboard  = { workspace = true }
 origiri-panes     = { workspace = true }
 origiri-shortcuts = { workspace = true }

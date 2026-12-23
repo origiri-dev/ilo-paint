@@ -16,10 +16,10 @@ unsafe_op_in_unsafe_fn = "deny"
 
 [dependencies]
 origiri               = { workspace = true }
+origiri-appearance    = { workspace = true }
 origiri-installer     = { workspace = true }
 origiri-installer-msi = { workspace = true }
 origiri-theme         = { workspace = true }
-origiri-windows       = { workspace = true }
 rfd                   = { workspace = true }
 # Lightweight software-rendered Slint configuration (does not link Skia or wgpu).
 slint = { version = "1.19", default-features = false, features = [

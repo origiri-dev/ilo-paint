@@ -5,76 +5,66 @@
 
 use std::path::PathBuf;
 
-use origiri::NamedColorToken;
+use origiri_appearance::NamedToken;
 use origiri_hyohon::{Condition, Hyohon, Interaction, Matrix, Scale, Stage, Value, observe};
-use origiri_theme::ThemeSettings;
+use origiri_theme::{Environment, Mode, ThemeSettings};
 use slint::{Brush, Color};
 
+/// The default Origiri look in one mode, pushed onto the specimen's exported
+/// `Tokens`.
 struct OrigiriTheme {
-    variant: &'static str,
+    mode: Mode,
 }
 
 impl OrigiriTheme {
     fn light_and_dark() -> [OrigiriTheme; 2] {
         [
-            OrigiriTheme { variant: "dark" },
-            OrigiriTheme { variant: "light" },
+            OrigiriTheme { mode: Mode::Dark },
+            OrigiriTheme { mode: Mode::Light },
         ]
     }
 }
 
 impl Condition for OrigiriTheme {
+    /// Names the golden files (`@dark`, `@light`).
     fn label(&self) -> String {
-        self.variant.to_string()
+        match self.mode {
+            Mode::Dark => "dark",
+            Mode::Light => "light",
+            Mode::System => "system",
+        }
+        .to_string()
     }
 
     fn prepare(&self, stage: &mut Stage) -> Result<(), String> {
         let settings = ThemeSettings {
-            variant: self.variant.to_string(),
+            mode: self.mode,
             ..ThemeSettings::default()
         };
-        let resolved = origiri_theme::resolve(&settings);
-        let to_color =
-            |rgba: origiri_theme::Rgba| Color::from_argb_u8(rgba.a, rgba.r, rgba.g, rgba.b);
-        let brush = |rgba| Value::Brush(Brush::SolidColor(to_color(rgba)));
-        for (name, token) in origiri::color_tokens_by_name!(resolved.colors) {
-            let value = match token {
-                NamedColorToken::Color(rgba) => brush(rgba),
-                NamedColorToken::Ground(colors) => Value::Struct(
-                    colors
-                        .into_iter()
-                        .map(|(field, rgba)| (field, brush(rgba)))
-                        .collect(),
-                ),
-            };
-            stage.set_global("Tokens", &name, value)?;
+        let resolved = origiri_theme::resolve(&settings, &Environment::default());
+        for (name, token) in origiri_appearance::named_tokens(&resolved) {
+            stage.set_global("Tokens", &name, token_value(token))?;
         }
-        stage.set_global(
-            "Tokens",
-            "corner-radius",
-            Value::Number(f64::from(resolved.shape.corner_radius_px)),
-        )?;
-        stage.set_global(
-            "Tokens",
-            "border-width",
-            Value::Number(f64::from(resolved.shape.border_width_px)),
-        )?;
-        stage.set_global(
-            "Tokens",
-            "spacing-small",
-            Value::Number(f64::from(resolved.spacing.small_px)),
-        )?;
-        stage.set_global(
-            "Tokens",
-            "spacing-medium",
-            Value::Number(f64::from(resolved.spacing.medium_px)),
-        )?;
-        stage.set_global(
-            "Tokens",
-            "spacing-large",
-            Value::Number(f64::from(resolved.spacing.large_px)),
-        )?;
         Ok(())
+    }
+}
+
+/// A named token as the value a specimen stage takes.
+fn token_value(token: NamedToken) -> Value {
+    let brush = |rgba: origiri_theme::Rgba| {
+        Value::Brush(Brush::SolidColor(Color::from_argb_u8(
+            rgba.a, rgba.r, rgba.g, rgba.b,
+        )))
+    };
+    match token {
+        NamedToken::Color(rgba) => brush(rgba),
+        NamedToken::Ground(colors) => Value::Struct(
+            colors
+                .into_iter()
+                .map(|(field, rgba)| (field, brush(rgba)))
+                .collect(),
+        ),
+        NamedToken::Number(value) => Value::Number(value),
     }
 }
 

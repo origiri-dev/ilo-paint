@@ -2703,6 +2703,7 @@ dependencies = [
  "laminis-tablet",
  "mimalloc",
  "origiri",
+ "origiri-appearance",
  "origiri-keyboard",
  "origiri-panes",
  "origiri-shortcuts",
@@ -2717,11 +2718,11 @@ name = "ilo-paint-installer"
 version = "0.1.0"
 dependencies = [
  "origiri",
+ "origiri-appearance",
  "origiri-build",
  "origiri-installer",
  "origiri-installer-msi",
  "origiri-theme",
- "origiri-windows",
  "rfd",
  "slint",
  "slint-build",
@@ -2733,6 +2734,7 @@ version = "0.1.0"
 dependencies = [
  "ilo-paint-state",
  "origiri",
+ "origiri-appearance",
  "origiri-build",
  "origiri-hyohon",
  "origiri-hyohon-lint",
@@ -2741,7 +2743,6 @@ dependencies = [
  "origiri-shortcuts",
  "origiri-shortcuts-view",
  "origiri-theme",
- "origiri-windows",
  "slint",
  "slint-build",
 ]
@@ -4155,12 +4156,23 @@ dependencies = [
 [[package]]
 name = "origiri"
 version = "0.1.0"
-source = "git+https://github.com/kakusika/origiri-frameworks.git#aa001f1729a7605c93d215a0f693c027ac80fe11"
+source = "git+https://github.com/origiri-dev/origiri-frameworks.git#c2813436e2011f84d1328bfcfa032eb2bcd822b6"
+
+[[package]]
+name = "origiri-appearance"
+version = "0.1.0"
+source = "git+https://github.com/origiri-dev/origiri-frameworks.git#c2813436e2011f84d1328bfcfa032eb2bcd822b6"
+dependencies = [
+ "origiri",
+ "origiri-theme",
+ "origiri-windows",
+ "slint",
+]
 
 [[package]]
 name = "origiri-build"
 version = "0.1.0"
-source = "git+https://github.com/kakusika/origiri-frameworks.git#aa001f1729a7605c93d215a0f693c027ac80fe11"
+source = "git+https://github.com/origiri-dev/origiri-frameworks.git#c2813436e2011f84d1328bfcfa032eb2bcd822b6"
 dependencies = [
  "origiri",
  "origiri-icons",
@@ -4170,7 +4182,7 @@ dependencies = [
 [[package]]
 name = "origiri-hyohon"
 version = "0.1.0"
-source = "git+https://github.com/kakusika/origiri-frameworks.git#aa001f1729a7605c93d215a0f693c027ac80fe11"
+source = "git+https://github.com/origiri-dev/origiri-frameworks.git#c2813436e2011f84d1328bfcfa032eb2bcd822b6"
 dependencies = [
  "i-slint-backend-testing",
  "i-slint-core",
@@ -4183,7 +4195,7 @@ dependencies = [
 [[package]]
 name = "origiri-hyohon-lint"
 version = "0.1.0"
-source = "git+https://github.com/kakusika/origiri-frameworks.git#aa001f1729a7605c93d215a0f693c027ac80fe11"
+source = "git+https://github.com/origiri-dev/origiri-frameworks.git#c2813436e2011f84d1328bfcfa032eb2bcd822b6"
 dependencies = [
  "i-slint-compiler",
 ]
@@ -4191,7 +4203,7 @@ dependencies = [
 [[package]]
 name = "origiri-icons"
 version = "0.1.0"
-source = "git+https://github.com/kakusika/origiri-frameworks.git#aa001f1729a7605c93d215a0f693c027ac80fe11"
+source = "git+https://github.com/origiri-dev/origiri-frameworks.git#c2813436e2011f84d1328bfcfa032eb2bcd822b6"
 dependencies = [
  "flate2",
 ]
@@ -4199,12 +4211,12 @@ dependencies = [
 [[package]]
 name = "origiri-installer"
 version = "0.1.0"
-source = "git+https://github.com/kakusika/origiri-frameworks.git#aa001f1729a7605c93d215a0f693c027ac80fe11"
+source = "git+https://github.com/origiri-dev/origiri-frameworks.git#c2813436e2011f84d1328bfcfa032eb2bcd822b6"
 
 [[package]]
 name = "origiri-installer-msi"
 version = "0.1.0"
-source = "git+https://github.com/kakusika/origiri-frameworks.git#aa001f1729a7605c93d215a0f693c027ac80fe11"
+source = "git+https://github.com/origiri-dev/origiri-frameworks.git#c2813436e2011f84d1328bfcfa032eb2bcd822b6"
 dependencies = [
  "origiri-installer",
  "windows-sys 0.61.2",
@@ -4213,7 +4225,7 @@ dependencies = [
 [[package]]
 name = "origiri-keyboard"
 version = "0.1.0"
-source = "git+https://github.com/kakusika/origiri-frameworks.git#aa001f1729a7605c93d215a0f693c027ac80fe11"
+source = "git+https://github.com/origiri-dev/origiri-frameworks.git#c2813436e2011f84d1328bfcfa032eb2bcd822b6"
 dependencies = [
  "serde",
  "serde_json",
@@ -4222,7 +4234,7 @@ dependencies = [
 [[package]]
 name = "origiri-panes"
 version = "0.1.0"
-source = "git+https://github.com/kakusika/origiri-frameworks.git#aa001f1729a7605c93d215a0f693c027ac80fe11"
+source = "git+https://github.com/origiri-dev/origiri-frameworks.git#c2813436e2011f84d1328bfcfa032eb2bcd822b6"
 dependencies = [
  "serde",
  "serde_json",
@@ -4231,7 +4243,7 @@ dependencies = [
 [[package]]
 name = "origiri-shortcuts"
 version = "0.1.0"
-source = "git+https://github.com/kakusika/origiri-frameworks.git#aa001f1729a7605c93d215a0f693c027ac80fe11"
+source = "git+https://github.com/origiri-dev/origiri-frameworks.git#c2813436e2011f84d1328bfcfa032eb2bcd822b6"
 dependencies = [
  "serde",
  "serde_json",
@@ -4240,7 +4252,7 @@ dependencies = [
 [[package]]
 name = "origiri-shortcuts-view"
 version = "0.1.0"
-source = "git+https://github.com/kakusika/origiri-frameworks.git#aa001f1729a7605c93d215a0f693c027ac80fe11"
+source = "git+https://github.com/origiri-dev/origiri-frameworks.git#c2813436e2011f84d1328bfcfa032eb2bcd822b6"
 dependencies = [
  "origiri-keyboard",
  "origiri-shortcuts",
@@ -4249,7 +4261,7 @@ dependencies = [
 [[package]]
 name = "origiri-theme"
 version = "0.1.0"
-source = "git+https://github.com/kakusika/origiri-frameworks.git#aa001f1729a7605c93d215a0f693c027ac80fe11"
+source = "git+https://github.com/origiri-dev/origiri-frameworks.git#c2813436e2011f84d1328bfcfa032eb2bcd822b6"
 dependencies = [
  "block2 0.6.2",
  "dark-light",
@@ -4268,7 +4280,7 @@ dependencies = [
 [[package]]
 name = "origiri-viewport"
 version = "0.1.0"
-source = "git+https://github.com/kakusika/origiri-frameworks.git#aa001f1729a7605c93d215a0f693c027ac80fe11"
+source = "git+https://github.com/origiri-dev/origiri-frameworks.git#c2813436e2011f84d1328bfcfa032eb2bcd822b6"
 dependencies = [
  "anyhow",
  "ash",
@@ -4281,7 +4293,7 @@ dependencies = [
 [[package]]
 name = "origiri-windows"
 version = "0.1.0"
-source = "git+https://github.com/kakusika/origiri-frameworks.git#aa001f1729a7605c93d215a0f693c027ac80fe11"
+source = "git+https://github.com/origiri-dev/origiri-frameworks.git#c2813436e2011f84d1328bfcfa032eb2bcd822b6"
 dependencies = [
  "raw-window-handle",
  "windows-sys 0.61.2",

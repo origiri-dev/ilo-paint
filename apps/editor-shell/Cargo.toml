@@ -11,12 +11,12 @@ ilo-paint-state = { workspace = true }
 
 #= Origiri Frameworks
 origiri                = { workspace = true }
+origiri-appearance     = { workspace = true }
 origiri-keyboard       = { workspace = true }
 origiri-panes          = { workspace = true }
 origiri-shortcuts      = { workspace = true }
 origiri-shortcuts-view = { workspace = true }
 origiri-theme          = { workspace = true }
-origiri-windows        = { workspace = true }
 
 #= Crates.io
 slint = { workspace = true }

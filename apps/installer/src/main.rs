@@ -107,8 +107,8 @@ fn main() -> Result<(), slint::PlatformError> {
 
     theme::configure_backend();
     let window = InstallerWindow::new()?;
-    theme::apply_system(&window);
-    let _theme_watch = theme::follow_system(&window);
+    let appearance = theme::Appearance::new(theme::native());
+    appearance.attach(&window);
 
     push_ui(&window, &session, backend.as_ref());
     let session_cell = Arc::new(Mutex::new(session));

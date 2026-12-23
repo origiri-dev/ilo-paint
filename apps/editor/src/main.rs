@@ -1284,12 +1284,12 @@ fn main() -> Result<()> {
         .require_wgpu_30(slint::wgpu_30::WGPUConfiguration::Automatic(
             ViewportBridge::recommended_wgpu_settings(),
         ))
-        .with_winit_window_attributes_hook(ilo_paint_shell::theme::window_attributes)
+        .with_winit_window_attributes_hook(origiri_appearance::window_attributes)
         .select()?;
 
     let app = AppWindow::new()?;
-    ilo_paint_shell::theme::apply_native(&app);
-    let _theme_watch = ilo_paint_shell::theme::watch_native(&app);
+    let appearance = ilo_paint_shell::theme::Appearance::new(ilo_paint_shell::theme::native());
+    appearance.attach(&app);
 
     let current_doc_path: Arc<Mutex<Option<PathBuf>>> = Arc::new(Mutex::new(None));
     let async_file_events: Arc<Mutex<Vec<CanvasEvent>>> = Arc::new(Mutex::new(Vec::new()));
