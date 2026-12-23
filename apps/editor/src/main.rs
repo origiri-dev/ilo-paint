@@ -43,23 +43,6 @@ use slint::{ComponentHandle, Model, ModelRc, VecModel};
 
 const NAV_THUMB_SIZE: u32 = 192;
 
-static DIAG_LOG_PATH: std::sync::OnceLock<PathBuf> = std::sync::OnceLock::new();
-static DIAG_EVENT_COUNT: std::sync::atomic::AtomicU32 = std::sync::atomic::AtomicU32::new(0);
-
-fn init_diag_log(path: PathBuf) {
-    let _ = std::fs::write(&path, b"[ilo-paint] startup\n");
-    let _ = DIAG_LOG_PATH.set(path);
-}
-
-fn diag_log(msg: &str) {
-    if let Some(path) = DIAG_LOG_PATH.get()
-        && let Ok(mut f) = std::fs::OpenOptions::new().create(true).append(true).open(path)
-    {
-        use std::io::Write;
-        let _ = writeln!(f, "{msg}");
-    }
-}
-
 fn filter_params_to_ui(p: FilterParams) -> (f32, f32, f32) {
     match p.kind {
         FilterKind::HueSaturation => (p.p0, p.p1 * 100.0, p.p2 * 100.0),
@@ -1235,7 +1218,6 @@ fn main() -> Result<()> {
         if let Err(err) = paths.ensure_dirs() {
             eprintln!("[laminis] Failed to initialize user data directories: {err}");
         }
-        init_diag_log(paths.cache_dir.join("ilo-paint.log"));
     }
     let brushes_dir = app_paths.as_ref().map(|p| p.brushes_dir());
     let workspace_path = app_paths.as_ref().map(|p| p.workspace_path());
@@ -1475,21 +1457,16 @@ fn main() -> Result<()> {
         };
         match state {
             slint::RenderingState::RenderingSetup => {
-                device.on_uncaptured_error(Arc::new(|err| {
-                    diag_log(&format!("[wgpu uncaptured error] {err}"));
-                }));
                 if let Some(app) = notifier_app.upgrade() {
                     let window_handle = Arc::new(app.window().window_handle());
                     match TabletManager::new_from_window(&window_handle) {
                         Ok(mgr) => {
                             eprintln!("[laminis] Native pen tablet backend connected");
-                            diag_log("[tablet] Native pen tablet backend connected");
                             *notifier_tablet.borrow_mut() = mgr;
                             app.set_tablet_info("Tablet: Native".into());
                         }
                         Err(err) => {
                             eprintln!("[laminis] Native pen tablet unavailable ({err}), fallback active");
-                            diag_log(&format!("[tablet] Native pen tablet unavailable: {err}"));
                             app.set_tablet_info("Tablet: Fallback".into());
                         }
                     }
@@ -1638,9 +1615,6 @@ fn main() -> Result<()> {
                                 };
                                 let input = StrokeInput::new(canvas_pos, pressure, cg.start_time.elapsed()).with_tilt(tilt);
                                 let dabs = cg.pipeline.start(input);
-                                if DIAG_EVENT_COUNT.fetch_add(1, std::sync::atomic::Ordering::Relaxed) < 16 {
-                                    diag_log(&format!("[stroke_start] pos={pos:?} dabs={}", dabs.len()));
-                                }
                                 let smudge_rate = cg.pipeline.settings().smudge_rate;
                                 let color_rate = cg.pipeline.settings().color_rate;
                                 cg.canvas.render_dabs_with_smudge(device, queue, &mut encoder, &dabs, smudge_rate, color_rate);
@@ -2950,14 +2924,7 @@ fn main() -> Result<()> {
                             let frame = cg.bridge.begin_frame(device);
                             let view = frame.view();
                             cg.canvas.composite(device, queue, &mut encoder, &view);
-                            let submitted = frame.submit(encoder, queue)?;
-                            if DIAG_EVENT_COUNT.load(std::sync::atomic::Ordering::Relaxed) < 20 {
-                                diag_log(&format!(
-                                    "[frame] did_paint={did_paint} image_updated={}",
-                                    submitted.is_some()
-                                ));
-                            }
-                            if let Some(image) = submitted {
+                            if let Some(image) = frame.submit(encoder, queue)? {
                                 if let Some(app) = notifier_app.upgrade() {
                                     app.set_canvas_image(image);
                                 }
@@ -2965,7 +2932,6 @@ fn main() -> Result<()> {
                             Ok(())
                         })();
                         if let Err(err) = res {
-                            diag_log(&format!("[error] canvas composite failed: {err:#}"));
                             eprintln!("laminis: canvas composite failed: {err:#}");
                         }
                     } else {

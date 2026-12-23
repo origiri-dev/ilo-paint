@@ -14,17 +14,16 @@ edition = "2024"
 rust-version = "1.95"
 
 [workspace.dependencies]
-#= Internal
+# --- Internal ---
 ilo-paint-shell = { path = "apps/editor-shell" }
 ilo-paint-state = { path = "crates/shell-state" }
 
-#= Laminis Engine
+# --- Laminis Engine ---
 laminis-brush = { git = "https://github.com/origiri-dev/laminis.git" }
 laminis-canvas = { git = "https://github.com/origiri-dev/laminis.git" }
 laminis-project = { git = "https://github.com/origiri-dev/laminis.git" }
 laminis-tablet = { git = "https://github.com/origiri-dev/laminis.git" }
-
-#= Origiri Frameworks
+# --- Origiri ---
 origiri = { git = "https://github.com/kakusika/origiri-frameworks.git" }
 origiri-build = { git = "https://github.com/kakusika/origiri-frameworks.git" }
 origiri-hyohon = { git = "https://github.com/kakusika/origiri-frameworks.git" }
@@ -38,8 +37,7 @@ origiri-shortcuts-view = { git = "https://github.com/kakusika/origiri-frameworks
 origiri-theme = { git = "https://github.com/kakusika/origiri-frameworks.git", features = ["os"] }
 origiri-viewport = { git = "https://github.com/kakusika/origiri-frameworks.git" }
 origiri-windows = { git = "https://github.com/kakusika/origiri-frameworks.git", features = ["backdrop"] }
-
-#= Crates.io
+# --- Crates.io ---
 anyhow = "1"
 directories = "6.0"
 glam = { version = "0.33", features = ["serde"] }
