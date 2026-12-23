@@ -528,7 +528,7 @@ dependencies = [
  "spin",
  "wasm-bindgen",
  "wasm-bindgen-futures",
- "windows-sys 0.61.2",
+ "windows-sys 0.59.0",
 ]
 
 [[package]]
@@ -1215,7 +1215,7 @@ dependencies = [
  "libc",
  "option-ext",
  "redox_users",
- "windows-sys 0.61.2",
+ "windows-sys 0.59.0",
 ]
 
 [[package]]
@@ -1439,7 +1439,7 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "39cab71617ae0d63f51a36d69f866391735b51691dbda63cf6f96d042b63efeb"
 dependencies = [
  "libc",
- "windows-sys 0.61.2",
+ "windows-sys 0.52.0",
 ]
 
 [[package]]
@@ -3049,7 +3049,7 @@ dependencies = [
 [[package]]
 name = "laminis-brush"
 version = "0.1.0"
-source = "git+https://github.com/origiri-dev/laminis.git#928ce9607ef74a7e414521fe0378eba7f0ad23f8"
+source = "git+https://github.com/origiri-dev/laminis.git#6d190bbd133602a310c249ab2c3d786b7d4e918a"
 dependencies = [
  "bytemuck",
  "glam 0.33.12",
@@ -3060,7 +3060,7 @@ dependencies = [
 [[package]]
 name = "laminis-canvas"
 version = "0.1.0"
-source = "git+https://github.com/origiri-dev/laminis.git#928ce9607ef74a7e414521fe0378eba7f0ad23f8"
+source = "git+https://github.com/origiri-dev/laminis.git#6d190bbd133602a310c249ab2c3d786b7d4e918a"
 dependencies = [
  "anyhow",
  "bytemuck",
@@ -3072,7 +3072,7 @@ dependencies = [
 [[package]]
 name = "laminis-core"
 version = "0.1.0"
-source = "git+https://github.com/origiri-dev/laminis.git#928ce9607ef74a7e414521fe0378eba7f0ad23f8"
+source = "git+https://github.com/origiri-dev/laminis.git#6d190bbd133602a310c249ab2c3d786b7d4e918a"
 dependencies = [
  "anyhow",
  "bevy_ecs",
@@ -3084,7 +3084,7 @@ dependencies = [
 [[package]]
 name = "laminis-project"
 version = "0.1.0"
-source = "git+https://github.com/origiri-dev/laminis.git#928ce9607ef74a7e414521fe0378eba7f0ad23f8"
+source = "git+https://github.com/origiri-dev/laminis.git#6d190bbd133602a310c249ab2c3d786b7d4e918a"
 dependencies = [
  "anyhow",
  "glam 0.33.12",
@@ -3103,7 +3103,7 @@ dependencies = [
 [[package]]
 name = "laminis-scene"
 version = "0.1.0"
-source = "git+https://github.com/origiri-dev/laminis.git#928ce9607ef74a7e414521fe0378eba7f0ad23f8"
+source = "git+https://github.com/origiri-dev/laminis.git#6d190bbd133602a310c249ab2c3d786b7d4e918a"
 dependencies = [
  "bevy_ecs",
  "glam 0.33.12",
@@ -3113,7 +3113,7 @@ dependencies = [
 [[package]]
 name = "laminis-tablet"
 version = "0.1.0"
-source = "git+https://github.com/origiri-dev/laminis.git#928ce9607ef74a7e414521fe0378eba7f0ad23f8"
+source = "git+https://github.com/origiri-dev/laminis.git#6d190bbd133602a310c249ab2c3d786b7d4e918a"
 dependencies = [
  "glam 0.33.12",
  "octotablet",
@@ -3495,7 +3495,7 @@ dependencies = [
  "objc2-foundation 0.3.2",
  "png",
  "thiserror 2.0.21",
- "windows-sys 0.61.2",
+ "windows-sys 0.60.2",
 ]
 
 [[package]]
@@ -5027,7 +5027,7 @@ dependencies = [
  "errno",
  "libc",
  "linux-raw-sys 0.12.1",
- "windows-sys 0.61.2",
+ "windows-sys 0.52.0",
 ]
 
 [[package]]
@@ -5463,7 +5463,7 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "6c82ecb6d3ec0fdcb95f7888314ae961077031c05fb6977ed0f27dab5433f17b"
 dependencies = [
  "libc",
- "windows-sys 0.61.2",
+ "windows-sys 0.60.2",
 ]
 
 [[package]]
@@ -5686,7 +5686,7 @@ dependencies = [
  "getrandom 0.4.3",
  "once_cell",
  "rustix 1.1.5",
- "windows-sys 0.61.2",
+ "windows-sys 0.52.0",
 ]
 
 [[package]]
@@ -5996,7 +5996,7 @@ checksum = "f2f6fb2847f6742cd76af783a2a2c49e9375d0a111c7bef6f71cd9e738c72d6e"
 dependencies = [
  "memoffset",
  "tempfile",
- "windows-sys 0.61.2",
+ "windows-sys 0.60.2",
 ]
 
 [[package]]
@@ -6662,7 +6662,7 @@ version = "0.1.11"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "c2a7b1c03c876122aa43f3020e6c3c3ee5c05081c9a00739faf7503aeba10d22"
 dependencies = [
- "windows-sys 0.61.2",
+ "windows-sys 0.48.0",
 ]
 
 [[package]]
@@ -7127,7 +7127,7 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "7d6f32a0ff4a9f6f01231eb2059cc85479330739333e0e58cadf03b6af2cca10"
 dependencies = [
  "cfg-if",
- "windows-sys 0.61.2",
+ "windows-sys 0.59.0",
 ]
 
 [[package]]
