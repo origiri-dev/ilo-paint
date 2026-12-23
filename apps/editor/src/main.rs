@@ -283,7 +283,8 @@ impl CanvasGpu {
         let Some(next_canvas) = self.documents[index].stored_canvas.take() else {
             return;
         };
-        let prev_canvas = std::mem::replace(&mut self.canvas, next_canvas);
+        let mut prev_canvas = std::mem::replace(&mut self.canvas, next_canvas);
+        prev_canvas.trim_memory();
         self.documents[prev].stored_canvas = Some(prev_canvas);
 
         self.active_doc_idx = index;
@@ -310,7 +311,8 @@ impl CanvasGpu {
         self.documents[prev].dirty = self.document_dirty;
         self.documents[prev].autosave_needed = self.autosave_needed;
         self.documents[prev].transform_params = self.transform_params;
-        let prev_canvas = std::mem::replace(&mut self.canvas, new_canvas);
+        let mut prev_canvas = std::mem::replace(&mut self.canvas, new_canvas);
+        prev_canvas.trim_memory();
         self.documents[prev].stored_canvas = Some(prev_canvas);
 
         let id = self.next_doc_id;
