@@ -34,9 +34,8 @@ impl Condition for OrigiriTheme {
             ..ThemeSettings::default()
         };
         let resolved = origiri_theme::resolve(&settings);
-        let to_color = |rgba: origiri_theme::Rgba| {
-            Color::from_argb_u8(rgba.a, rgba.r, rgba.g, rgba.b)
-        };
+        let to_color =
+            |rgba: origiri_theme::Rgba| Color::from_argb_u8(rgba.a, rgba.r, rgba.g, rgba.b);
         let brush = |rgba| Value::Brush(Brush::SolidColor(to_color(rgba)));
         for (name, token) in origiri::color_tokens_by_name!(resolved.colors) {
             let value = match token {

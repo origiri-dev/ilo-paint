@@ -1,22 +1,22 @@
 [package]
-name = "ilo-paint-state"
-version.workspace = true
-edition.workspace = true
+name                   = "ilo-paint-state"
+version.workspace      = true
+edition.workspace      = true
 rust-version.workspace = true
 
 [dependencies]
 #= Internal
-laminis-brush = { workspace = true }
+laminis-brush  = { workspace = true }
 laminis-canvas = { workspace = true }
 laminis-tablet = { workspace = true }
 
 #= Origiri Frameworks
-origiri-panes = { workspace = true }
+origiri-panes     = { workspace = true }
 origiri-shortcuts = { workspace = true }
 
 #= Crates.io
-anyhow = { workspace = true }
+anyhow      = { workspace = true }
 directories = { workspace = true }
-glam = { workspace = true }
-serde = { workspace = true }
-serde_json = { workspace = true }
+glam        = { workspace = true }
+serde       = { workspace = true }
+serde_json  = { workspace = true }

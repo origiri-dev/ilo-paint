@@ -13,8 +13,8 @@ $macro.generated_by(self::path)
 
 ==[ Documentation Policy ]
 
--| All Markdown files (`README.md`, `AGENTS.md`, `CONTRIBUTING.md`, etc.) are generated build artifacts.
- | Never edit `.md` files directly.
+-[ All Markdown files (`README.md`, `AGENTS.md`, `CONTRIBUTING.md`, etc.) are generated build artifacts.
+   Never edit `.md` files directly. ]
 -| Always edit the source `.tmt` files under @dir(tmtroot/).
 -| Run `just docs` (or `tomet export .`) to regenerate Markdown files, and verify with `just docs-check`.
 
@@ -40,8 +40,9 @@ Use the affected app, crate, or subsystem as the scope:
 -| **Tooling / Infra**: `nix`, `deps`, `docs`
 
 @callout(tip)
-| If a change spans multiple components or the whole workspace,
-| omit the scope or use a broad category (e.g. `refactor(crates): ...` or `chore: update dependencies`).
+[ If a change spans multiple components or the whole workspace,
+  omit the scope or use a broad category (e.g. `refactor(crates): ...` or `chore: update dependencies`).
+]
 
 ==[ Clean Commits Policy ]
 

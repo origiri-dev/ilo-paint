@@ -1,5 +1,10 @@
 import { Tokens, Ground } from "@origiri/tokens.slint";
-import { IconButton, ScrollableTabBar, Separator, TabItem } from "@origiri/widgets.slint";
+import {
+    IconButton,
+    ScrollableTabBar,
+    Separator,
+    TabItem,
+} from "@origiri/widgets.slint";
 import { TablerIcons } from "@origiri-icons/icons.slint";
 
 // Clean, uncluttered 2D illustration canvas viewport with an origiri ScrollableTabBar
@@ -298,7 +303,6 @@ export component CanvasPane inherits Rectangle {
                         root.canvas-transform-drag(dx_f, dy_f, 0.0, 0.0);
                     }
                 }
-
                 last-x = self.mouse-x;
                 last-y = self.mouse-y;
             }

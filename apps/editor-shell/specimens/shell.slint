@@ -7,7 +7,6 @@ import { LayersPane } from "../ui/layers_pane.slint";
 import { CanvasPane } from "../ui/canvas_pane.slint";
 
 export { Tokens }
-
 export component ToolStripSpecimen inherits Window {
     preferred-width: 64px;
     preferred-height: 680px;
@@ -29,9 +28,51 @@ export component LayersPaneSpecimen inherits Window {
         width: 100%;
         height: 100%;
         layer-rows: [
-            { stack_index: 2, name: "Folder", visible: true, opacity: 1.0, blend_mode: "Normal", alpha_lock: false, clip_to_below: false, reference: false, locked: false, active: false, is_folder: true, expanded: true, depth: 0 },
-            { stack_index: 1, name: "Lineart", visible: true, opacity: 1.0, blend_mode: "Multiply", alpha_lock: false, clip_to_below: false, reference: false, locked: false, active: true, is_folder: false, expanded: false, depth: 1 },
-            { stack_index: 0, name: "Background", visible: true, opacity: 1.0, blend_mode: "Normal", alpha_lock: false, clip_to_below: false, reference: false, locked: true, active: false, is_folder: false, expanded: false, depth: 0 },
+            {
+                stack_index: 2,
+                name: "Folder",
+                visible: true,
+                opacity: 1.0,
+                blend_mode: "Normal",
+                alpha_lock: false,
+                clip_to_below: false,
+                reference: false,
+                locked: false,
+                active: false,
+                is_folder: true,
+                expanded: true,
+                depth: 0
+            },
+            {
+                stack_index: 1,
+                name: "Lineart",
+                visible: true,
+                opacity: 1.0,
+                blend_mode: "Multiply",
+                alpha_lock: false,
+                clip_to_below: false,
+                reference: false,
+                locked: false,
+                active: true,
+                is_folder: false,
+                expanded: false,
+                depth: 1
+            },
+            {
+                stack_index: 0,
+                name: "Background",
+                visible: true,
+                opacity: 1.0,
+                blend_mode: "Normal",
+                alpha_lock: false,
+                clip_to_below: false,
+                reference: false,
+                locked: true,
+                active: false,
+                is_folder: false,
+                expanded: false,
+                depth: 0
+            },
         ];
         active-layer-index: 1;
         active-layer-name: "Lineart";

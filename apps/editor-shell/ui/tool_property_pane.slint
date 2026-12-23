@@ -199,10 +199,12 @@ export component ToolPropertyPane inherits Rectangle {
                         text: "Flip H";
                         clicked => { root.transform-flip-h(); }
                     }
+
                     ActionButton {
                         text: "Flip V";
                         clicked => { root.transform-flip-v(); }
                     }
+
                     ActionButton {
                         text: "Reset";
                         clicked => { root.transform-reset(); }
@@ -217,6 +219,7 @@ export component ToolPropertyPane inherits Rectangle {
                         emphasis: ButtonEmphasis.primary;
                         clicked => { root.transform-commit(); }
                     }
+
                     ActionButton {
                         text: "Cancel (Esc)";
                         emphasis: ButtonEmphasis.destructive;
@@ -296,10 +299,12 @@ export component ToolPropertyPane inherits Rectangle {
                         text: "All";
                         clicked => { root.select-all-requested(); }
                     }
+
                     ActionButton {
                         text: "Invert";
                         clicked => { root.invert-selection-requested(); }
                     }
+
                     ActionButton {
                         text: "Deselect";
                         clicked => { root.deselect-requested(); }
@@ -531,7 +536,9 @@ export component ToolPropertyPane inherits Rectangle {
                     }
                 }
 
-                SectionLabel { text: "Symmetry Ruler (Shift+Y)"; }
+                SectionLabel {
+                    text: "Symmetry Ruler (Shift+Y)";
+                }
 
                 AdaptiveToggleGroup {
                     width: 100%;
@@ -580,7 +587,9 @@ export component ToolPropertyPane inherits Rectangle {
                     }
                 }
 
-                SectionLabel { text: "Perspective Ruler (Shift+P)"; }
+                SectionLabel {
+                    text: "Perspective Ruler (Shift+P)";
+                }
 
                 AdaptiveToggleGroup {
                     width: 100%;

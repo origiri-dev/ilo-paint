@@ -94,7 +94,9 @@ export component SubToolsPane inherits Rectangle {
                 clicked => { root.brush-save-requested(); }
             }
 
-            Rectangle { horizontal-stretch: 1; }
+            Rectangle {
+                horizontal-stretch: 1;
+            }
 
             IconButton {
                 ground: Ground.surface;
@@ -106,7 +108,7 @@ export component SubToolsPane inherits Rectangle {
             }
         }
 
-        Separator {}
+        Separator { }
 
         Flickable {
             vertical-stretch: 1;

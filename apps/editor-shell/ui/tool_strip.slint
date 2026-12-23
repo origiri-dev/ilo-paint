@@ -102,7 +102,7 @@ export component ToolStrip inherits Rectangle {
                     clicked => { root.tool-selected("bucket"); }
                 }
 
-                Separator {}
+                Separator { }
 
                 // Raster Shape tools (U cycles Line / Rect / Ellipse)
                 IconButton {
@@ -132,7 +132,7 @@ export component ToolStrip inherits Rectangle {
                     clicked => { root.tool-selected("shape_ellipse"); }
                 }
 
-                Separator {}
+                Separator { }
 
                 // Selection & Transform tools
                 IconButton {
@@ -180,7 +180,7 @@ export component ToolStrip inherits Rectangle {
                     clicked => { root.transform-toggled(); }
                 }
 
-                Separator {}
+                Separator { }
 
                 // Utility & Navigation tools
                 IconButton {
@@ -212,7 +212,7 @@ export component ToolStrip inherits Rectangle {
             }
         }
 
-        Separator {}
+        Separator { }
 
         // Overlapping Main / Sub Color Swatches + Swap button (X)
         Rectangle {
@@ -284,10 +284,37 @@ export component ToolStrip inherits Rectangle {
             border-color: root.active-color-slot == "transparent" ? Tokens.accent : Tokens.on(Ground.surface).border;
             clip: true;
 
-            Rectangle { x: 2px; y: 2px; width: 6px; height: 6px; background: #cccccc; }
-            Rectangle { x: 14px; y: 2px; width: 6px; height: 6px; background: #cccccc; }
-            Rectangle { x: 8px; y: 8px; width: 6px; height: 6px; background: #cccccc; }
-            Rectangle { x: 20px; y: 8px; width: 6px; height: 6px; background: #cccccc; }
+            Rectangle {
+                x: 2px;
+                y: 2px;
+                width: 6px;
+                height: 6px;
+                background: #cccccc;
+            }
+
+            Rectangle {
+                x: 14px;
+                y: 2px;
+                width: 6px;
+                height: 6px;
+                background: #cccccc;
+            }
+
+            Rectangle {
+                x: 8px;
+                y: 8px;
+                width: 6px;
+                height: 6px;
+                background: #cccccc;
+            }
+
+            Rectangle {
+                x: 20px;
+                y: 8px;
+                width: 6px;
+                height: 6px;
+                background: #cccccc;
+            }
 
             TouchArea {
                 mouse-cursor: pointer;

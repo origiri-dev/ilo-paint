@@ -19,125 +19,337 @@ use origiri_panes::registry::{ViewDef, ViewRegistry};
 /// Events passed to the 2D canvas GPU engine.
 #[derive(Debug, Clone)]
 pub enum CanvasEvent {
-    Resize { width: u32, height: u32 },
-    StrokeStart { pos: Vec2, pressure: f32, tilt: Vec2, is_eraser: bool },
-    StrokeMove { pos: Vec2, pressure: f32, tilt: Vec2 },
-    StrokeEnd { pos: Vec2 },
-    CursorMove { pos: Vec2 },
+    Resize {
+        width: u32,
+        height: u32,
+    },
+    StrokeStart {
+        pos: Vec2,
+        pressure: f32,
+        tilt: Vec2,
+        is_eraser: bool,
+    },
+    StrokeMove {
+        pos: Vec2,
+        pressure: f32,
+        tilt: Vec2,
+    },
+    StrokeEnd {
+        pos: Vec2,
+    },
+    CursorMove {
+        pos: Vec2,
+    },
     CursorLeave,
-    Pan { delta: Vec2 },
-    Zoom { delta: f32 },
-    ZoomFactor { factor: f32 },
-    SetZoom { zoom: f32 },
-    Rotate { delta_rad: f32 },
+    Pan {
+        delta: Vec2,
+    },
+    Zoom {
+        delta: f32,
+    },
+    ZoomFactor {
+        factor: f32,
+    },
+    SetZoom {
+        zoom: f32,
+    },
+    Rotate {
+        delta_rad: f32,
+    },
     ResetRotation,
     ToggleFlipX,
     FitToViewport,
     ResetZoom100,
-    NavigatorPanTo { norm_x: f32, norm_y: f32 },
+    NavigatorPanTo {
+        norm_x: f32,
+        norm_y: f32,
+    },
     CycleBackground,
-    SelectTool { tool: ToolId },
-    StepBrushSize { delta_diameter: f32 },
-    SetActiveColor { color: [f32; 4] },
-    SetColorSlot { slot: ActiveColorSlot },
+    SelectTool {
+        tool: ToolId,
+    },
+    StepBrushSize {
+        delta_diameter: f32,
+    },
+    SetActiveColor {
+        color: [f32; 4],
+    },
+    SetColorSlot {
+        slot: ActiveColorSlot,
+    },
     SwapMainSubColor,
     ToggleTransparentColor,
     Undo,
     Redo,
-    ChangeSize { radius: f32 },
-    ChangeHardness { hardness: f32 },
-    ChangeSpacing { spacing: f32 },
-    ChangeAspectRatio { aspect_ratio: f32 },
-    ToggleIsotropic { is_isotropic: bool },
-    ChangeSmudgeRate { smudge_rate: f32 },
-    ChangeColorRate { color_rate: f32 },
-    ChangeWetEdge { wet_edge: f32 },
-    ChangeGrainDepth { grain_depth: f32 },
-    ChangeCurvePreset { preset_name: String },
-    ToggleAirbrush { enabled: bool },
-    ChangeSmoother { mode: SmoothingMode },
-    SelectBrush { id: String },
+    ChangeSize {
+        radius: f32,
+    },
+    ChangeHardness {
+        hardness: f32,
+    },
+    ChangeSpacing {
+        spacing: f32,
+    },
+    ChangeAspectRatio {
+        aspect_ratio: f32,
+    },
+    ToggleIsotropic {
+        is_isotropic: bool,
+    },
+    ChangeSmudgeRate {
+        smudge_rate: f32,
+    },
+    ChangeColorRate {
+        color_rate: f32,
+    },
+    ChangeWetEdge {
+        wet_edge: f32,
+    },
+    ChangeGrainDepth {
+        grain_depth: f32,
+    },
+    ChangeCurvePreset {
+        preset_name: String,
+    },
+    ToggleAirbrush {
+        enabled: bool,
+    },
+    ChangeSmoother {
+        mode: SmoothingMode,
+    },
+    SelectBrush {
+        id: String,
+    },
     CycleBrush,
-    DuplicateBrush { id: String },
+    DuplicateBrush {
+        id: String,
+    },
     SaveActiveBrush,
-    DeleteBrush { id: String },
-    ChangeTipKind { tip_id: String },
-    ChangeGrainKind { grain_id: String },
-    Eyedropper { pos: Vec2 },
+    DeleteBrush {
+        id: String,
+    },
+    ChangeTipKind {
+        tip_id: String,
+    },
+    ChangeGrainKind {
+        grain_id: String,
+    },
+    Eyedropper {
+        pos: Vec2,
+    },
     // Phase 5: Flood Fill, Selection Mask, & Transform
-    FloodFill { pos: Vec2 },
-    ChangeFillTolerance { tolerance: f32 },
-    ChangeFillAreaScaling { px: i32 },
-    ChangeFillGapClose { px: u32 },
-    ChangeFillReference { reference: String },
-    ChangeSelectionMode { mode: String },
-    SelectRect { start: Vec2, end: Vec2, mode_override: Option<String> },
-    SelectEllipse { start: Vec2, end: Vec2, mode_override: Option<String> },
-    LassoStart { pos: Vec2, mode_override: Option<String> },
-    LassoPoint { pos: Vec2 },
+    FloodFill {
+        pos: Vec2,
+    },
+    ChangeFillTolerance {
+        tolerance: f32,
+    },
+    ChangeFillAreaScaling {
+        px: i32,
+    },
+    ChangeFillGapClose {
+        px: u32,
+    },
+    ChangeFillReference {
+        reference: String,
+    },
+    ChangeSelectionMode {
+        mode: String,
+    },
+    SelectRect {
+        start: Vec2,
+        end: Vec2,
+        mode_override: Option<String>,
+    },
+    SelectEllipse {
+        start: Vec2,
+        end: Vec2,
+        mode_override: Option<String>,
+    },
+    LassoStart {
+        pos: Vec2,
+        mode_override: Option<String>,
+    },
+    LassoPoint {
+        pos: Vec2,
+    },
     LassoEnd,
-    MagicWand { pos: Vec2, mode_override: Option<String> },
+    MagicWand {
+        pos: Vec2,
+        mode_override: Option<String>,
+    },
     SelectAll,
     Deselect,
     InvertSelection,
     DeleteSelected,
-    TickMarchingAnts { dt: f32 },
+    TickMarchingAnts {
+        dt: f32,
+    },
     BeginTransform,
-    TransformDragDelta { dx: f32, dy: f32, scale_delta: f32, rot_delta_rad: f32 },
-    SetTransformParams { tx: f32, ty: f32, scale_x: f32, scale_y: f32, rotation_deg: f32 },
+    TransformDragDelta {
+        dx: f32,
+        dy: f32,
+        scale_delta: f32,
+        rot_delta_rad: f32,
+    },
+    SetTransformParams {
+        tx: f32,
+        ty: f32,
+        scale_x: f32,
+        scale_y: f32,
+        rotation_deg: f32,
+    },
     TransformFlipH,
     TransformFlipV,
     TransformReset,
     CommitTransform,
     CancelTransform,
-    BeginFilter { kind: String },
-    UpdateFilter { kind: String, p0: f32, p1: f32, p2: f32 },
+    BeginFilter {
+        kind: String,
+    },
+    UpdateFilter {
+        kind: String,
+        p0: f32,
+        p1: f32,
+        p2: f32,
+    },
     CommitFilter,
     CancelFilter,
-    ApplyInstantFilter { kind: String },
+    ApplyInstantFilter {
+        kind: String,
+    },
     ToggleGrid,
-    SetGridSettings { spacing_px: f32, subdivisions: u32, snap: bool },
-    SetSymmetryMode { mode: String },
+    SetGridSettings {
+        spacing_px: f32,
+        subdivisions: u32,
+        snap: bool,
+    },
+    SetSymmetryMode {
+        mode: String,
+    },
     CycleSymmetryMode,
-    SetSymmetryParams { center_x: f32, center_y: f32, radial_count: u32 },
-    SetPerspectiveMode { mode: String },
+    SetSymmetryParams {
+        center_x: f32,
+        center_y: f32,
+        radial_count: u32,
+    },
+    SetPerspectiveMode {
+        mode: String,
+    },
     CyclePerspectiveMode,
-    SetPerspectiveParams { horizon_y: f32, vp1_x: f32, vp2_x: f32, snap: bool },
-    SetShapeFilled { filled: bool },
-    ShapePreviewUpdate { kind: String, start: Vec2, end: Vec2, shift_held: bool },
-    ShapeCommit { kind: String, start: Vec2, end: Vec2, shift_held: bool },
+    SetPerspectiveParams {
+        horizon_y: f32,
+        vp1_x: f32,
+        vp2_x: f32,
+        snap: bool,
+    },
+    SetShapeFilled {
+        filled: bool,
+    },
+    ShapePreviewUpdate {
+        kind: String,
+        start: Vec2,
+        end: Vec2,
+        shift_held: bool,
+    },
+    ShapeCommit {
+        kind: String,
+        start: Vec2,
+        end: Vec2,
+        shift_held: bool,
+    },
     ShapeCancel,
     AddLayer,
     AddFolder,
-    RemoveLayer { index: usize },
-    DuplicateLayer { index: usize },
-    MergeLayerDown { index: usize },
+    RemoveLayer {
+        index: usize,
+    },
+    DuplicateLayer {
+        index: usize,
+    },
+    MergeLayerDown {
+        index: usize,
+    },
     MergeVisibleLayers,
-    ReorderLayer { from_index: usize, to_index: usize },
-    RenameLayer { index: usize, name: String },
-    ClearLayer { index: usize },
-    SelectLayer { index: usize },
-    ToggleLayerVisibility { index: usize },
-    CycleLayerBlendMode { index: usize },
-    SetLayerBlendMode { index: usize, mode_name: String },
-    ChangeLayerOpacity { index: usize, opacity: f32 },
-    ToggleLayerAlphaLock { index: usize },
-    ToggleLayerClipToBelow { index: usize },
-    ToggleLayerReference { index: usize },
-    ToggleLayerLocked { index: usize },
-    ToggleFolderExpanded { index: usize },
-    NewDocument { width: u32, height: u32, dpi: u32, background: String },
-    SelectDocument { index: usize },
-    CloseDocument { index: usize },
+    ReorderLayer {
+        from_index: usize,
+        to_index: usize,
+    },
+    RenameLayer {
+        index: usize,
+        name: String,
+    },
+    ClearLayer {
+        index: usize,
+    },
+    SelectLayer {
+        index: usize,
+    },
+    ToggleLayerVisibility {
+        index: usize,
+    },
+    CycleLayerBlendMode {
+        index: usize,
+    },
+    SetLayerBlendMode {
+        index: usize,
+        mode_name: String,
+    },
+    ChangeLayerOpacity {
+        index: usize,
+        opacity: f32,
+    },
+    ToggleLayerAlphaLock {
+        index: usize,
+    },
+    ToggleLayerClipToBelow {
+        index: usize,
+    },
+    ToggleLayerReference {
+        index: usize,
+    },
+    ToggleLayerLocked {
+        index: usize,
+    },
+    ToggleFolderExpanded {
+        index: usize,
+    },
+    NewDocument {
+        width: u32,
+        height: u32,
+        dpi: u32,
+        background: String,
+        color_depth: String,
+    },
+    SelectDocument {
+        index: usize,
+    },
+    CloseDocument {
+        index: usize,
+    },
     NextDocument,
     CopyLayerOrSelection,
     PasteAsNewLayer,
-    SaveProjectToPath { path: PathBuf, quit_after: bool },
-    OpenFileFromPath { path: PathBuf, is_recovery: bool },
-    ImportImageLayer { path: PathBuf },
-    ExportImageToPath { path: PathBuf },
-    ExportOraToPath { path: PathBuf },
-    AutosaveToPath { path: PathBuf },
+    SaveProjectToPath {
+        path: PathBuf,
+        quit_after: bool,
+    },
+    OpenFileFromPath {
+        path: PathBuf,
+        is_recovery: bool,
+    },
+    ImportImageLayer {
+        path: PathBuf,
+    },
+    ExportImageToPath {
+        path: PathBuf,
+    },
+    ExportOraToPath {
+        path: PathBuf,
+    },
+    AutosaveToPath {
+        path: PathBuf,
+    },
 }
 
 /// Description of a cell layout free of Slint types.
@@ -329,7 +541,12 @@ impl PaneState {
         Self {
             tree: PaneTree::new(Some(build_pane_tree())),
             registry: laminis_view_registry(),
-            viewport: Rect { x: 0.0, y: 0.0, w: 1280.0, h: 720.0 },
+            viewport: Rect {
+                x: 0.0,
+                y: 0.0,
+                w: 1280.0,
+                h: 720.0,
+            },
             metrics: LayoutMetrics { grid_unit: 20.0 },
             maximized_leaf_id: None,
             divider_drag: None,
@@ -372,8 +589,16 @@ impl PaneState {
     }
 
     pub fn compute_cells(&self, canvas_rect: &mut Rect) -> Vec<CellInfo> {
-        let Some(root) = self.tree.root.as_ref() else { return Vec::new() };
-        let rects = layout_tree(root, self.viewport, &self.metrics, None, self.maximized_leaf_id);
+        let Some(root) = self.tree.root.as_ref() else {
+            return Vec::new();
+        };
+        let rects = layout_tree(
+            root,
+            self.viewport,
+            &self.metrics,
+            None,
+            self.maximized_leaf_id,
+        );
         for r in &rects {
             if r.kind == CellKind::Content && r.view_type == "canvas" {
                 *canvas_rect = r.rect;
@@ -387,7 +612,12 @@ impl PaneState {
     }
 
     pub fn resize_viewport(&mut self, width: f32, height: f32) {
-        self.viewport = Rect { x: 0.0, y: 0.0, w: width, h: height };
+        self.viewport = Rect {
+            x: 0.0,
+            y: 0.0,
+            w: width,
+            h: height,
+        };
     }
 
     pub fn select_tab(&mut self, group_id: i32, index: usize) {
@@ -524,10 +754,8 @@ mod tests {
 
     #[test]
     fn test_workspace_persistence_roundtrip() {
-        let dir = std::env::temp_dir().join(format!(
-            "laminis-workspace-test-{}",
-            std::process::id()
-        ));
+        let dir =
+            std::env::temp_dir().join(format!("laminis-workspace-test-{}", std::process::id()));
         let path = dir.join("workspace.json");
         let _ = std::fs::remove_dir_all(&dir);
 
@@ -538,7 +766,11 @@ mod tests {
         let loaded = PaneState::load_from_file(&path);
         let mut canvas_rect = Rect::new(0.0, 0.0, 0.0, 0.0);
         let cells = loaded.compute_cells(&mut canvas_rect);
-        assert!(cells.iter().any(|c| c.kind == "content" && c.view_type == "navigator"));
+        assert!(
+            cells
+                .iter()
+                .any(|c| c.kind == "content" && c.view_type == "navigator")
+        );
 
         let _ = std::fs::remove_dir_all(&dir);
     }

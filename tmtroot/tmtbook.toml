@@ -1,8 +1,8 @@
 [book]
 title = "Laminis docs"
-lang = "en"
-dest = "dist"
+lang  = "en"
+dest  = "dist"
 
 [build]
-base = "/laminis"
+base  = "/laminis"
 kinds = ["*", "!config", "!index"]

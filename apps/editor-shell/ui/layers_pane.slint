@@ -164,7 +164,9 @@ export component LayersPane inherits Rectangle {
                     clicked => { root.layer-locked-toggled(root.active-layer-index); }
                 }
 
-                Rectangle { horizontal-stretch: 1; }
+                Rectangle {
+                    horizontal-stretch: 1;
+                }
 
                 IconButton {
                     ground: Ground.surface;
@@ -219,7 +221,7 @@ export component LayersPane inherits Rectangle {
             }
         }
 
-        Separator {}
+        Separator { }
 
         // 2. Scrollable Drag-and-Drop Reorderable Layer Tree (Top-to-Bottom)
         Flickable {
@@ -275,7 +277,7 @@ export component LayersPane inherits Rectangle {
                                 // Drag grip handle for reordering
                                 VerticalLayout {
                                     alignment: center;
-                                    ReorderHandle {}
+                                    ReorderHandle { }
                                 }
 
                                 // Visibility eye toggle
@@ -382,7 +384,7 @@ export component LayersPane inherits Rectangle {
             }
         }
 
-        Separator {}
+        Separator { }
 
         // 3. Bottom Layer Action Bar (+ Layer, + Folder, Duplicate, Merge Down, Merge Visible, Delete)
         HorizontalLayout {
@@ -436,7 +438,9 @@ export component LayersPane inherits Rectangle {
                 clicked => { root.layer-merge-visible-requested(); }
             }
 
-            Rectangle { horizontal-stretch: 1; }
+            Rectangle {
+                horizontal-stretch: 1;
+            }
 
             IconButton {
                 ground: Ground.surface;

@@ -141,7 +141,9 @@ export component ShortcutDialog inherits Rectangle {
                     }
                 }
 
-                Separator { ground: Ground.raised; }
+                Separator {
+                    ground: Ground.raised;
+                }
 
                 ShortcutsView {
                     vertical-stretch: 1;
@@ -198,7 +200,9 @@ export component ShortcutDialog inherits Rectangle {
                     resolve-conflict(mode) => { root.resolve-conflict(mode); }
                 }
 
-                Separator { ground: Ground.raised; }
+                Separator {
+                    ground: Ground.raised;
+                }
 
                 HorizontalLayout {
                     alignment: end;

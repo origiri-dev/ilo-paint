@@ -1,4 +1,7 @@
-#![cfg_attr(all(target_os = "windows", not(debug_assertions)), windows_subsystem = "windows")]
+#![cfg_attr(
+    all(target_os = "windows", not(debug_assertions)),
+    windows_subsystem = "windows"
+)]
 
 #[global_allocator]
 static GLOBAL: mimalloc::MiMalloc = mimalloc::MiMalloc;
@@ -11,19 +14,6 @@ use std::time::Instant;
 
 use anyhow::Result;
 use glam::Vec2;
-use laminis_brush::{
-    BezierCurve, BrushCategory, BrushLibrary, BrushTipKind, DynamicSetting, GrayscaleTexture,
-    PaperGrainKind, SensorKind, SmoothingMode, StrokeInput, StrokePipeline,
-    builtin_grain_textures, builtin_tip_textures,
-};
-use laminis_canvas::layer::{
-    BlendMode, is_hidden_by_collapsed_ancestor, layer_depth,
-};
-use laminis_canvas::{
-    Canvas, CanvasBackground, FillReference, FillSettings, FilterKind, FilterParams,
-    PerspectiveMode, PerspectiveStrokeLock, SelectionMode, ShapeKind, ShapePreview,
-    StrokeBlendMode, SymmetryMode, TransformParams, constrain_shape_end,
-};
 use ilo_paint_shell::{
     AppWindow, BrushRow, KeyboardKey, LayerRow, MenuShortcuts, PaneCell, ShortcutActionItem,
     ShortcutBindingItem, ShortcutCategoryGroup, ShortcutCategoryOption, ShortcutConflictInfo,
@@ -31,6 +21,17 @@ use ilo_paint_shell::{
 };
 use ilo_paint_state::{
     ActiveColorSlot, AppPaths, CanvasEvent, Keymap, PaneState, ShortcutAction, ToolId,
+};
+use laminis_brush::{
+    BezierCurve, BrushCategory, BrushLibrary, BrushTipKind, DynamicSetting, GrayscaleTexture,
+    PaperGrainKind, SensorKind, SmoothingMode, StrokeInput, StrokePipeline, builtin_grain_textures,
+    builtin_tip_textures,
+};
+use laminis_canvas::layer::{BlendMode, is_hidden_by_collapsed_ancestor, layer_depth};
+use laminis_canvas::{
+    Canvas, CanvasBackground, CanvasColorDepth, FillReference, FillSettings, FilterKind, FilterParams,
+    PerspectiveMode, PerspectiveStrokeLock, SelectionMode, ShapeKind, ShapePreview,
+    StrokeBlendMode, SymmetryMode, TransformParams, constrain_shape_end,
 };
 use laminis_tablet::{StylusButton, TabletEvent, TabletManager};
 use origiri_panes::layout::Rect;
@@ -260,8 +261,15 @@ impl CanvasGpu {
         height: u32,
         dpi: u32,
         bg: CanvasBackground,
+        color_depth: CanvasColorDepth,
     ) -> Canvas {
-        let mut canvas = Canvas::new(device, width, height, wgpu::TextureFormat::Rgba8Unorm);
+        let mut canvas = Canvas::new_with_depth(
+            device,
+            width,
+            height,
+            wgpu::TextureFormat::Rgba8Unorm,
+            color_depth,
+        );
         canvas.dpi = dpi.clamp(72, 1200);
         canvas.background = bg;
         canvas.load_brush_textures(device, queue, &self.shared_tips, &self.shared_grains);
@@ -271,7 +279,13 @@ impl CanvasGpu {
     }
 
     /// Switches active document tab in O(1) via `std::mem::replace`.
-    fn switch_to_document(&mut self, index: usize, app_weak: &slint::Weak<AppWindow>) {
+    fn switch_to_document(
+        &mut self,
+        index: usize,
+        device: &wgpu::Device,
+        queue: &wgpu::Queue,
+        app_weak: &slint::Weak<AppWindow>,
+    ) {
         if index >= self.documents.len() || index == self.active_doc_idx {
             return;
         }
@@ -284,6 +298,7 @@ impl CanvasGpu {
             return;
         };
         let mut prev_canvas = std::mem::replace(&mut self.canvas, next_canvas);
+        prev_canvas.offload_all_layers(device, queue);
         prev_canvas.trim_memory();
         self.documents[prev].stored_canvas = Some(prev_canvas);
 
@@ -305,6 +320,8 @@ impl CanvasGpu {
         name: String,
         path: Option<PathBuf>,
         dirty: bool,
+        device: &wgpu::Device,
+        queue: &wgpu::Queue,
         app_weak: &slint::Weak<AppWindow>,
     ) {
         let prev = self.active_doc_idx;
@@ -312,6 +329,7 @@ impl CanvasGpu {
         self.documents[prev].autosave_needed = self.autosave_needed;
         self.documents[prev].transform_params = self.transform_params;
         let mut prev_canvas = std::mem::replace(&mut self.canvas, new_canvas);
+        prev_canvas.offload_all_layers(device, queue);
         prev_canvas.trim_memory();
         self.documents[prev].stored_canvas = Some(prev_canvas);
 
@@ -348,7 +366,8 @@ impl CanvasGpu {
             return;
         }
         if self.documents.len() == 1 {
-            self.canvas.reset_document(device, queue, 2048, 2048, 350, CanvasBackground::White);
+            self.canvas
+                .reset_document(device, queue, 2048, 2048, 350, CanvasBackground::White);
             self.documents[0].name = "Untitled".into();
             self.documents[0].path = None;
             self.documents[0].dirty = false;
@@ -555,7 +574,12 @@ impl CanvasGpu {
 
     fn sync_view_metrics(&self, app_weak: &slint::Weak<AppWindow>) {
         let zoom_pct = self.canvas.transform.zoom * 100.0;
-        let rot_deg = self.canvas.transform.rotation.to_degrees().rem_euclid(360.0);
+        let rot_deg = self
+            .canvas
+            .transform
+            .rotation
+            .to_degrees()
+            .rem_euclid(360.0);
         let flipped = self.canvas.transform.flip_x;
         let nav_rect = self.canvas.navigator_viewport_rect();
         let app_weak = app_weak.clone();
@@ -853,13 +877,41 @@ fn qmk_keycode_to_label_and_id(kc: &str) -> (&'static str, String) {
                     let ch = rest.to_ascii_lowercase();
                     // Return static str by leaking at most 36 ASCII keys or matching:
                     let label = match rest {
-                        "A" => "A", "B" => "B", "C" => "C", "D" => "D", "E" => "E",
-                        "F" => "F", "G" => "G", "H" => "H", "I" => "I", "J" => "J",
-                        "K" => "K", "L" => "L", "M" => "M", "N" => "N", "O" => "O",
-                        "P" => "P", "Q" => "Q", "R" => "R", "S" => "S", "T" => "T",
-                        "U" => "U", "V" => "V", "W" => "W", "X" => "X", "Y" => "Y",
-                        "Z" => "Z", "0" => "0", "1" => "1", "2" => "2", "3" => "3",
-                        "4" => "4", "5" => "5", "6" => "6", "7" => "7", "8" => "8",
+                        "A" => "A",
+                        "B" => "B",
+                        "C" => "C",
+                        "D" => "D",
+                        "E" => "E",
+                        "F" => "F",
+                        "G" => "G",
+                        "H" => "H",
+                        "I" => "I",
+                        "J" => "J",
+                        "K" => "K",
+                        "L" => "L",
+                        "M" => "M",
+                        "N" => "N",
+                        "O" => "O",
+                        "P" => "P",
+                        "Q" => "Q",
+                        "R" => "R",
+                        "S" => "S",
+                        "T" => "T",
+                        "U" => "U",
+                        "V" => "V",
+                        "W" => "W",
+                        "X" => "X",
+                        "Y" => "Y",
+                        "Z" => "Z",
+                        "0" => "0",
+                        "1" => "1",
+                        "2" => "2",
+                        "3" => "3",
+                        "4" => "4",
+                        "5" => "5",
+                        "6" => "6",
+                        "7" => "7",
+                        "8" => "8",
                         "9" => "9",
                         _ => "",
                     };
@@ -1160,12 +1212,7 @@ fn refresh_shortcut_ui(app: &AppWindow, keymap: &Keymap, state: &ShortcutUiState
         .map(|p| slint::SharedString::from(p.name.as_str()))
         .collect();
     app.set_shortcut_preset_names(ModelRc::new(VecModel::from(preset_names)));
-    app.set_shortcut_active_preset_name(
-        engine
-            .active_preset_name()
-            .unwrap_or("Default")
-            .into(),
-    );
+    app.set_shortcut_active_preset_name(engine.active_preset_name().unwrap_or("Default").into());
     app.set_shortcut_active_preset_is_custom(engine.active_preset_is_custom());
 
     // Sync menu bar shortcut badges with live Keymap
@@ -1173,7 +1220,12 @@ fn refresh_shortcut_ui(app: &AppWindow, keymap: &Keymap, state: &ShortcutUiState
         let vec: Vec<slint::SharedString> = engine
             .bindings_for(action.id())
             .first()
-            .map(|s| s.to_tokens().into_iter().map(slint::SharedString::from).collect())
+            .map(|s| {
+                s.to_tokens()
+                    .into_iter()
+                    .map(slint::SharedString::from)
+                    .collect()
+            })
             .unwrap_or_default();
         ModelRc::new(VecModel::from(vec))
     };
@@ -1275,135 +1327,166 @@ fn main() -> Result<()> {
 
     // Pen tablet polling timer (125 Hz)
     let _tablet_timer = slint::Timer::default();
-    _tablet_timer.start(slint::TimerMode::Repeated, std::time::Duration::from_millis(8), {
-        let tablet = tablet_manager.clone();
-        let events = canvas_events.clone();
-        let canvas_rect = canvas_rect.clone();
-        let app_weak = app.as_weak();
-        let mut tablet_drawing = false;
+    _tablet_timer.start(
+        slint::TimerMode::Repeated,
+        std::time::Duration::from_millis(8),
+        {
+            let tablet = tablet_manager.clone();
+            let events = canvas_events.clone();
+            let canvas_rect = canvas_rect.clone();
+            let app_weak = app.as_weak();
+            let mut tablet_drawing = false;
 
-        move || {
-            let mut mgr = tablet.borrow_mut();
-            let Ok(tablet_events) = mgr.pump_events() else { return };
-            if tablet_events.is_empty() {
-                return;
-            }
-            let rect = *canvas_rect.borrow();
-            let mut ev_guard = events.borrow_mut();
-            let mut needs_redraw = false;
+            move || {
+                let mut mgr = tablet.borrow_mut();
+                let Ok(tablet_events) = mgr.pump_events() else {
+                    return;
+                };
+                if tablet_events.is_empty() {
+                    return;
+                }
+                let rect = *canvas_rect.borrow();
+                let mut ev_guard = events.borrow_mut();
+                let mut needs_redraw = false;
 
-            for tev in tablet_events {
-                match tev {
-                    TabletEvent::Down { kind, pose, .. } => {
-                        let wx = pose.position.x;
-                        let wy = pose.position.y;
-                        if wx >= rect.x && wx <= rect.x + rect.w && wy >= rect.y && wy <= rect.y + rect.h {
-                            let local_pos = Vec2::new(wx - rect.x, wy - rect.y);
-                            ev_guard.push(CanvasEvent::CursorMove { pos: local_pos });
-                            if mgr.active_tool().is_some_and(|t| t.barrel1_pressed) {
-                                ev_guard.push(CanvasEvent::Eyedropper { pos: local_pos });
-                                needs_redraw = true;
-                            } else {
-                                tablet_drawing = true;
-                                ev_guard.push(CanvasEvent::StrokeStart {
-                                    pos: local_pos,
-                                    pressure: pose.pressure,
-                                    tilt: pose.tilt.unwrap_or(Vec2::ZERO),
-                                    is_eraser: kind.is_eraser(),
-                                });
-                                needs_redraw = true;
-                            }
-                        }
-                    }
-                    TabletEvent::Motion { pose, is_down, .. } => {
-                        let wx = pose.position.x;
-                        let wy = pose.position.y;
-                        if wx >= rect.x && wx <= rect.x + rect.w && wy >= rect.y && wy <= rect.y + rect.h {
-                            let local_pos = Vec2::new(wx - rect.x, wy - rect.y);
-                            ev_guard.push(CanvasEvent::CursorMove { pos: local_pos });
-                            needs_redraw = true;
-                            if tablet_drawing && is_down {
-                                ev_guard.push(CanvasEvent::StrokeMove {
-                                    pos: local_pos,
-                                    pressure: pose.pressure,
-                                    tilt: pose.tilt.unwrap_or(Vec2::ZERO),
-                                });
-                            }
-                        }
-                    }
-                    TabletEvent::Up { pose, .. } => {
-                        if tablet_drawing {
-                            tablet_drawing = false;
-                            let local_pos = Vec2::new(pose.position.x - rect.x, pose.position.y - rect.y);
-                            ev_guard.push(CanvasEvent::StrokeEnd { pos: local_pos });
-                            needs_redraw = true;
-                        }
-                    }
-                    TabletEvent::Button { button: StylusButton::Barrel1, pressed: true, .. } => {
-                        if let Some(pose) = mgr.last_pose() {
+                for tev in tablet_events {
+                    match tev {
+                        TabletEvent::Down { kind, pose, .. } => {
                             let wx = pose.position.x;
                             let wy = pose.position.y;
-                            if wx >= rect.x && wx <= rect.x + rect.w && wy >= rect.y && wy <= rect.y + rect.h {
+                            if wx >= rect.x
+                                && wx <= rect.x + rect.w
+                                && wy >= rect.y
+                                && wy <= rect.y + rect.h
+                            {
                                 let local_pos = Vec2::new(wx - rect.x, wy - rect.y);
-                                ev_guard.push(CanvasEvent::Eyedropper { pos: local_pos });
+                                ev_guard.push(CanvasEvent::CursorMove { pos: local_pos });
+                                if mgr.active_tool().is_some_and(|t| t.barrel1_pressed) {
+                                    ev_guard.push(CanvasEvent::Eyedropper { pos: local_pos });
+                                    needs_redraw = true;
+                                } else {
+                                    tablet_drawing = true;
+                                    ev_guard.push(CanvasEvent::StrokeStart {
+                                        pos: local_pos,
+                                        pressure: pose.pressure,
+                                        tilt: pose.tilt.unwrap_or(Vec2::ZERO),
+                                        is_eraser: kind.is_eraser(),
+                                    });
+                                    needs_redraw = true;
+                                }
+                            }
+                        }
+                        TabletEvent::Motion { pose, is_down, .. } => {
+                            let wx = pose.position.x;
+                            let wy = pose.position.y;
+                            if wx >= rect.x
+                                && wx <= rect.x + rect.w
+                                && wy >= rect.y
+                                && wy <= rect.y + rect.h
+                            {
+                                let local_pos = Vec2::new(wx - rect.x, wy - rect.y);
+                                ev_guard.push(CanvasEvent::CursorMove { pos: local_pos });
+                                needs_redraw = true;
+                                if tablet_drawing && is_down {
+                                    ev_guard.push(CanvasEvent::StrokeMove {
+                                        pos: local_pos,
+                                        pressure: pose.pressure,
+                                        tilt: pose.tilt.unwrap_or(Vec2::ZERO),
+                                    });
+                                }
+                            }
+                        }
+                        TabletEvent::Up { pose, .. } => {
+                            if tablet_drawing {
+                                tablet_drawing = false;
+                                let local_pos =
+                                    Vec2::new(pose.position.x - rect.x, pose.position.y - rect.y);
+                                ev_guard.push(CanvasEvent::StrokeEnd { pos: local_pos });
                                 needs_redraw = true;
                             }
                         }
-                    }
-                    TabletEvent::ProximityOut { .. } => {
-                        ev_guard.push(CanvasEvent::CursorLeave);
-                        needs_redraw = true;
-                        if tablet_drawing {
-                            tablet_drawing = false;
-                            ev_guard.push(CanvasEvent::StrokeEnd { pos: Vec2::ZERO });
+                        TabletEvent::Button {
+                            button: StylusButton::Barrel1,
+                            pressed: true,
+                            ..
+                        } => {
+                            if let Some(pose) = mgr.last_pose() {
+                                let wx = pose.position.x;
+                                let wy = pose.position.y;
+                                if wx >= rect.x
+                                    && wx <= rect.x + rect.w
+                                    && wy >= rect.y
+                                    && wy <= rect.y + rect.h
+                                {
+                                    let local_pos = Vec2::new(wx - rect.x, wy - rect.y);
+                                    ev_guard.push(CanvasEvent::Eyedropper { pos: local_pos });
+                                    needs_redraw = true;
+                                }
+                            }
                         }
+                        TabletEvent::ProximityOut { .. } => {
+                            ev_guard.push(CanvasEvent::CursorLeave);
+                            needs_redraw = true;
+                            if tablet_drawing {
+                                tablet_drawing = false;
+                                ev_guard.push(CanvasEvent::StrokeEnd { pos: Vec2::ZERO });
+                            }
+                        }
+                        _ => {}
                     }
-                    _ => {}
                 }
-            }
 
-            if needs_redraw {
-                if let Some(app) = app_weak.upgrade() {
-                    app.window().request_redraw();
-                }
-            }
-        }
-    });
-
-    // Animated Marching Ants timer (12 Hz, completely idle when no selection is active)
-    let _ants_timer = slint::Timer::default();
-    _ants_timer.start(slint::TimerMode::Repeated, std::time::Duration::from_millis(80), {
-        let events = canvas_events.clone();
-        let app_weak = app.as_weak();
-        move || {
-            if let Some(app) = app_weak.upgrade() {
-                if app.get_selection_active() {
-                    events
-                        .borrow_mut()
-                        .push(CanvasEvent::TickMarchingAnts { dt: 0.08 });
-                    app.window().request_redraw();
-                }
-            }
-        }
-    });
-
-    // Periodic atomic autosave timer (every 60s when document has unsaved edits)
-    let _autosave_timer = slint::Timer::default();
-    if let Some(rec_path) = recovery_path.clone() {
-        _autosave_timer.start(slint::TimerMode::Repeated, std::time::Duration::from_secs(60), {
-            let events = canvas_events.clone();
-            let app_weak = app.as_weak();
-            move || {
-                if let Some(app) = app_weak.upgrade() {
-                    if app.get_document_dirty() {
-                        events
-                            .borrow_mut()
-                            .push(CanvasEvent::AutosaveToPath { path: rec_path.clone() });
+                if needs_redraw {
+                    if let Some(app) = app_weak.upgrade() {
                         app.window().request_redraw();
                     }
                 }
             }
-        });
+        },
+    );
+
+    // Animated Marching Ants timer (12 Hz, completely idle when no selection is active)
+    let _ants_timer = slint::Timer::default();
+    _ants_timer.start(
+        slint::TimerMode::Repeated,
+        std::time::Duration::from_millis(80),
+        {
+            let events = canvas_events.clone();
+            let app_weak = app.as_weak();
+            move || {
+                if let Some(app) = app_weak.upgrade() {
+                    if app.get_selection_active() {
+                        events
+                            .borrow_mut()
+                            .push(CanvasEvent::TickMarchingAnts { dt: 0.08 });
+                        app.window().request_redraw();
+                    }
+                }
+            }
+        },
+    );
+
+    // Periodic atomic autosave timer (every 60s when document has unsaved edits)
+    let _autosave_timer = slint::Timer::default();
+    if let Some(rec_path) = recovery_path.clone() {
+        _autosave_timer.start(
+            slint::TimerMode::Repeated,
+            std::time::Duration::from_secs(60),
+            {
+                let events = canvas_events.clone();
+                let app_weak = app.as_weak();
+                move || {
+                    if let Some(app) = app_weak.upgrade() {
+                        if app.get_document_dirty() {
+                            events.borrow_mut().push(CanvasEvent::AutosaveToPath {
+                                path: rec_path.clone(),
+                            });
+                            app.window().request_redraw();
+                        }
+                    }
+                }
+            },
+        );
     }
 
     // Intercept window close if there are unsaved changes
@@ -1442,7 +1525,12 @@ fn main() -> Result<()> {
     app.set_pane_cells(ModelRc::from(cells_model.clone()));
     let picker_items = picker_menu_entries(&pane_state.borrow().registry);
     app.set_pane_picker_items(ModelRc::new(VecModel::from(picker_items)));
-    relayout_panes(&pane_state, *pane_origin.borrow(), &canvas_rect, &cells_model);
+    relayout_panes(
+        &pane_state,
+        *pane_origin.borrow(),
+        &canvas_rect,
+        &cells_model,
+    );
 
     // GPU rendering notifier
     let notifier_canvas = canvas_gpu.clone();
@@ -1475,7 +1563,13 @@ fn main() -> Result<()> {
                 }
                 let bridge = ViewportBridge::new(960, 640);
                 let nav_bridge = ViewportBridge::new(NAV_THUMB_SIZE, NAV_THUMB_SIZE);
-                let mut canvas = Canvas::new(device, 2048, 2048, wgpu::TextureFormat::Rgba8Unorm);
+                let mut canvas = Canvas::new_with_depth(
+                    device,
+                    2048,
+                    2048,
+                    wgpu::TextureFormat::Rgba8Unorm,
+                    CanvasColorDepth::Rgba8,
+                );
                 let tips = builtin_tip_textures();
                 let grains = builtin_grain_textures();
                 canvas.load_brush_textures(device, queue, &tips, &grains);
@@ -2044,6 +2138,9 @@ fn main() -> Result<()> {
                                     fill_color,
                                     &cg.fill_settings,
                                 ) {
+                                    let active_idx = cg.canvas.active_layer_idx;
+                                    cg.canvas.prune_layer_tiles(active_idx, device, queue);
+                                    cg.canvas.optimize_memory(device, queue);
                                     cg.needs_redraw = true;
                                     cg.nav_dirty = true;
                                     did_paint = true;
@@ -2564,6 +2661,9 @@ fn main() -> Result<()> {
                             CanvasEvent::ToggleLayerVisibility { index } => {
                                 if let Some(vis) = cg.canvas.layers.get(index).map(|l| !l.visible) {
                                     cg.canvas.set_layer_visibility(index, vis);
+                                    if !vis {
+                                        cg.canvas.optimize_memory(device, queue);
+                                    }
                                     cg.needs_redraw = true;
                                     cg.nav_dirty = true;
                                     did_paint = true;
@@ -2617,10 +2717,11 @@ fn main() -> Result<()> {
                                 cg.canvas.toggle_folder_expanded(index);
                                 layers_changed = true;
                             }
-                            CanvasEvent::NewDocument { width, height, dpi, background } => {
+                            CanvasEvent::NewDocument { width, height, dpi, background, color_depth } => {
                                 let bg = laminis_project::background_from_tag(&background);
+                                let depth = CanvasColorDepth::from_tag(&color_depth);
                                 if cg.is_single_pristine_blank() {
-                                    cg.canvas.reset_document(device, queue, width, height, dpi, bg);
+                                    cg.canvas.reset_document_with_depth(device, queue, width, height, dpi, bg, depth);
                                     cg.documents[0].name = "Untitled".into();
                                     cg.documents[0].path = None;
                                     cg.transform_params = TransformParams::default();
@@ -2631,14 +2732,14 @@ fn main() -> Result<()> {
                                     cg.needs_redraw = true;
                                     cg.nav_dirty = true;
                                 } else {
-                                    let new_canvas = cg.create_fresh_canvas(device, queue, width, height, dpi, bg);
+                                    let new_canvas = cg.create_fresh_canvas(device, queue, width, height, dpi, bg, depth);
                                     let title = format!("Untitled {}", cg.next_doc_id);
-                                    cg.push_and_activate_document(new_canvas, title, None, false, &notifier_app);
+                                    cg.push_and_activate_document(new_canvas, title, None, false, device, queue, &notifier_app);
                                 }
-                                set_status(&notifier_app, format!("New canvas: {width}×{height} px @ {dpi} DPI"));
+                                set_status(&notifier_app, format!("New canvas: {width}×{height} px @ {dpi} DPI ({})", depth.tag()));
                             }
                             CanvasEvent::SelectDocument { index } => {
-                                cg.switch_to_document(index, &notifier_app);
+                                cg.switch_to_document(index, device, queue, &notifier_app);
                             }
                             CanvasEvent::CloseDocument { index } => {
                                 cg.close_document(index, device, queue, &notifier_app);
@@ -2646,7 +2747,7 @@ fn main() -> Result<()> {
                             CanvasEvent::NextDocument => {
                                 if cg.documents.len() > 1 {
                                     let next = (cg.active_doc_idx + 1) % cg.documents.len();
-                                    cg.switch_to_document(next, &notifier_app);
+                                    cg.switch_to_document(next, device, queue, &notifier_app);
                                 }
                             }
                             CanvasEvent::CopyLayerOrSelection => {
@@ -2721,7 +2822,7 @@ fn main() -> Result<()> {
                                         .iter()
                                         .position(|d| d.path.as_ref() == Some(&path))
                                     {
-                                        cg.switch_to_document(existing_idx, &notifier_app);
+                                        cg.switch_to_document(existing_idx, device, queue, &notifier_app);
                                         set_status(&notifier_app, format!("Switched to open tab: {}", path.display()));
                                         continue;
                                     }
@@ -2735,7 +2836,7 @@ fn main() -> Result<()> {
 
                                 let open_in_new_tab = !is_recovery && !cg.is_single_pristine_blank();
                                 let mut target_canvas = if open_in_new_tab {
-                                    Some(cg.create_fresh_canvas(device, queue, 2048, 2048, 350, CanvasBackground::White))
+                                    Some(cg.create_fresh_canvas(device, queue, 2048, 2048, 350, CanvasBackground::White, CanvasColorDepth::Rgba8))
                                 } else {
                                     None
                                 };
@@ -2797,6 +2898,8 @@ fn main() -> Result<()> {
                                                 doc_name,
                                                 doc_path_opt,
                                                 is_recovery,
+                                                device,
+                                                queue,
                                                 &notifier_app,
                                             );
                                         } else {
@@ -2984,7 +3087,12 @@ fn main() -> Result<()> {
         let model = cells_model.clone();
         app.on_relayout(move |ox, oy, w, h| {
             *org.borrow_mut() = (ox, oy);
-            st.borrow_mut().viewport = Rect { x: 0.0, y: 0.0, w, h };
+            st.borrow_mut().viewport = Rect {
+                x: 0.0,
+                y: 0.0,
+                w,
+                h,
+            };
             relayout_panes(&st, (ox, oy), &crect, &model);
         });
     }
@@ -3050,7 +3158,9 @@ fn main() -> Result<()> {
         let ws = workspace_path.clone();
         app.on_pane_picker_picked(move |kind, target_id, entry_id| {
             let changed = match kind.as_str() {
-                "change-type" => st.borrow_mut().switch_pane_view(target_id, entry_id.as_str()),
+                "change-type" => st
+                    .borrow_mut()
+                    .switch_pane_view(target_id, entry_id.as_str()),
                 "add-tab" => st.borrow_mut().add_tab_view(target_id, entry_id.as_str()),
                 _ => false,
             };
@@ -3066,7 +3176,8 @@ fn main() -> Result<()> {
     {
         let st = pane_state.clone();
         app.on_resize_divider_start(move |split_id, index| {
-            st.borrow_mut().start_resize_divider(split_id, index.max(0) as usize);
+            st.borrow_mut()
+                .start_resize_divider(split_id, index.max(0) as usize);
         });
     }
 
@@ -3192,7 +3303,10 @@ fn main() -> Result<()> {
                 ShortcutAction::CopyLayer => CanvasEvent::CopyLayerOrSelection,
                 ShortcutAction::PasteLayer => CanvasEvent::PasteAsNewLayer,
                 ShortcutAction::CloseDocument => {
-                    let active = aw.upgrade().map(|a| a.get_active_document_index().max(0) as usize).unwrap_or(0);
+                    let active = aw
+                        .upgrade()
+                        .map(|a| a.get_active_document_index().max(0) as usize)
+                        .unwrap_or(0);
                     CanvasEvent::CloseDocument { index: active }
                 }
                 ShortcutAction::NextDocument => CanvasEvent::NextDocument,
@@ -3203,11 +3317,20 @@ fn main() -> Result<()> {
                 | ShortcutAction::ExportOra
                 | ShortcutAction::ExportPng => unreachable!(),
                 ShortcutAction::ToolPen => CanvasEvent::SelectTool { tool: ToolId::Pen },
-                ShortcutAction::ToolBrush => CanvasEvent::SelectTool { tool: ToolId::Brush },
-                ShortcutAction::ToolEraser => CanvasEvent::SelectTool { tool: ToolId::Eraser },
-                ShortcutAction::ToolBucket => CanvasEvent::SelectTool { tool: ToolId::Bucket },
+                ShortcutAction::ToolBrush => CanvasEvent::SelectTool {
+                    tool: ToolId::Brush,
+                },
+                ShortcutAction::ToolEraser => CanvasEvent::SelectTool {
+                    tool: ToolId::Eraser,
+                },
+                ShortcutAction::ToolBucket => CanvasEvent::SelectTool {
+                    tool: ToolId::Bucket,
+                },
                 ShortcutAction::ToolShape => {
-                    let cur = aw.upgrade().map(|a| a.get_active_tool().to_string()).unwrap_or_default();
+                    let cur = aw
+                        .upgrade()
+                        .map(|a| a.get_active_tool().to_string())
+                        .unwrap_or_default();
                     let next = match cur.as_str() {
                         "shape_line" => ToolId::ShapeRect,
                         "shape_rect" => ToolId::ShapeEllipse,
@@ -3215,10 +3338,18 @@ fn main() -> Result<()> {
                     };
                     CanvasEvent::SelectTool { tool: next }
                 }
-                ShortcutAction::ToolSelectRect => CanvasEvent::SelectTool { tool: ToolId::SelectRect },
-                ShortcutAction::ToolSelectLasso => CanvasEvent::SelectTool { tool: ToolId::SelectLasso },
-                ShortcutAction::ToolMagicWand => CanvasEvent::SelectTool { tool: ToolId::MagicWand },
-                ShortcutAction::ToolEyedropper => CanvasEvent::SelectTool { tool: ToolId::Eyedropper },
+                ShortcutAction::ToolSelectRect => CanvasEvent::SelectTool {
+                    tool: ToolId::SelectRect,
+                },
+                ShortcutAction::ToolSelectLasso => CanvasEvent::SelectTool {
+                    tool: ToolId::SelectLasso,
+                },
+                ShortcutAction::ToolMagicWand => CanvasEvent::SelectTool {
+                    tool: ToolId::MagicWand,
+                },
+                ShortcutAction::ToolEyedropper => CanvasEvent::SelectTool {
+                    tool: ToolId::Eyedropper,
+                },
                 ShortcutAction::ToolZoom => CanvasEvent::SelectTool { tool: ToolId::Zoom },
                 ShortcutAction::SelectAll => CanvasEvent::SelectAll,
                 ShortcutAction::Deselect => CanvasEvent::Deselect,
@@ -3226,19 +3357,35 @@ fn main() -> Result<()> {
                 ShortcutAction::DeleteSelected => CanvasEvent::DeleteSelected,
                 ShortcutAction::TransformLayer => CanvasEvent::BeginTransform,
                 ShortcutAction::FilterHsl => CanvasEvent::BeginFilter { kind: "hsl".into() },
-                ShortcutAction::FilterLevels => CanvasEvent::BeginFilter { kind: "levels".into() },
-                ShortcutAction::FilterInvert => CanvasEvent::ApplyInstantFilter { kind: "invert".into() },
+                ShortcutAction::FilterLevels => CanvasEvent::BeginFilter {
+                    kind: "levels".into(),
+                },
+                ShortcutAction::FilterInvert => CanvasEvent::ApplyInstantFilter {
+                    kind: "invert".into(),
+                },
                 ShortcutAction::SwapMainSubColor => CanvasEvent::SwapMainSubColor,
                 ShortcutAction::ToggleTransparentColor => CanvasEvent::ToggleTransparentColor,
-                ShortcutAction::BrushSizeDecrease => CanvasEvent::StepBrushSize { delta_diameter: -4.0 },
-                ShortcutAction::BrushSizeIncrease => CanvasEvent::StepBrushSize { delta_diameter: 4.0 },
+                ShortcutAction::BrushSizeDecrease => CanvasEvent::StepBrushSize {
+                    delta_diameter: -4.0,
+                },
+                ShortcutAction::BrushSizeIncrease => CanvasEvent::StepBrushSize {
+                    delta_diameter: 4.0,
+                },
                 ShortcutAction::FlipHorizontal => CanvasEvent::ToggleFlipX,
                 ShortcutAction::FitToWindow => CanvasEvent::FitToViewport,
                 ShortcutAction::Zoom100 => CanvasEvent::ResetZoom100,
-                ShortcutAction::ZoomIn | ShortcutAction::WheelZoomIn => CanvasEvent::ZoomFactor { factor: 1.25 },
-                ShortcutAction::ZoomOut | ShortcutAction::WheelZoomOut => CanvasEvent::ZoomFactor { factor: 0.8 },
-                ShortcutAction::RotateCcw => CanvasEvent::Rotate { delta_rad: -0.2617994 },
-                ShortcutAction::RotateCw => CanvasEvent::Rotate { delta_rad: 0.2617994 },
+                ShortcutAction::ZoomIn | ShortcutAction::WheelZoomIn => {
+                    CanvasEvent::ZoomFactor { factor: 1.25 }
+                }
+                ShortcutAction::ZoomOut | ShortcutAction::WheelZoomOut => {
+                    CanvasEvent::ZoomFactor { factor: 0.8 }
+                }
+                ShortcutAction::RotateCcw => CanvasEvent::Rotate {
+                    delta_rad: -0.2617994,
+                },
+                ShortcutAction::RotateCw => CanvasEvent::Rotate {
+                    delta_rad: 0.2617994,
+                },
                 ShortcutAction::ResetRotation => CanvasEvent::ResetRotation,
                 ShortcutAction::CycleBackground => CanvasEvent::CycleBackground,
                 ShortcutAction::ToggleGrid => CanvasEvent::ToggleGrid,
@@ -3293,10 +3440,7 @@ fn main() -> Result<()> {
         let aw = app.as_weak();
         app.on_shortcut_hold_key_released(move |text| {
             let released = normalize_key_name(text.as_str());
-            let should_clear = hold_key
-                .borrow()
-                .as_ref()
-                .is_some_and(|k| k == &released);
+            let should_clear = hold_key.borrow().as_ref().is_some_and(|k| k == &released);
             if should_clear {
                 *hold_key.borrow_mut() = None;
                 if let Some(app) = aw.upgrade() {
@@ -3634,12 +3778,20 @@ fn main() -> Result<()> {
             }
             let idx = binding_idx as usize;
             let mode = TriggerMode::from_str_id(mode_str.as_str());
-            let mut bindings = km.borrow().engine().bindings_for(action_id.as_str()).to_vec();
+            let mut bindings = km
+                .borrow()
+                .engine()
+                .bindings_for(action_id.as_str())
+                .to_vec();
             let Some(mut stroke) = bindings.get(idx).cloned() else {
                 return;
             };
             stroke.mode = mode;
-            let has_conflicts = !km.borrow().engine().find_conflicts(action_id.as_str(), &stroke).is_empty();
+            let has_conflicts = !km
+                .borrow()
+                .engine()
+                .find_conflicts(action_id.as_str(), &stroke)
+                .is_empty();
             if has_conflicts {
                 sui.borrow_mut().pending_conflict = Some(PendingConflict {
                     action_id: action_id.to_string(),
@@ -3648,7 +3800,9 @@ fn main() -> Result<()> {
                 });
             } else {
                 bindings[idx] = stroke;
-                km.borrow_mut().engine_mut().set_bindings(action_id.as_str(), bindings);
+                km.borrow_mut()
+                    .engine_mut()
+                    .set_bindings(action_id.as_str(), bindings);
                 if let Some(ref p) = kp {
                     let _ = km.borrow().save_to_file(p);
                 }
@@ -3719,62 +3873,69 @@ fn main() -> Result<()> {
         let kp = keymap_path.clone();
         let sui = shortcut_ui.clone();
         let aw = app.as_weak();
-        app.on_shortcut_key_captured(move |action_id, binding_idx, key, ctrl, shift, alt, meta, mode_str| {
-            let source = InputSource::from_token_id(key.as_str());
-            if source.is_empty() {
-                return;
-            }
-            if let Some(k) = source.key_id()
-                && is_modifier_only(k)
-            {
-                return;
-            }
-            let mode = TriggerMode::from_str_id(mode_str.as_str());
-            let stroke = KeyStroke::with_source(Modifiers::new(ctrl, shift, alt, meta), source, mode);
-            let edit_idx = (binding_idx >= 0).then_some(binding_idx as usize);
-            let has_conflicts = !km.borrow().engine().find_conflicts(action_id.as_str(), &stroke).is_empty();
-            if has_conflicts {
-                sui.borrow_mut().pending_conflict = Some(PendingConflict {
-                    action_id: action_id.to_string(),
-                    binding_index: edit_idx,
-                    stroke,
-                });
-            } else {
+        app.on_shortcut_key_captured(
+            move |action_id, binding_idx, key, ctrl, shift, alt, meta, mode_str| {
+                let source = InputSource::from_token_id(key.as_str());
+                if source.is_empty() {
+                    return;
+                }
+                if let Some(k) = source.key_id()
+                    && is_modifier_only(k)
                 {
-                    let mut km_mut = km.borrow_mut();
-                    let engine = km_mut.engine_mut();
-                    if let Some(idx) = edit_idx {
-                        let mut bindings = engine.bindings_for(action_id.as_str()).to_vec();
-                        if idx < bindings.len() {
-                            bindings[idx] = stroke;
-                            engine.set_bindings(action_id.as_str(), bindings);
+                    return;
+                }
+                let mode = TriggerMode::from_str_id(mode_str.as_str());
+                let stroke =
+                    KeyStroke::with_source(Modifiers::new(ctrl, shift, alt, meta), source, mode);
+                let edit_idx = (binding_idx >= 0).then_some(binding_idx as usize);
+                let has_conflicts = !km
+                    .borrow()
+                    .engine()
+                    .find_conflicts(action_id.as_str(), &stroke)
+                    .is_empty();
+                if has_conflicts {
+                    sui.borrow_mut().pending_conflict = Some(PendingConflict {
+                        action_id: action_id.to_string(),
+                        binding_index: edit_idx,
+                        stroke,
+                    });
+                } else {
+                    {
+                        let mut km_mut = km.borrow_mut();
+                        let engine = km_mut.engine_mut();
+                        if let Some(idx) = edit_idx {
+                            let mut bindings = engine.bindings_for(action_id.as_str()).to_vec();
+                            if idx < bindings.len() {
+                                bindings[idx] = stroke;
+                                engine.set_bindings(action_id.as_str(), bindings);
+                            } else {
+                                engine.add_binding(action_id.as_str(), stroke);
+                            }
                         } else {
                             engine.add_binding(action_id.as_str(), stroke);
                         }
-                    } else {
-                        engine.add_binding(action_id.as_str(), stroke);
+                    }
+                    if let Some(ref p) = kp {
+                        let _ = km.borrow().save_to_file(p);
+                    }
+                    sui.borrow_mut().pending_conflict = None;
+                    if let Some(app) = aw.upgrade() {
+                        app.set_status_message("Shortcut updated".into());
                     }
                 }
-                if let Some(ref p) = kp {
-                    let _ = km.borrow().save_to_file(p);
+                {
+                    let mut st = sui.borrow_mut();
+                    st.capturing = false;
+                    st.editing_binding_index = None;
                 }
-                sui.borrow_mut().pending_conflict = None;
                 if let Some(app) = aw.upgrade() {
-                    app.set_status_message("Shortcut updated".into());
+                    app.set_capturing_action_id("".into());
+                    app.set_capturing_action_label("".into());
+                    app.set_shortcut_editing_binding_index(-1);
+                    refresh_shortcut_ui(&app, &km.borrow(), &sui.borrow());
                 }
-            }
-            {
-                let mut st = sui.borrow_mut();
-                st.capturing = false;
-                st.editing_binding_index = None;
-            }
-            if let Some(app) = aw.upgrade() {
-                app.set_capturing_action_id("".into());
-                app.set_capturing_action_label("".into());
-                app.set_shortcut_editing_binding_index(-1);
-                refresh_shortcut_ui(&app, &km.borrow(), &sui.borrow());
-            }
-        });
+            },
+        );
     }
 
     {
@@ -3804,7 +3965,9 @@ fn main() -> Result<()> {
         let sui = shortcut_ui.clone();
         let aw = app.as_weak();
         app.on_shortcut_reset_action(move |action_id| {
-            km.borrow_mut().engine_mut().reset_action(action_id.as_str());
+            km.borrow_mut()
+                .engine_mut()
+                .reset_action(action_id.as_str());
             if let Some(ref p) = kp {
                 let _ = km.borrow().save_to_file(p);
             }
@@ -3902,11 +4065,7 @@ fn main() -> Result<()> {
         let sui = shortcut_ui.clone();
         let aw = app.as_weak();
         app.on_shortcut_delete_preset(move || {
-            let active_id = km
-                .borrow()
-                .engine()
-                .active_preset_id()
-                .map(str::to_string);
+            let active_id = km.borrow().engine().active_preset_id().map(str::to_string);
             let deleted = active_id
                 .as_deref()
                 .is_some_and(|id| km.borrow_mut().engine_mut().delete_preset(id));
@@ -3995,7 +4154,14 @@ fn main() -> Result<()> {
     let ev = canvas_events.clone();
     let aw = app.as_weak();
     app.on_canvas_resized(move |w, h| {
-        push_ev!(ev, aw, CanvasEvent::Resize { width: (w as u32).max(1), height: (h as u32).max(1) });
+        push_ev!(
+            ev,
+            aw,
+            CanvasEvent::Resize {
+                width: (w as u32).max(1),
+                height: (h as u32).max(1)
+            }
+        );
     });
 
     {
@@ -4008,13 +4174,25 @@ fn main() -> Result<()> {
     let ev = canvas_events.clone();
     let aw = app.as_weak();
     app.on_document_selected(move |idx| {
-        push_ev!(ev, aw, CanvasEvent::SelectDocument { index: idx.max(0) as usize });
+        push_ev!(
+            ev,
+            aw,
+            CanvasEvent::SelectDocument {
+                index: idx.max(0) as usize
+            }
+        );
     });
 
     let ev = canvas_events.clone();
     let aw = app.as_weak();
     app.on_document_closed(move |idx| {
-        push_ev!(ev, aw, CanvasEvent::CloseDocument { index: idx.max(0) as usize });
+        push_ev!(
+            ev,
+            aw,
+            CanvasEvent::CloseDocument {
+                index: idx.max(0) as usize
+            }
+        );
     });
 
     let ev = canvas_events.clone();
@@ -4032,7 +4210,13 @@ fn main() -> Result<()> {
     let ev = canvas_events.clone();
     let aw = app.as_weak();
     app.on_canvas_cursor_moved(move |x, y| {
-        push_ev!(ev, aw, CanvasEvent::CursorMove { pos: Vec2::new(x, y) });
+        push_ev!(
+            ev,
+            aw,
+            CanvasEvent::CursorMove {
+                pos: Vec2::new(x, y)
+            }
+        );
     });
 
     let ev = canvas_events.clone();
@@ -4045,72 +4229,146 @@ fn main() -> Result<()> {
     let aw = app.as_weak();
     let tm = tablet_manager.clone();
     app.on_canvas_stroke_start(move |x, y, pressure| {
-        if tm.borrow().is_drawing() { return; }
-        push_ev!(ev, aw, CanvasEvent::StrokeStart { pos: Vec2::new(x, y), pressure, tilt: Vec2::ZERO, is_eraser: false });
+        if tm.borrow().is_drawing() {
+            return;
+        }
+        push_ev!(
+            ev,
+            aw,
+            CanvasEvent::StrokeStart {
+                pos: Vec2::new(x, y),
+                pressure,
+                tilt: Vec2::ZERO,
+                is_eraser: false
+            }
+        );
     });
 
     let ev = canvas_events.clone();
     let aw = app.as_weak();
     let tm = tablet_manager.clone();
     app.on_canvas_stroke_move(move |x, y, pressure| {
-        if tm.borrow().is_drawing() { return; }
-        push_ev!(ev, aw, CanvasEvent::StrokeMove { pos: Vec2::new(x, y), pressure, tilt: Vec2::ZERO });
+        if tm.borrow().is_drawing() {
+            return;
+        }
+        push_ev!(
+            ev,
+            aw,
+            CanvasEvent::StrokeMove {
+                pos: Vec2::new(x, y),
+                pressure,
+                tilt: Vec2::ZERO
+            }
+        );
     });
 
     let ev = canvas_events.clone();
     let aw = app.as_weak();
     let tm = tablet_manager.clone();
     app.on_canvas_stroke_end(move |x, y| {
-        if tm.borrow().is_drawing() { return; }
-        push_ev!(ev, aw, CanvasEvent::StrokeEnd { pos: Vec2::new(x, y) });
+        if tm.borrow().is_drawing() {
+            return;
+        }
+        push_ev!(
+            ev,
+            aw,
+            CanvasEvent::StrokeEnd {
+                pos: Vec2::new(x, y)
+            }
+        );
     });
 
     let ev = canvas_events.clone();
     let aw = app.as_weak();
     app.on_canvas_eyedropper(move |x, y| {
-        push_ev!(ev, aw, CanvasEvent::Eyedropper { pos: Vec2::new(x, y) });
+        push_ev!(
+            ev,
+            aw,
+            CanvasEvent::Eyedropper {
+                pos: Vec2::new(x, y)
+            }
+        );
     });
 
     // --- Phase 5: Flood Fill, Selection, & Transform Callbacks ---
     let ev = canvas_events.clone();
     let aw = app.as_weak();
     app.on_canvas_flood_fill(move |x, y| {
-        push_ev!(ev, aw, CanvasEvent::FloodFill { pos: Vec2::new(x, y) });
+        push_ev!(
+            ev,
+            aw,
+            CanvasEvent::FloodFill {
+                pos: Vec2::new(x, y)
+            }
+        );
     });
 
     let ev = canvas_events.clone();
     let aw = app.as_weak();
     app.on_canvas_select_rect(move |x0, y0, x1, y1, mode| {
-        let mode_override = if mode.is_empty() { None } else { Some(mode.to_string()) };
-        push_ev!(ev, aw, CanvasEvent::SelectRect {
-            start: Vec2::new(x0, y0),
-            end: Vec2::new(x1, y1),
-            mode_override,
-        });
+        let mode_override = if mode.is_empty() {
+            None
+        } else {
+            Some(mode.to_string())
+        };
+        push_ev!(
+            ev,
+            aw,
+            CanvasEvent::SelectRect {
+                start: Vec2::new(x0, y0),
+                end: Vec2::new(x1, y1),
+                mode_override,
+            }
+        );
     });
 
     let ev = canvas_events.clone();
     let aw = app.as_weak();
     app.on_canvas_select_ellipse(move |x0, y0, x1, y1, mode| {
-        let mode_override = if mode.is_empty() { None } else { Some(mode.to_string()) };
-        push_ev!(ev, aw, CanvasEvent::SelectEllipse {
-            start: Vec2::new(x0, y0),
-            end: Vec2::new(x1, y1),
-            mode_override,
-        });
+        let mode_override = if mode.is_empty() {
+            None
+        } else {
+            Some(mode.to_string())
+        };
+        push_ev!(
+            ev,
+            aw,
+            CanvasEvent::SelectEllipse {
+                start: Vec2::new(x0, y0),
+                end: Vec2::new(x1, y1),
+                mode_override,
+            }
+        );
     });
 
     let ev = canvas_events.clone();
     let aw = app.as_weak();
     app.on_canvas_lasso_start(move |x, y, mode| {
-        let mode_override = if mode.is_empty() { None } else { Some(mode.to_string()) };
-        push_ev!(ev, aw, CanvasEvent::LassoStart { pos: Vec2::new(x, y), mode_override });
+        let mode_override = if mode.is_empty() {
+            None
+        } else {
+            Some(mode.to_string())
+        };
+        push_ev!(
+            ev,
+            aw,
+            CanvasEvent::LassoStart {
+                pos: Vec2::new(x, y),
+                mode_override
+            }
+        );
     });
 
     let ev = canvas_events.clone();
     let aw = app.as_weak();
     app.on_canvas_lasso_point(move |x, y| {
-        push_ev!(ev, aw, CanvasEvent::LassoPoint { pos: Vec2::new(x, y) });
+        push_ev!(
+            ev,
+            aw,
+            CanvasEvent::LassoPoint {
+                pos: Vec2::new(x, y)
+            }
+        );
     });
 
     let ev = canvas_events.clone();
@@ -4122,8 +4380,19 @@ fn main() -> Result<()> {
     let ev = canvas_events.clone();
     let aw = app.as_weak();
     app.on_canvas_magic_wand(move |x, y, mode| {
-        let mode_override = if mode.is_empty() { None } else { Some(mode.to_string()) };
-        push_ev!(ev, aw, CanvasEvent::MagicWand { pos: Vec2::new(x, y), mode_override });
+        let mode_override = if mode.is_empty() {
+            None
+        } else {
+            Some(mode.to_string())
+        };
+        push_ev!(
+            ev,
+            aw,
+            CanvasEvent::MagicWand {
+                pos: Vec2::new(x, y),
+                mode_override
+            }
+        );
     });
 
     let ev = canvas_events.clone();
@@ -4141,19 +4410,37 @@ fn main() -> Result<()> {
     let ev = canvas_events.clone();
     let aw = app.as_weak();
     app.on_fill_gap_close_changed(move |px| {
-        push_ev!(ev, aw, CanvasEvent::ChangeFillGapClose { px: px.max(0) as u32 });
+        push_ev!(
+            ev,
+            aw,
+            CanvasEvent::ChangeFillGapClose {
+                px: px.max(0) as u32
+            }
+        );
     });
 
     let ev = canvas_events.clone();
     let aw = app.as_weak();
     app.on_fill_reference_changed(move |reference| {
-        push_ev!(ev, aw, CanvasEvent::ChangeFillReference { reference: reference.to_string() });
+        push_ev!(
+            ev,
+            aw,
+            CanvasEvent::ChangeFillReference {
+                reference: reference.to_string()
+            }
+        );
     });
 
     let ev = canvas_events.clone();
     let aw = app.as_weak();
     app.on_selection_mode_changed(move |mode| {
-        push_ev!(ev, aw, CanvasEvent::ChangeSelectionMode { mode: mode.to_string() });
+        push_ev!(
+            ev,
+            aw,
+            CanvasEvent::ChangeSelectionMode {
+                mode: mode.to_string()
+            }
+        );
     });
 
     let ev = canvas_events.clone();
@@ -4189,24 +4476,32 @@ fn main() -> Result<()> {
     let ev = canvas_events.clone();
     let aw = app.as_weak();
     app.on_transform_drag_delta(move |dx, dy, ds, dr| {
-        push_ev!(ev, aw, CanvasEvent::TransformDragDelta {
-            dx,
-            dy,
-            scale_delta: ds,
-            rot_delta_rad: dr,
-        });
+        push_ev!(
+            ev,
+            aw,
+            CanvasEvent::TransformDragDelta {
+                dx,
+                dy,
+                scale_delta: ds,
+                rot_delta_rad: dr,
+            }
+        );
     });
 
     let ev = canvas_events.clone();
     let aw = app.as_weak();
     app.on_transform_params_changed(move |tx, ty, sc, rot_deg| {
-        push_ev!(ev, aw, CanvasEvent::SetTransformParams {
-            tx,
-            ty,
-            scale_x: sc,
-            scale_y: sc,
-            rotation_deg: rot_deg,
-        });
+        push_ev!(
+            ev,
+            aw,
+            CanvasEvent::SetTransformParams {
+                tx,
+                ty,
+                scale_x: sc,
+                scale_y: sc,
+                rotation_deg: rot_deg,
+            }
+        );
     });
 
     let ev = canvas_events.clone();
@@ -4242,13 +4537,28 @@ fn main() -> Result<()> {
     let ev = canvas_events.clone();
     let aw = app.as_weak();
     app.on_filter_begin_requested(move |kind| {
-        push_ev!(ev, aw, CanvasEvent::BeginFilter { kind: kind.to_string() });
+        push_ev!(
+            ev,
+            aw,
+            CanvasEvent::BeginFilter {
+                kind: kind.to_string()
+            }
+        );
     });
 
     let ev = canvas_events.clone();
     let aw = app.as_weak();
     app.on_filter_params_changed(move |kind, p0, p1, p2| {
-        push_ev!(ev, aw, CanvasEvent::UpdateFilter { kind: kind.to_string(), p0, p1, p2 });
+        push_ev!(
+            ev,
+            aw,
+            CanvasEvent::UpdateFilter {
+                kind: kind.to_string(),
+                p0,
+                p1,
+                p2
+            }
+        );
     });
 
     let ev = canvas_events.clone();
@@ -4262,7 +4572,16 @@ fn main() -> Result<()> {
                 app.set_filter_p0(u0);
                 app.set_filter_p1(u1);
                 app.set_filter_p2(u2);
-                push_ev!(ev, aw, CanvasEvent::UpdateFilter { kind: kind_str, p0: u0, p1: u1, p2: u2 });
+                push_ev!(
+                    ev,
+                    aw,
+                    CanvasEvent::UpdateFilter {
+                        kind: kind_str,
+                        p0: u0,
+                        p1: u1,
+                        p2: u2
+                    }
+                );
             }
         }
     });
@@ -4282,7 +4601,13 @@ fn main() -> Result<()> {
     let ev = canvas_events.clone();
     let aw = app.as_weak();
     app.on_filter_instant_requested(move |kind| {
-        push_ev!(ev, aw, CanvasEvent::ApplyInstantFilter { kind: kind.to_string() });
+        push_ev!(
+            ev,
+            aw,
+            CanvasEvent::ApplyInstantFilter {
+                kind: kind.to_string()
+            }
+        );
     });
 
     let ev = canvas_events.clone();
@@ -4294,17 +4619,27 @@ fn main() -> Result<()> {
     let ev = canvas_events.clone();
     let aw = app.as_weak();
     app.on_grid_settings_changed(move |spacing_px, subdivisions, snap| {
-        push_ev!(ev, aw, CanvasEvent::SetGridSettings {
-            spacing_px,
-            subdivisions: subdivisions.max(1) as u32,
-            snap,
-        });
+        push_ev!(
+            ev,
+            aw,
+            CanvasEvent::SetGridSettings {
+                spacing_px,
+                subdivisions: subdivisions.max(1) as u32,
+                snap,
+            }
+        );
     });
 
     let ev = canvas_events.clone();
     let aw = app.as_weak();
     app.on_symmetry_mode_changed(move |mode| {
-        push_ev!(ev, aw, CanvasEvent::SetSymmetryMode { mode: mode.to_string() });
+        push_ev!(
+            ev,
+            aw,
+            CanvasEvent::SetSymmetryMode {
+                mode: mode.to_string()
+            }
+        );
     });
 
     let ev = canvas_events.clone();
@@ -4316,17 +4651,27 @@ fn main() -> Result<()> {
     let ev = canvas_events.clone();
     let aw = app.as_weak();
     app.on_symmetry_params_changed(move |center_x, center_y, radial_count| {
-        push_ev!(ev, aw, CanvasEvent::SetSymmetryParams {
-            center_x,
-            center_y,
-            radial_count: radial_count.max(2) as u32,
-        });
+        push_ev!(
+            ev,
+            aw,
+            CanvasEvent::SetSymmetryParams {
+                center_x,
+                center_y,
+                radial_count: radial_count.max(2) as u32,
+            }
+        );
     });
 
     let ev = canvas_events.clone();
     let aw = app.as_weak();
     app.on_perspective_mode_changed(move |mode| {
-        push_ev!(ev, aw, CanvasEvent::SetPerspectiveMode { mode: mode.to_string() });
+        push_ev!(
+            ev,
+            aw,
+            CanvasEvent::SetPerspectiveMode {
+                mode: mode.to_string()
+            }
+        );
     });
 
     let ev = canvas_events.clone();
@@ -4338,12 +4683,16 @@ fn main() -> Result<()> {
     let ev = canvas_events.clone();
     let aw = app.as_weak();
     app.on_perspective_params_changed(move |horizon_y, vp1_x, vp2_x, snap| {
-        push_ev!(ev, aw, CanvasEvent::SetPerspectiveParams {
-            horizon_y,
-            vp1_x,
-            vp2_x,
-            snap,
-        });
+        push_ev!(
+            ev,
+            aw,
+            CanvasEvent::SetPerspectiveParams {
+                horizon_y,
+                vp1_x,
+                vp2_x,
+                snap,
+            }
+        );
     });
 
     let ev = canvas_events.clone();
@@ -4355,23 +4704,31 @@ fn main() -> Result<()> {
     let ev = canvas_events.clone();
     let aw = app.as_weak();
     app.on_canvas_shape_preview(move |kind, x0, y0, x1, y1, shift_held| {
-        push_ev!(ev, aw, CanvasEvent::ShapePreviewUpdate {
-            kind: kind.to_string(),
-            start: Vec2::new(x0, y0),
-            end: Vec2::new(x1, y1),
-            shift_held,
-        });
+        push_ev!(
+            ev,
+            aw,
+            CanvasEvent::ShapePreviewUpdate {
+                kind: kind.to_string(),
+                start: Vec2::new(x0, y0),
+                end: Vec2::new(x1, y1),
+                shift_held,
+            }
+        );
     });
 
     let ev = canvas_events.clone();
     let aw = app.as_weak();
     app.on_canvas_shape_commit(move |kind, x0, y0, x1, y1, shift_held| {
-        push_ev!(ev, aw, CanvasEvent::ShapeCommit {
-            kind: kind.to_string(),
-            start: Vec2::new(x0, y0),
-            end: Vec2::new(x1, y1),
-            shift_held,
-        });
+        push_ev!(
+            ev,
+            aw,
+            CanvasEvent::ShapeCommit {
+                kind: kind.to_string(),
+                start: Vec2::new(x0, y0),
+                end: Vec2::new(x1, y1),
+                shift_held,
+            }
+        );
     });
 
     let ev = canvas_events.clone();
@@ -4383,7 +4740,13 @@ fn main() -> Result<()> {
     let ev = canvas_events.clone();
     let aw = app.as_weak();
     app.on_canvas_panned(move |dx, dy| {
-        push_ev!(ev, aw, CanvasEvent::Pan { delta: Vec2::new(dx, dy) });
+        push_ev!(
+            ev,
+            aw,
+            CanvasEvent::Pan {
+                delta: Vec2::new(dx, dy)
+            }
+        );
     });
 
     let ev = canvas_events.clone();
@@ -4407,7 +4770,14 @@ fn main() -> Result<()> {
     let ev = canvas_events.clone();
     let aw = app.as_weak();
     app.on_navigator_pan_to(move |nx, ny| {
-        push_ev!(ev, aw, CanvasEvent::NavigatorPanTo { norm_x: nx, norm_y: ny });
+        push_ev!(
+            ev,
+            aw,
+            CanvasEvent::NavigatorPanTo {
+                norm_x: nx,
+                norm_y: ny
+            }
+        );
     });
 
     let ev = canvas_events.clone();
@@ -4530,13 +4900,25 @@ fn main() -> Result<()> {
     let ev = canvas_events.clone();
     let aw = app.as_weak();
     app.on_brush_tip_changed(move |tip_id| {
-        push_ev!(ev, aw, CanvasEvent::ChangeTipKind { tip_id: tip_id.to_string() });
+        push_ev!(
+            ev,
+            aw,
+            CanvasEvent::ChangeTipKind {
+                tip_id: tip_id.to_string()
+            }
+        );
     });
 
     let ev = canvas_events.clone();
     let aw = app.as_weak();
     app.on_brush_grain_changed(move |grain_id| {
-        push_ev!(ev, aw, CanvasEvent::ChangeGrainKind { grain_id: grain_id.to_string() });
+        push_ev!(
+            ev,
+            aw,
+            CanvasEvent::ChangeGrainKind {
+                grain_id: grain_id.to_string()
+            }
+        );
     });
 
     let ev = canvas_events.clone();
@@ -4610,7 +4992,13 @@ fn main() -> Result<()> {
     let ev = canvas_events.clone();
     let aw = app.as_weak();
     app.on_brush_curve_preset_changed(move |preset_name| {
-        push_ev!(ev, aw, CanvasEvent::ChangeCurvePreset { preset_name: preset_name.to_string() });
+        push_ev!(
+            ev,
+            aw,
+            CanvasEvent::ChangeCurvePreset {
+                preset_name: preset_name.to_string()
+            }
+        );
     });
 
     let ev = canvas_events.clone();
@@ -4622,7 +5010,13 @@ fn main() -> Result<()> {
     let ev = canvas_events.clone();
     let aw = app.as_weak();
     app.on_layer_selected(move |idx| {
-        push_ev!(ev, aw, CanvasEvent::SelectLayer { index: idx as usize });
+        push_ev!(
+            ev,
+            aw,
+            CanvasEvent::SelectLayer {
+                index: idx as usize
+            }
+        );
     });
 
     let ev = canvas_events.clone();
@@ -4640,19 +5034,37 @@ fn main() -> Result<()> {
     let ev = canvas_events.clone();
     let aw = app.as_weak();
     app.on_layer_remove_requested(move |idx| {
-        push_ev!(ev, aw, CanvasEvent::RemoveLayer { index: idx as usize });
+        push_ev!(
+            ev,
+            aw,
+            CanvasEvent::RemoveLayer {
+                index: idx as usize
+            }
+        );
     });
 
     let ev = canvas_events.clone();
     let aw = app.as_weak();
     app.on_layer_duplicate_requested(move |idx| {
-        push_ev!(ev, aw, CanvasEvent::DuplicateLayer { index: idx as usize });
+        push_ev!(
+            ev,
+            aw,
+            CanvasEvent::DuplicateLayer {
+                index: idx as usize
+            }
+        );
     });
 
     let ev = canvas_events.clone();
     let aw = app.as_weak();
     app.on_layer_merge_down_requested(move |idx| {
-        push_ev!(ev, aw, CanvasEvent::MergeLayerDown { index: idx as usize });
+        push_ev!(
+            ev,
+            aw,
+            CanvasEvent::MergeLayerDown {
+                index: idx as usize
+            }
+        );
     });
 
     let ev = canvas_events.clone();
@@ -4664,82 +5076,149 @@ fn main() -> Result<()> {
     let ev = canvas_events.clone();
     let aw = app.as_weak();
     app.on_layer_reordered(move |from, to| {
-        push_ev!(ev, aw, CanvasEvent::ReorderLayer {
-            from_index: from.max(0) as usize,
-            to_index: to.max(0) as usize,
-        });
+        push_ev!(
+            ev,
+            aw,
+            CanvasEvent::ReorderLayer {
+                from_index: from.max(0) as usize,
+                to_index: to.max(0) as usize,
+            }
+        );
     });
 
     let ev = canvas_events.clone();
     let aw = app.as_weak();
     app.on_layer_renamed(move |idx, name| {
-        push_ev!(ev, aw, CanvasEvent::RenameLayer {
-            index: idx.max(0) as usize,
-            name: name.to_string(),
-        });
+        push_ev!(
+            ev,
+            aw,
+            CanvasEvent::RenameLayer {
+                index: idx.max(0) as usize,
+                name: name.to_string(),
+            }
+        );
     });
 
     let ev = canvas_events.clone();
     let aw = app.as_weak();
     app.on_layer_clear_requested(move |idx| {
-        push_ev!(ev, aw, CanvasEvent::ClearLayer { index: idx.max(0) as usize });
+        push_ev!(
+            ev,
+            aw,
+            CanvasEvent::ClearLayer {
+                index: idx.max(0) as usize
+            }
+        );
     });
 
     let ev = canvas_events.clone();
     let aw = app.as_weak();
     app.on_layer_visibility_toggled(move |idx| {
-        push_ev!(ev, aw, CanvasEvent::ToggleLayerVisibility { index: idx as usize });
+        push_ev!(
+            ev,
+            aw,
+            CanvasEvent::ToggleLayerVisibility {
+                index: idx as usize
+            }
+        );
     });
 
     let ev = canvas_events.clone();
     let aw = app.as_weak();
     app.on_layer_blend_mode_cycle(move |idx| {
-        push_ev!(ev, aw, CanvasEvent::CycleLayerBlendMode { index: idx as usize });
+        push_ev!(
+            ev,
+            aw,
+            CanvasEvent::CycleLayerBlendMode {
+                index: idx as usize
+            }
+        );
     });
 
     let ev = canvas_events.clone();
     let aw = app.as_weak();
     app.on_layer_blend_mode_changed(move |idx, mode_name| {
-        push_ev!(ev, aw, CanvasEvent::SetLayerBlendMode {
-            index: idx.max(0) as usize,
-            mode_name: mode_name.to_string(),
-        });
+        push_ev!(
+            ev,
+            aw,
+            CanvasEvent::SetLayerBlendMode {
+                index: idx.max(0) as usize,
+                mode_name: mode_name.to_string(),
+            }
+        );
     });
 
     let ev = canvas_events.clone();
     let aw = app.as_weak();
     app.on_layer_opacity_changed(move |idx, op| {
-        push_ev!(ev, aw, CanvasEvent::ChangeLayerOpacity { index: idx as usize, opacity: op });
+        push_ev!(
+            ev,
+            aw,
+            CanvasEvent::ChangeLayerOpacity {
+                index: idx as usize,
+                opacity: op
+            }
+        );
     });
 
     let ev = canvas_events.clone();
     let aw = app.as_weak();
     app.on_layer_alpha_lock_toggled(move |idx| {
-        push_ev!(ev, aw, CanvasEvent::ToggleLayerAlphaLock { index: idx.max(0) as usize });
+        push_ev!(
+            ev,
+            aw,
+            CanvasEvent::ToggleLayerAlphaLock {
+                index: idx.max(0) as usize
+            }
+        );
     });
 
     let ev = canvas_events.clone();
     let aw = app.as_weak();
     app.on_layer_clip_toggled(move |idx| {
-        push_ev!(ev, aw, CanvasEvent::ToggleLayerClipToBelow { index: idx.max(0) as usize });
+        push_ev!(
+            ev,
+            aw,
+            CanvasEvent::ToggleLayerClipToBelow {
+                index: idx.max(0) as usize
+            }
+        );
     });
 
     let ev = canvas_events.clone();
     let aw = app.as_weak();
     app.on_layer_reference_toggled(move |idx| {
-        push_ev!(ev, aw, CanvasEvent::ToggleLayerReference { index: idx.max(0) as usize });
+        push_ev!(
+            ev,
+            aw,
+            CanvasEvent::ToggleLayerReference {
+                index: idx.max(0) as usize
+            }
+        );
     });
 
     let ev = canvas_events.clone();
     let aw = app.as_weak();
     app.on_layer_locked_toggled(move |idx| {
-        push_ev!(ev, aw, CanvasEvent::ToggleLayerLocked { index: idx.max(0) as usize });
+        push_ev!(
+            ev,
+            aw,
+            CanvasEvent::ToggleLayerLocked {
+                index: idx.max(0) as usize
+            }
+        );
     });
 
     let ev = canvas_events.clone();
     let aw = app.as_weak();
     app.on_layer_folder_toggled(move |idx| {
-        push_ev!(ev, aw, CanvasEvent::ToggleFolderExpanded { index: idx.max(0) as usize });
+        push_ev!(
+            ev,
+            aw,
+            CanvasEvent::ToggleFolderExpanded {
+                index: idx.max(0) as usize
+            }
+        );
     });
 
     // --- Phase 6: New Canvas, Native File Dialogs (rfd), Recovery, & Unsaved Exit ---
@@ -4747,16 +5226,21 @@ fn main() -> Result<()> {
         let ev = canvas_events.clone();
         let doc_path = current_doc_path.clone();
         let aw = app.as_weak();
-        app.on_new_canvas_created(move |w, h, dpi, bg| {
+        app.on_new_canvas_created(move |w, h, dpi, bg, depth| {
             if let Ok(mut guard) = doc_path.lock() {
                 *guard = None;
             }
-            push_ev!(ev, aw, CanvasEvent::NewDocument {
-                width: w.max(16) as u32,
-                height: h.max(16) as u32,
-                dpi: dpi.max(72) as u32,
-                background: bg.to_string(),
-            });
+            push_ev!(
+                ev,
+                aw,
+                CanvasEvent::NewDocument {
+                    width: w.max(16) as u32,
+                    height: h.max(16) as u32,
+                    dpi: dpi.max(72) as u32,
+                    background: bg.to_string(),
+                    color_depth: depth.to_string(),
+                }
+            );
         });
     }
 
@@ -4802,7 +5286,14 @@ fn main() -> Result<()> {
         app.on_project_save_requested(move || {
             let existing = doc_path.lock().ok().and_then(|g| g.clone());
             if let Some(path) = existing {
-                push_ev!(ev, aw, CanvasEvent::SaveProjectToPath { path, quit_after: false });
+                push_ev!(
+                    ev,
+                    aw,
+                    CanvasEvent::SaveProjectToPath {
+                        path,
+                        quit_after: false
+                    }
+                );
             } else {
                 save_as(false);
             }
@@ -4833,7 +5324,10 @@ fn main() -> Result<()> {
                     )
                     .add_filter("Laminis Project (*.laminis)", &["laminis"])
                     .add_filter("OpenRaster (*.ora)", &["ora"])
-                    .add_filter("Images (*.png, *.jpg, *.webp)", &["png", "jpg", "jpeg", "webp"])
+                    .add_filter(
+                        "Images (*.png, *.jpg, *.webp)",
+                        &["png", "jpg", "jpeg", "webp"],
+                    )
                     .pick_file();
                 if let Some(path) = picked {
                     let is_laminis = path
@@ -4868,7 +5362,10 @@ fn main() -> Result<()> {
             std::thread::spawn(move || {
                 let picked = rfd::FileDialog::new()
                     .set_title("Import Image as Layer")
-                    .add_filter("Images (*.png, *.jpg, *.webp)", &["png", "jpg", "jpeg", "webp"])
+                    .add_filter(
+                        "Images (*.png, *.jpg, *.webp)",
+                        &["png", "jpg", "jpeg", "webp"],
+                    )
                     .pick_file();
                 if let Some(path) = picked {
                     if let Ok(mut q) = async_ev.lock() {
@@ -4950,10 +5447,14 @@ fn main() -> Result<()> {
         let aw = app.as_weak();
         app.on_recovery_accepted(move || {
             if let Some(ref p) = rec {
-                push_ev!(ev, aw, CanvasEvent::OpenFileFromPath {
-                    path: p.clone(),
-                    is_recovery: true,
-                });
+                push_ev!(
+                    ev,
+                    aw,
+                    CanvasEvent::OpenFileFromPath {
+                        path: p.clone(),
+                        is_recovery: true,
+                    }
+                );
             }
         });
     }
@@ -4977,7 +5478,14 @@ fn main() -> Result<()> {
             allow.set(true);
             let existing = doc_path.lock().ok().and_then(|g| g.clone());
             if let Some(path) = existing {
-                push_ev!(ev, aw, CanvasEvent::SaveProjectToPath { path, quit_after: true });
+                push_ev!(
+                    ev,
+                    aw,
+                    CanvasEvent::SaveProjectToPath {
+                        path,
+                        quit_after: true
+                    }
+                );
             } else {
                 save_as(true);
             }

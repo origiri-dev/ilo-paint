@@ -18,8 +18,9 @@ export component NewCanvasDialog inherits Rectangle {
     property <float> canvas-h: 2048.0;
     property <string> dpi-id: "350";
     property <string> bg-id: "white";
+    property <string> depth-id: "rgba8";
 
-    callback create-requested(int, int, int, string); // (width, height, dpi, background_tag)
+    callback create-requested(int, int, int, string, string); // (width, height, dpi, background_tag, color_depth_tag)
     callback cancelled();
 
     background: #00000070;
@@ -83,9 +84,13 @@ export component NewCanvasDialog inherits Rectangle {
                     }
                 }
 
-                Separator { ground: Ground.raised; }
+                Separator {
+                    ground: Ground.raised;
+                }
 
-                SectionLabel { text: "Presets"; }
+                SectionLabel {
+                    text: "Presets";
+                }
 
                 AdaptiveToggleGroup {
                     width: 100%;
@@ -154,7 +159,9 @@ export component NewCanvasDialog inherits Rectangle {
                     }
                 }
 
-                SectionLabel { text: "Resolution (DPI)"; }
+                SectionLabel {
+                    text: "Resolution (DPI)";
+                }
 
                 AdaptiveToggleGroup {
                     width: 100%;
@@ -168,7 +175,9 @@ export component NewCanvasDialog inherits Rectangle {
                     selected-id <=> root.dpi-id;
                 }
 
-                SectionLabel { text: "Paper Background"; }
+                SectionLabel {
+                    text: "Paper Background";
+                }
 
                 AdaptiveToggleGroup {
                     width: 100%;
@@ -180,7 +189,22 @@ export component NewCanvasDialog inherits Rectangle {
                     selected-id <=> root.bg-id;
                 }
 
-                Separator { ground: Ground.raised; }
+                SectionLabel {
+                    text: "Color Depth";
+                }
+
+                AdaptiveToggleGroup {
+                    width: 100%;
+                    items: [
+                        { id: "rgba8", label: "8-bit (Standard)" },
+                        { id: "rgba16f", label: "16-bit (HDR)" },
+                    ];
+                    selected-id <=> root.depth-id;
+                }
+
+                Separator {
+                    ground: Ground.raised;
+                }
 
                 HorizontalLayout {
                     alignment: end;
@@ -207,6 +231,6 @@ export component NewCanvasDialog inherits Rectangle {
             : root.dpi-id == "300" ? 300
             : root.dpi-id == "600" ? 600
             : 350;
-        root.create-requested(Math.round(root.canvas-w), Math.round(root.canvas-h), dpi, root.bg-id);
+        root.create-requested(Math.round(root.canvas-w), Math.round(root.canvas-h), dpi, root.bg-id, root.depth-id);
     }
 }

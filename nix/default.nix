@@ -8,7 +8,12 @@ flake-parts.lib.mkFlake { inherit inputs; } {
   ];
 
   perSystem =
-    { pkgs, craneLib, system, ... }:
+    {
+      pkgs,
+      craneLib,
+      system,
+      ...
+    }:
     {
       _module.args.pkgs = import inputs.nixpkgs {
         inherit system;

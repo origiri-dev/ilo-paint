@@ -9,8 +9,8 @@ members = [
 default-members = ["apps/editor"]
 
 [workspace.package]
-version = "0.1.0"
-edition = "2024"
+version      = "0.1.0"
+edition      = "2024"
 rust-version = "1.95"
 
 [workspace.dependencies]
@@ -19,10 +19,10 @@ ilo-paint-shell = { path = "apps/editor-shell" }
 ilo-paint-state = { path = "crates/shell-state" }
 
 # --- Laminis Engine ---
-laminis-brush = { git = "https://github.com/origiri-dev/laminis.git" }
-laminis-canvas = { git = "https://github.com/origiri-dev/laminis.git" }
+laminis-brush   = { git = "https://github.com/origiri-dev/laminis.git" }
+laminis-canvas  = { git = "https://github.com/origiri-dev/laminis.git" }
 laminis-project = { git = "https://github.com/origiri-dev/laminis.git" }
-laminis-tablet = { git = "https://github.com/origiri-dev/laminis.git" }
+laminis-tablet  = { git = "https://github.com/origiri-dev/laminis.git" }
 # --- Origiri ---
 origiri = { git = "https://github.com/kakusika/origiri-frameworks.git" }
 origiri-build = { git = "https://github.com/kakusika/origiri-frameworks.git" }
@@ -34,9 +34,13 @@ origiri-keyboard = { git = "https://github.com/kakusika/origiri-frameworks.git" 
 origiri-panes = { git = "https://github.com/kakusika/origiri-frameworks.git" }
 origiri-shortcuts = { git = "https://github.com/kakusika/origiri-frameworks.git" }
 origiri-shortcuts-view = { git = "https://github.com/kakusika/origiri-frameworks.git" }
-origiri-theme = { git = "https://github.com/kakusika/origiri-frameworks.git", features = ["os"] }
+origiri-theme = { git = "https://github.com/kakusika/origiri-frameworks.git", features = [
+  "os",
+] }
 origiri-viewport = { git = "https://github.com/kakusika/origiri-frameworks.git" }
-origiri-windows = { git = "https://github.com/kakusika/origiri-frameworks.git", features = ["backdrop"] }
+origiri-windows = { git = "https://github.com/kakusika/origiri-frameworks.git", features = [
+  "backdrop",
+] }
 # --- Slint ---
 slint = { version = "1.19", default-features = false, features = [
   "backend-winit",
@@ -49,19 +53,19 @@ slint = { version = "1.19", default-features = false, features = [
 ] }
 slint-build = "1.19"
 # --- Crates.io ---
-anyhow = "1"
+anyhow      = "1"
 directories = "6.0"
-glam = { version = "0.33", features = ["serde"] }
-rfd = { version = "0.15", default-features = false, features = ["tokio"] }
-serde = { version = "1.0", features = ["derive"] }
-serde_json = "1.0"
-wgpu = { version = "30", default-features = false, features = ["wgsl"] }
-mimalloc = { version = "0.1", default-features = false }
+glam        = { version = "0.33", features = ["serde"] }
+mimalloc    = { version = "0.1", default-features = false }
+rfd         = { version = "0.15", default-features = false, features = ["tokio"] }
+serde       = { version = "1.0", features = ["derive"] }
+serde_json  = "1.0"
+wgpu        = { version = "30", default-features = false, features = ["wgsl"] }
 
 [profile.dev.package."*"]
 opt-level = 3
 
 [profile.release]
 opt-level = 3
-lto = "thin"
-strip = true
+lto       = "thin"
+strip     = true

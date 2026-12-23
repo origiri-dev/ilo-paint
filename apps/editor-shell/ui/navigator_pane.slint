@@ -135,7 +135,7 @@ export component NavigatorPane inherits Rectangle {
                 }
             }
 
-            Separator {}
+            Separator { }
 
             HorizontalLayout {
                 spacing: 4px;
@@ -164,7 +164,9 @@ export component NavigatorPane inherits Rectangle {
                     clicked => { root.canvas-rotated(0.2617994); }
                 }
 
-                Rectangle { horizontal-stretch: 1; }
+                Rectangle {
+                    horizontal-stretch: 1;
+                }
 
                 ActionButton {
                     text: "BG: " + root.background-mode-name;

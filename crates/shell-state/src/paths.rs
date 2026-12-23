@@ -104,11 +104,8 @@ mod tests {
                 .as_nanos()
         );
         let root = std::env::temp_dir().join(unique);
-        let paths = AppPaths::from_roots(
-            root.join("config"),
-            root.join("data"),
-            root.join("cache"),
-        );
+        let paths =
+            AppPaths::from_roots(root.join("config"), root.join("data"), root.join("cache"));
 
         paths.ensure_dirs().expect("ensure_dirs should succeed");
         assert!(paths.config_dir.is_dir());

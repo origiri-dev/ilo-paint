@@ -58,7 +58,9 @@ export component FilterDialog inherits Raised {
             }
         }
 
-        Separator { ground: Ground.raised; }
+        Separator {
+            ground: Ground.raised;
+        }
 
         // --- Hue / Saturation / Lightness ---
         if root.filter-kind == "hsl": VerticalLayout {
@@ -200,7 +202,9 @@ export component FilterDialog inherits Raised {
             }
         }
 
-        Separator { ground: Ground.raised; }
+        Separator {
+            ground: Ground.raised;
+        }
 
         HorizontalLayout {
             spacing: Tokens.spacing-small;

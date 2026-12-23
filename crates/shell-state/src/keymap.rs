@@ -390,10 +390,9 @@ impl ShortcutAction {
             | Self::ToolMagicWand
             | Self::ToolEyedropper
             | Self::ToolZoom => "Tools",
-            Self::SelectAll
-            | Self::Deselect
-            | Self::InvertSelection
-            | Self::DeleteSelected => "Select",
+            Self::SelectAll | Self::Deselect | Self::InvertSelection | Self::DeleteSelected => {
+                "Select"
+            }
             Self::TransformLayer => "Edit",
             Self::FilterHsl | Self::FilterLevels | Self::FilterInvert => "Filter",
             Self::SwapMainSubColor | Self::ToggleTransparentColor => "Color",
@@ -521,7 +520,10 @@ pub fn laminis_keymap_presets() -> Vec<KeymapPreset> {
     let ctrl_shift = |k: &str| KeyStroke::new(Modifiers::new(true, true, false, false), k);
 
     let mut krita = BTreeMap::new();
-    krita.insert(ShortcutAction::Redo.id().into(), vec![ctrl_shift("z"), ctrl("y")]);
+    krita.insert(
+        ShortcutAction::Redo.id().into(),
+        vec![ctrl_shift("z"), ctrl("y")],
+    );
     krita.insert(ShortcutAction::ToolBrush.id().into(), vec![key("b")]);
     krita.insert(ShortcutAction::ToolPen.id().into(), vec![key("n")]);
     krita.insert(ShortcutAction::ToolEraser.id().into(), vec![key("e")]);
@@ -531,9 +533,18 @@ pub fn laminis_keymap_presets() -> Vec<KeymapPreset> {
     krita.insert(ShortcutAction::ToolSelectLasso.id().into(), vec![key("j")]);
     krita.insert(ShortcutAction::Deselect.id().into(), vec![ctrl_shift("a")]);
     krita.insert(ShortcutAction::FlipHorizontal.id().into(), vec![key("m")]);
-    krita.insert(ShortcutAction::FitToWindow.id().into(), vec![ctrl("0"), key("2")]);
-    krita.insert(ShortcutAction::ZoomIn.id().into(), vec![ctrl("equal"), key("=")]);
-    krita.insert(ShortcutAction::ZoomOut.id().into(), vec![ctrl("minus"), key("-")]);
+    krita.insert(
+        ShortcutAction::FitToWindow.id().into(),
+        vec![ctrl("0"), key("2")],
+    );
+    krita.insert(
+        ShortcutAction::ZoomIn.id().into(),
+        vec![ctrl("equal"), key("=")],
+    );
+    krita.insert(
+        ShortcutAction::ZoomOut.id().into(),
+        vec![ctrl("minus"), key("-")],
+    );
     krita.insert(ShortcutAction::RotateCcw.id().into(), vec![key("4")]);
     krita.insert(ShortcutAction::RotateCw.id().into(), vec![key("6")]);
     krita.insert(ShortcutAction::ResetRotation.id().into(), vec![key("5")]);
@@ -543,7 +554,10 @@ pub fn laminis_keymap_presets() -> Vec<KeymapPreset> {
     );
 
     let mut ps = BTreeMap::new();
-    ps.insert(ShortcutAction::Redo.id().into(), vec![ctrl_shift("z"), ctrl("y")]);
+    ps.insert(
+        ShortcutAction::Redo.id().into(),
+        vec![ctrl_shift("z"), ctrl("y")],
+    );
     ps.insert(ShortcutAction::ToolPen.id().into(), vec![key("p")]);
     ps.insert(ShortcutAction::ToolBrush.id().into(), vec![key("b")]);
     ps.insert(ShortcutAction::ToolEraser.id().into(), vec![key("e")]);
@@ -730,47 +744,125 @@ mod tests {
     #[test]
     fn default_csp_bindings_match() {
         let km = Keymap::default();
-        assert_eq!(km.match_key("z", true, false, false), Some(ShortcutAction::Undo));
-        assert_eq!(km.match_key("Z", true, true, false), Some(ShortcutAction::Redo));
-        assert_eq!(km.match_key("y", true, false, false), Some(ShortcutAction::Redo));
-        assert_eq!(km.match_key("x", false, false, false), Some(ShortcutAction::SwapMainSubColor));
-        assert_eq!(km.match_key("c", false, false, false), Some(ShortcutAction::ToggleTransparentColor));
-        assert_eq!(km.match_key("p", false, false, false), Some(ShortcutAction::ToolPen));
-        assert_eq!(km.match_key("b", false, false, false), Some(ShortcutAction::ToolBrush));
-        assert_eq!(km.match_key("e", false, false, false), Some(ShortcutAction::ToolEraser));
-        assert_eq!(km.match_key("i", false, false, false), Some(ShortcutAction::ToolEyedropper));
-        assert_eq!(km.match_key("[", false, false, false), Some(ShortcutAction::BrushSizeDecrease));
-        assert_eq!(km.match_key("]", false, false, false), Some(ShortcutAction::BrushSizeIncrease));
-        assert_eq!(km.match_key("h", false, false, false), Some(ShortcutAction::FlipHorizontal));
-        assert_eq!(km.match_key("0", false, false, false), Some(ShortcutAction::FitToWindow));
-        assert_eq!(km.match_key("0", false, true, false), Some(ShortcutAction::ResetRotation));
-        assert_eq!(km.match_key("1", false, false, false), Some(ShortcutAction::Zoom100));
-        assert_eq!(km.match_key("c", true, false, false), Some(ShortcutAction::CopyLayer));
-        assert_eq!(km.match_key("v", true, false, false), Some(ShortcutAction::PasteLayer));
-        assert_eq!(km.match_key("w", true, false, false), Some(ShortcutAction::CloseDocument));
-        assert_eq!(km.match_key("\t", true, false, false), Some(ShortcutAction::NextDocument));
-        assert_eq!(km.match_key("u", true, false, false), Some(ShortcutAction::FilterHsl));
-        assert_eq!(km.match_key("l", true, false, false), Some(ShortcutAction::FilterLevels));
-        assert_eq!(km.match_key("i", true, false, false), Some(ShortcutAction::FilterInvert));
-        assert_eq!(km.match_key("u", false, false, false), Some(ShortcutAction::ToolShape));
-        assert_eq!(km.match_key("'", true, false, false), Some(ShortcutAction::ToggleGrid));
-        assert_eq!(km.match_key("y", false, true, false), Some(ShortcutAction::CycleSymmetry));
-        assert_eq!(km.match_key("p", false, true, false), Some(ShortcutAction::CyclePerspective));
+        assert_eq!(
+            km.match_key("z", true, false, false),
+            Some(ShortcutAction::Undo)
+        );
+        assert_eq!(
+            km.match_key("Z", true, true, false),
+            Some(ShortcutAction::Redo)
+        );
+        assert_eq!(
+            km.match_key("y", true, false, false),
+            Some(ShortcutAction::Redo)
+        );
+        assert_eq!(
+            km.match_key("x", false, false, false),
+            Some(ShortcutAction::SwapMainSubColor)
+        );
+        assert_eq!(
+            km.match_key("c", false, false, false),
+            Some(ShortcutAction::ToggleTransparentColor)
+        );
+        assert_eq!(
+            km.match_key("p", false, false, false),
+            Some(ShortcutAction::ToolPen)
+        );
+        assert_eq!(
+            km.match_key("b", false, false, false),
+            Some(ShortcutAction::ToolBrush)
+        );
+        assert_eq!(
+            km.match_key("e", false, false, false),
+            Some(ShortcutAction::ToolEraser)
+        );
+        assert_eq!(
+            km.match_key("i", false, false, false),
+            Some(ShortcutAction::ToolEyedropper)
+        );
+        assert_eq!(
+            km.match_key("[", false, false, false),
+            Some(ShortcutAction::BrushSizeDecrease)
+        );
+        assert_eq!(
+            km.match_key("]", false, false, false),
+            Some(ShortcutAction::BrushSizeIncrease)
+        );
+        assert_eq!(
+            km.match_key("h", false, false, false),
+            Some(ShortcutAction::FlipHorizontal)
+        );
+        assert_eq!(
+            km.match_key("0", false, false, false),
+            Some(ShortcutAction::FitToWindow)
+        );
+        assert_eq!(
+            km.match_key("0", false, true, false),
+            Some(ShortcutAction::ResetRotation)
+        );
+        assert_eq!(
+            km.match_key("1", false, false, false),
+            Some(ShortcutAction::Zoom100)
+        );
+        assert_eq!(
+            km.match_key("c", true, false, false),
+            Some(ShortcutAction::CopyLayer)
+        );
+        assert_eq!(
+            km.match_key("v", true, false, false),
+            Some(ShortcutAction::PasteLayer)
+        );
+        assert_eq!(
+            km.match_key("w", true, false, false),
+            Some(ShortcutAction::CloseDocument)
+        );
+        assert_eq!(
+            km.match_key("\t", true, false, false),
+            Some(ShortcutAction::NextDocument)
+        );
+        assert_eq!(
+            km.match_key("u", true, false, false),
+            Some(ShortcutAction::FilterHsl)
+        );
+        assert_eq!(
+            km.match_key("l", true, false, false),
+            Some(ShortcutAction::FilterLevels)
+        );
+        assert_eq!(
+            km.match_key("i", true, false, false),
+            Some(ShortcutAction::FilterInvert)
+        );
+        assert_eq!(
+            km.match_key("u", false, false, false),
+            Some(ShortcutAction::ToolShape)
+        );
+        assert_eq!(
+            km.match_key("'", true, false, false),
+            Some(ShortcutAction::ToggleGrid)
+        );
+        assert_eq!(
+            km.match_key("y", false, true, false),
+            Some(ShortcutAction::CycleSymmetry)
+        );
+        assert_eq!(
+            km.match_key("p", false, true, false),
+            Some(ShortcutAction::CyclePerspective)
+        );
     }
 
     #[test]
     fn rebind_and_disk_roundtrip() {
-        let dir = std::env::temp_dir().join(format!(
-            "laminis-keymap-test-{}",
-            std::process::id()
-        ));
+        let dir = std::env::temp_dir().join(format!("laminis-keymap-test-{}", std::process::id()));
         let path = dir.join("keymap.json");
         let _ = std::fs::remove_dir_all(&dir);
 
         let mut km = Keymap::default();
         km.engine_mut().set_bindings(
             ShortcutAction::FlipHorizontal.id(),
-            vec![KeyStroke::new(Modifiers::new(true, false, false, false), "m")],
+            vec![KeyStroke::new(
+                Modifiers::new(true, false, false, false),
+                "m",
+            )],
         );
         km.save_to_file(&path).expect("save keymap");
 

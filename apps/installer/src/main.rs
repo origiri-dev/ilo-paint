@@ -89,7 +89,8 @@ fn main() -> Result<(), slint::PlatformError> {
     }
 
     let spec = ilo_paint_spec();
-    spec.validate().expect("IloPaint InstallerSpec must be valid");
+    spec.validate()
+        .expect("IloPaint InstallerSpec must be valid");
     let msi_config = ilo_paint_msi_config(embedded::EMBEDDED_MSI, embedded::EMBEDDED_PRODUCT_CODE);
     msi_config
         .validate(&spec)

@@ -1,5 +1,5 @@
 [package]
-name = "ilo-paint-editor"
+name              = "ilo-paint-editor"
 version.workspace = true
 edition.workspace = true
 
@@ -13,25 +13,25 @@ ilo-paint-shell = { workspace = true }
 ilo-paint-state = { workspace = true }
 
 #= Laminis Engine
-laminis-brush = { workspace = true }
-laminis-canvas = { workspace = true }
+laminis-brush   = { workspace = true }
+laminis-canvas  = { workspace = true }
 laminis-project = { workspace = true }
-laminis-tablet = { workspace = true }
+laminis-tablet  = { workspace = true }
 
 #= Origiri Frameworks
-origiri = { workspace = true }
-origiri-keyboard = { workspace = true }
-origiri-panes = { workspace = true }
+origiri           = { workspace = true }
+origiri-keyboard  = { workspace = true }
+origiri-panes     = { workspace = true }
 origiri-shortcuts = { workspace = true }
-origiri-viewport = { workspace = true }
+origiri-viewport  = { workspace = true }
 
 #= Crates.io
-anyhow = { workspace = true }
-glam = { workspace = true }
-rfd = { workspace = true }
-slint = { workspace = true }
-wgpu = { workspace = true }
+anyhow   = { workspace = true }
+glam     = { workspace = true }
 mimalloc = { workspace = true }
+rfd      = { workspace = true }
+slint    = { workspace = true }
+wgpu     = { workspace = true }
 
 [target.'cfg(target_os = "linux")'.dependencies]
 rfd = { workspace = true, features = ["xdg-portal"] }
