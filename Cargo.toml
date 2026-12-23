@@ -21,18 +21,14 @@ ilo-paint-state = { path = "crates/shell-state" }
 #= Laminis Engine
 laminis-brush = { git = "https://github.com/origiri-dev/laminis.git" }
 laminis-canvas = { git = "https://github.com/origiri-dev/laminis.git" }
-laminis-core = { git = "https://github.com/origiri-dev/laminis.git" }
 laminis-project = { git = "https://github.com/origiri-dev/laminis.git" }
-laminis-scene = { git = "https://github.com/origiri-dev/laminis.git" }
 laminis-tablet = { git = "https://github.com/origiri-dev/laminis.git" }
-laminis-viewport = { git = "https://github.com/origiri-dev/laminis.git" }
 
 #= Origiri Frameworks
 origiri = { git = "https://github.com/kakusika/origiri-frameworks.git" }
 origiri-build = { git = "https://github.com/kakusika/origiri-frameworks.git" }
 origiri-hyohon = { git = "https://github.com/kakusika/origiri-frameworks.git" }
 origiri-hyohon-lint = { git = "https://github.com/kakusika/origiri-frameworks.git" }
-origiri-icons = { git = "https://github.com/kakusika/origiri-frameworks.git" }
 origiri-installer = { git = "https://github.com/kakusika/origiri-frameworks.git" }
 origiri-installer-msi = { git = "https://github.com/kakusika/origiri-frameworks.git" }
 origiri-keyboard = { git = "https://github.com/kakusika/origiri-frameworks.git" }
@@ -48,10 +44,8 @@ anyhow = "1"
 directories = "6.0"
 glam = { version = "0.33", features = ["serde"] }
 rfd = { version = "0.15", default-features = false, features = ["tokio"] }
-raw-window-handle = "0.6"
 serde = { version = "1.0", features = ["derive"] }
 serde_json = "1.0"
-thiserror = "2"
 slint = { version = "1.19", default-features = false, features = [
   "backend-winit",
   "compat-1-2",
@@ -63,9 +57,7 @@ slint = { version = "1.19", default-features = false, features = [
 ] }
 slint-build = "1.19"
 wgpu = { version = "30", default-features = false, features = ["wgsl"] }
-wgpu-types = "30"
 mimalloc = { version = "0.1", default-features = false }
-bytemuck = { version = "1.21", features = ["derive"] }
 
 [profile.dev.package."*"]
 opt-level = 3
