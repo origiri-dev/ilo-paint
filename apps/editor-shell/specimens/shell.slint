@@ -3,12 +3,14 @@
 import { Tokens } from "@origiri/tokens.slint";
 import { AppWindow } from "../ui/app.slint";
 import { ToolStrip } from "../ui/tool_strip.slint";
+import { ColorGridPane } from "../ui/color_grid_pane.slint";
 import { LayersPane } from "../ui/layers_pane.slint";
 import { CanvasPane } from "../ui/canvas_pane.slint";
+import { SettingsPanel } from "../ui/settings_panel.slint";
 
 export { Tokens }
 export component ToolStripSpecimen inherits Window {
-    preferred-width: 64px;
+    preferred-width: 200px; // room for the tooltips
     preferred-height: 680px;
     background: Tokens.background;
 
@@ -16,6 +18,22 @@ export component ToolStripSpecimen inherits Window {
         x: 0px;
         y: 0px;
         height: parent.height;
+    }
+}
+
+export component ColorGridPaneSpecimen inherits Window {
+    preferred-width: 280px;
+    preferred-height: 120px;
+    background: Tokens.layer;
+
+    ColorGridPane {
+        width: 100%;
+        height: 100%;
+        current-color: #e67e22;
+        colors: [
+            #000000, #2c2c34, #5c5c66, #94949e, #cccccc, #ffffff, #f5e6d3, #d4a373,
+            #c0392b, #e74c3c, #e67e22, #f1c40f, #2ecc71, #1abc9c, #3498db, #9b59b6,
+        ];
     }
 }
 
@@ -98,4 +116,15 @@ export component CanvasPaneSpecimen inherits Window {
 export component AppWindowSpecimen inherits AppWindow {
     preferred-width: 1280px;
     preferred-height: 800px;
+}
+
+export component SettingsPanelSpecimen inherits Window {
+    preferred-width: 820px;
+    preferred-height: 480px;
+    background: Tokens.layer;
+
+    SettingsPanel {
+        width: 100%;
+        height: 100%;
+    }
 }

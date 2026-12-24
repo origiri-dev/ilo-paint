@@ -9,18 +9,24 @@ import {
     Separator,
     ValueSlider,
 } from "@origiri/widgets.slint";
+import { AppSettings } from "settings_panel.slint";
 
 // In-window modal New Canvas dialog with illustration presets (A4, B5, 4K, Square, 1080p),
 // width/height sliders, portrait/landscape swap, DPI, and paper background selection.
 export component NewCanvasDialog inherits Rectangle {
-    property <string> preset-id: "square-2048";
-    property <float> canvas-w: 2048.0;
-    property <float> canvas-h: 2048.0;
-    property <string> dpi-id: "350";
-    property <string> bg-id: "white";
-    property <string> depth-id: "rgba8";
+    // The dialog starts with what the settings say; none of the presets need
+    // be that.
+    property <string> preset-id: "";
+    property <float> canvas-w: AppSettings.canvas-width;
+    property <float> canvas-h: AppSettings.canvas-height;
+    property <string> dpi-id: AppSettings.canvas-dpi;
+    property <string> bg-id: AppSettings.canvas-background;
+    // Tags of laminis' `BlendSpace` and `Precision`.
+    property <string> blend-id: AppSettings.canvas-blend-space;
+    property <string> precision-id: AppSettings.canvas-precision;
 
-    callback create-requested(int, int, int, string, string); // (width, height, dpi, background_tag, color_depth_tag)
+    // width, height, dpi, background tag, blend space tag, precision tag
+    callback create-requested(int, int, int, string, string, string);
     callback cancelled();
 
     background: #00000070;
@@ -93,6 +99,7 @@ export component NewCanvasDialog inherits Rectangle {
                 }
 
                 AdaptiveToggleGroup {
+                    ground: Ground.raised;
                     width: 100%;
                     items: [
                         { id: "square-2048", label: "Square 2K" },
@@ -128,6 +135,7 @@ export component NewCanvasDialog inherits Rectangle {
                 }
 
                 ValueSlider {
+                    ground: Ground.raised;
                     label: "Width (px)";
                     value <=> root.canvas-w;
                     minimum: 256.0;
@@ -137,6 +145,7 @@ export component NewCanvasDialog inherits Rectangle {
                 }
 
                 ValueSlider {
+                    ground: Ground.raised;
                     label: "Height (px)";
                     value <=> root.canvas-h;
                     minimum: 256.0;
@@ -150,6 +159,7 @@ export component NewCanvasDialog inherits Rectangle {
                     alignment: start;
 
                     ActionButton {
+                        ground: Ground.raised;
                         text: "Swap Orientation (W ↔ H)";
                         clicked => {
                             let tmp = root.canvas-w;
@@ -164,6 +174,7 @@ export component NewCanvasDialog inherits Rectangle {
                 }
 
                 AdaptiveToggleGroup {
+                    ground: Ground.raised;
                     width: 100%;
                     items: [
                         { id: "72", label: "72" },
@@ -180,6 +191,7 @@ export component NewCanvasDialog inherits Rectangle {
                 }
 
                 AdaptiveToggleGroup {
+                    ground: Ground.raised;
                     width: 100%;
                     items: [
                         { id: "white", label: "White Paper" },
@@ -194,12 +206,27 @@ export component NewCanvasDialog inherits Rectangle {
                 }
 
                 AdaptiveToggleGroup {
+                    ground: Ground.raised;
                     width: 100%;
                     items: [
-                        { id: "rgba8", label: "8-bit (Standard)" },
-                        { id: "rgba16f", label: "16-bit (HDR)" },
+                        { id: "u8", label: "8-bit" },
+                        { id: "f16", label: "16-bit" },
                     ];
-                    selected-id <=> root.depth-id;
+                    selected-id <=> root.precision-id;
+                }
+
+                SectionLabel {
+                    text: "Color Mixing";
+                }
+
+                AdaptiveToggleGroup {
+                    ground: Ground.raised;
+                    width: 100%;
+                    items: [
+                        { id: "srgb", label: "Standard (sRGB)" },
+                        { id: "linear", label: "Linear Light" },
+                    ];
+                    selected-id <=> root.blend-id;
                 }
 
                 Separator {
@@ -211,11 +238,13 @@ export component NewCanvasDialog inherits Rectangle {
                     spacing: Tokens.spacing-small;
 
                     ActionButton {
+                        ground: Ground.raised;
                         text: "Cancel";
                         clicked => { root.cancelled(); }
                     }
 
                     ActionButton {
+                        ground: Ground.raised;
                         text: "Create Canvas";
                         emphasis: ButtonEmphasis.primary;
                         clicked => { root.emit-create(); }
@@ -226,11 +255,6 @@ export component NewCanvasDialog inherits Rectangle {
     }
 
     function emit-create() {
-        let dpi = root.dpi-id == "72" ? 72
-            : root.dpi-id == "144" ? 144
-            : root.dpi-id == "300" ? 300
-            : root.dpi-id == "600" ? 600
-            : 350;
-        root.create-requested(Math.round(root.canvas-w), Math.round(root.canvas-h), dpi, root.bg-id, root.depth-id);
+        root.create-requested(Math.round(root.canvas-w), Math.round(root.canvas-h), root.dpi-id.to-float(), root.bg-id, root.blend-id, root.precision-id);
     }
 }

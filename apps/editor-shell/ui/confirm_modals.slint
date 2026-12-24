@@ -51,12 +51,14 @@ export component RecoveryDialog inherits Rectangle {
                 spacing: Tokens.spacing-small;
 
                 ActionButton {
+                    ground: Ground.raised;
                     text: "Discard";
                     emphasis: ButtonEmphasis.destructive;
                     clicked => { root.discard-requested(); }
                 }
 
                 ActionButton {
+                    ground: Ground.raised;
                     text: "Recover Artwork";
                     emphasis: ButtonEmphasis.primary;
                     clicked => { root.recover-requested(); }
@@ -133,17 +135,20 @@ export component UnsavedExitDialog inherits Rectangle {
                     spacing: Tokens.spacing-small;
 
                     ActionButton {
+                        ground: Ground.raised;
                         text: "Cancel";
                         clicked => { root.cancelled(); }
                     }
 
                     ActionButton {
+                        ground: Ground.raised;
                         text: "Discard & Quit";
                         emphasis: ButtonEmphasis.destructive;
                         clicked => { root.discard-and-quit(); }
                     }
 
                     ActionButton {
+                        ground: Ground.raised;
                         text: "Save & Quit";
                         emphasis: ButtonEmphasis.primary;
                         clicked => { root.save-and-quit(); }

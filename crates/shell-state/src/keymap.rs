@@ -190,6 +190,7 @@ pub enum ShortcutAction {
     EyedropperHold,
     WheelZoomIn,
     WheelZoomOut,
+    Settings,
 }
 
 impl ShortcutAction {
@@ -248,11 +249,13 @@ impl ShortcutAction {
             Self::EyedropperHold,
             Self::WheelZoomIn,
             Self::WheelZoomOut,
+            Self::Settings,
         ]
     }
 
     pub fn id(&self) -> &'static str {
         match self {
+            Self::Settings => "settings",
             Self::Undo => "undo",
             Self::Redo => "redo",
             Self::CopyLayer => "copy_layer",
@@ -314,6 +317,7 @@ impl ShortcutAction {
 
     pub fn label(&self) -> &'static str {
         match self {
+            Self::Settings => "Settings...",
             Self::Undo => "Undo",
             Self::Redo => "Redo",
             Self::CopyLayer => "Copy Layer / Selection",
@@ -379,7 +383,7 @@ impl ShortcutAction {
             | Self::LoadProject
             | Self::ExportOra
             | Self::ExportPng => "File",
-            Self::Undo | Self::Redo | Self::CopyLayer | Self::PasteLayer => "Edit",
+            Self::Undo | Self::Redo | Self::CopyLayer | Self::PasteLayer | Self::Settings => "Edit",
             Self::ToolPen
             | Self::ToolBrush
             | Self::ToolEraser
@@ -426,6 +430,7 @@ impl ShortcutAction {
         let shift = |k: &str| KeyStroke::new(Modifiers::new(false, true, false, false), k);
 
         match self {
+            Self::Settings => ctrl(","),
             Self::Undo => ctrl("z"),
             Self::Redo => ctrl("y"),
             Self::CopyLayer => ctrl("c"),

@@ -24,14 +24,16 @@ TabLabel#2 TabLabel (168, 0) 60x36
 Text#2 Text (168, 0) 60x36 role=Text label="Sketch 2"
 #5  (0, 0) 0x0
 VerticalLayout#1 VerticalLayout (612, 0) 24x36 layout=VerticalLayout
-IconButton#1 IconButton (612, 6) 24x24 role=Button label="New Document Tab"
+ActionIconButton#1 ActionIconButton (612, 6) 24x24 role=Button label="New Document Tab"
+ActionIconButton::frame PressableWash (612, 6) 24x24
 PressableWash::press Pressable (612, 6) 24x24
 Pressable::touch TouchArea (612, 6) 24x24
-IconButton::glyph Icon (617, 11) 14x14 role=Image
-#6  (612, 6) 0x0
+ActionIconButton::glyph Icon (617, 11) 14x14 role=Image
+#6  (612, 6) 24x24
+#7  (612, 6) 0x0
 Separator#1 Separator (0, 35) 640x1
 CanvasPane::canvas-surface Rectangle (0, 36) 640x364
-#7  (0, 36) 640x364
+#8  (0, 36) 640x364
 Image#1 Image (0, 36) 640x364 role=Image
 CanvasPane::canvas-touch TouchArea (0, 36) 640x364
 focus order: NavigableFrame::nav -> PressableWash::press

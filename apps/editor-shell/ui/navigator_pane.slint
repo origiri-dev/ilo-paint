@@ -1,9 +1,9 @@
 import { Tokens, Ground } from "@origiri/tokens.slint";
 import {
     ActionButton,
-    IconButton,
+    ActionIconButton,
+    LabeledCheckBox,
     Separator,
-    ToggleButton,
     ValueSlider,
 } from "@origiri/widgets.slint";
 import { TablerIcons } from "@origiri-icons/icons.slint";
@@ -19,7 +19,7 @@ export component NavigatorPane inherits Rectangle {
 
     in-out property <float> zoom-percent: 100.0;
     in property <float> rotation-deg: 0.0;
-    in property <bool> canvas-flipped-x: false;
+    in-out property <bool> canvas-flipped-x: false;
     in property <string> background-mode-name: "White";
 
     callback navigator-pan-to(float, float);
@@ -127,11 +127,14 @@ export component NavigatorPane inherits Rectangle {
                     clicked => { root.canvas-zoom-100-requested(); }
                 }
 
-                ToggleButton {
-                    text: "Flip";
-                    icon: TablerIcons.flip-horizontal;
-                    checked: root.canvas-flipped-x;
-                    toggled(_v) => { root.canvas-flip-x-toggled(); }
+                VerticalLayout {
+                    alignment: center;
+
+                    LabeledCheckBox {
+                        text: "Flip View";
+                        checked <=> root.canvas-flipped-x;
+                        toggled(_v) => { root.canvas-flip-x-toggled(); }
+                    }
                 }
             }
 
@@ -141,12 +144,12 @@ export component NavigatorPane inherits Rectangle {
                 spacing: 4px;
                 alignment: start;
 
-                IconButton {
+                ActionIconButton {
                     ground: Ground.surface;
                     size: Tokens.target-min;
                     icon: TablerIcons.rotate-2;
                     icon-size: 15px;
-                    accessible-label: "Rotate Left 15 degrees";
+                    text: "Rotate Left 15 degrees";
                     clicked => { root.canvas-rotated(-0.2617994); }
                 }
 
@@ -155,12 +158,12 @@ export component NavigatorPane inherits Rectangle {
                     clicked => { root.canvas-rotation-reset(); }
                 }
 
-                IconButton {
+                ActionIconButton {
                     ground: Ground.surface;
                     size: Tokens.target-min;
                     icon: TablerIcons.rotate-clockwise-2;
                     icon-size: 15px;
-                    accessible-label: "Rotate Right 15 degrees";
+                    text: "Rotate Right 15 degrees";
                     clicked => { root.canvas-rotated(0.2617994); }
                 }
 

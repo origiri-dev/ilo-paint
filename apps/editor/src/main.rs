@@ -14,23 +14,25 @@ use std::time::Instant;
 
 use anyhow::Result;
 use glam::Vec2;
+mod settings;
+
 use ilo_paint_shell::{
-    AppWindow, BrushRow, KeyboardKey, LayerRow, MenuShortcuts, PaneCell, ShortcutActionItem,
+    AppSettings, AppWindow, BrushRow, KeyboardKey, LayerRow, MenuIcons, MenuShortcuts, PaneCell, ShortcutActionItem,
     ShortcutBindingItem, ShortcutCategoryGroup, ShortcutCategoryOption, ShortcutConflictInfo,
-    ShortcutKeyGroupItem, TabItem, picker_menu_entries, relayout_panes,
+    ShortcutKeyGroupItem, Shortcuts, TabItem, picker_menu_entries, relayout_panes,
 };
 use ilo_paint_state::{
-    ActiveColorSlot, AppPaths, CanvasEvent, Keymap, PaneState, ShortcutAction, ToolId,
+    ActiveColorSlot, ColorHistory, AppPaths, CanvasEvent, Keymap, NewCanvas, PaneState, Settings, ShortcutAction, ToolId,
 };
 use laminis_brush::{
     BezierCurve, BrushCategory, BrushLibrary, BrushTipKind, DynamicSetting, GrayscaleTexture,
     PaperGrainKind, SensorKind, SmoothingMode, StrokeInput, StrokePipeline, builtin_grain_textures,
     builtin_tip_textures,
 };
-use laminis_canvas::layer::{BlendMode, is_hidden_by_collapsed_ancestor, layer_depth};
+use laminis_canvas::layer::{is_hidden_by_collapsed_ancestor, layer_depth};
 use laminis_canvas::{
-    Canvas, CanvasBackground, CanvasColorDepth, FillReference, FillSettings, FilterKind, FilterParams,
-    PerspectiveMode, PerspectiveStrokeLock, SelectionMode, ShapeKind, ShapePreview,
+    BlendMode, BlendSpace, Canvas, CanvasBackground, FillReference, FillSettings, FilterKind, FilterParams,
+    PerspectiveMode, PerspectiveStrokeLock, PixelFormat, Precision, SelectionMode, ShapeKind, ShapePreview,
     StrokeBlendMode, SymmetryMode, TransformParams, constrain_shape_end,
 };
 use laminis_tablet::{StylusButton, TabletEvent, TabletManager};
@@ -114,7 +116,18 @@ struct LayerClipboard {
     rgba: Vec<u8>,
 }
 
+/// What `Canvas::reset_document` takes for a canvas like this.
+fn new_canvas_args(canvas: &NewCanvas) -> (u32, u32, u32, CanvasBackground, PixelFormat) {
+    let format = PixelFormat::new(
+        BlendSpace::from_tag(&canvas.blend_space).unwrap_or_default(),
+        Precision::from_tag(&canvas.precision).unwrap_or_default(),
+    );
+    let background = laminis_project::background_from_tag(&canvas.background);
+    (canvas.width, canvas.height, canvas.dpi, background, format)
+}
+
 struct CanvasGpu {
+    settings: Rc<RefCell<Settings>>,
     canvas: Canvas,
     documents: Vec<DocumentTabEntry>,
     active_doc_idx: usize,
@@ -136,6 +149,7 @@ struct CanvasGpu {
     sub_color: [f32; 4],
     color_slot: ActiveColorSlot,
     last_paint_slot: ActiveColorSlot,
+    color_history: ColorHistory,
     fill_settings: FillSettings,
     selection_mode: SelectionMode,
     lasso_points: Vec<Vec2>,
@@ -261,14 +275,14 @@ impl CanvasGpu {
         height: u32,
         dpi: u32,
         bg: CanvasBackground,
-        color_depth: CanvasColorDepth,
+        pixel_format: PixelFormat,
     ) -> Canvas {
-        let mut canvas = Canvas::new_with_depth(
+        let mut canvas = Canvas::new(
             device,
             width,
             height,
             wgpu::TextureFormat::Rgba8Unorm,
-            color_depth,
+            pixel_format,
         );
         canvas.dpi = dpi.clamp(72, 1200);
         canvas.background = bg;
@@ -366,8 +380,9 @@ impl CanvasGpu {
             return;
         }
         if self.documents.len() == 1 {
+            let (width, height, dpi, background, format) = new_canvas_args(&self.settings.borrow().new_canvas);
             self.canvas
-                .reset_document(device, queue, 2048, 2048, 350, CanvasBackground::White);
+                .reset_document(device, queue, width, height, dpi, background, format);
             self.documents[0].name = "Untitled".into();
             self.documents[0].path = None;
             self.documents[0].dirty = false;
@@ -616,6 +631,26 @@ impl CanvasGpu {
         });
     }
 
+    /// Records that the current color was painted with.
+    fn remember_color(&mut self, app_weak: &slint::Weak<AppWindow>) {
+        if !self.color_history.painted_with(self.effective_paint_color()) {
+            return;
+        }
+        let colors: Vec<slint::Color> = self
+            .color_history
+            .colors()
+            .iter()
+            .map(|&[r, g, b, a]| slint::Color::from_argb_u8(a, r, g, b))
+            .collect();
+        let app_weak = app_weak.clone();
+
+        let _ = slint::invoke_from_event_loop(move || {
+            if let Some(app) = app_weak.upgrade() {
+                app.set_color_history(ModelRc::new(VecModel::from(colors)));
+            }
+        });
+    }
+
     fn push_brush_ui(&self, app_weak: &slint::Weak<AppWindow>) {
         let rows = build_brush_rows(&self.brush_library, &self.active_brush_id);
         let active_id = self.active_brush_id.clone();
@@ -737,6 +772,7 @@ fn push_layer_ui(canvas: &Canvas, app_weak: &slint::Weak<AppWindow>) {
             l.name.clone(),
             l.opacity * 100.0,
             l.blend_mode.name().to_string(),
+            l.visible,
             l.alpha_lock,
             l.clip_to_below,
             l.reference,
@@ -750,12 +786,13 @@ fn push_layer_ui(canvas: &Canvas, app_weak: &slint::Weak<AppWindow>) {
         if let Some(app) = app_weak.upgrade() {
             app.set_layer_rows(ModelRc::new(VecModel::from(rows)));
             app.set_active_layer_index(active_idx);
-            if let Some((name, op, blend, alpha_lock, clip, reference, locked, is_folder)) =
+            if let Some((name, op, blend, visible, alpha_lock, clip, reference, locked, is_folder)) =
                 active_info
             {
                 app.set_active_layer_name(name.into());
                 app.set_active_layer_opacity(op);
                 app.set_active_layer_blend(blend.into());
+                app.set_active_layer_visible(visible);
                 app.set_active_layer_alpha_lock(alpha_lock);
                 app.set_active_layer_clip(clip);
                 app.set_active_layer_reference(reference);
@@ -1008,8 +1045,8 @@ fn refresh_shortcut_ui(app: &AppWindow, keymap: &Keymap, state: &ShortcutUiState
             label: slint::SharedString::from(c),
         })
         .collect();
-    app.set_shortcut_category_options(ModelRc::new(VecModel::from(cat_options)));
-    app.set_shortcut_active_filter_count(state.active_filter_count());
+    app.global::<Shortcuts>().set_category_options(ModelRc::new(VecModel::from(cat_options)));
+    app.global::<Shortcuts>().set_active_filter_count(state.active_filter_count());
 
     // Action items
     let action_items: Vec<ShortcutActionItem> = engine
@@ -1061,7 +1098,7 @@ fn refresh_shortcut_ui(app: &AppWindow, keymap: &Keymap, state: &ShortcutUiState
             .find(|a| a.id.as_str() == state.selected_action_id)
             .cloned()
         {
-            app.set_shortcut_selected_action(sel);
+            app.global::<Shortcuts>().set_selected_action(sel);
         } else if let Some(def) = engine.registry().get(&state.selected_action_id) {
             let default_label = def
                 .default_bindings
@@ -1069,7 +1106,7 @@ fn refresh_shortcut_ui(app: &AppWindow, keymap: &Keymap, state: &ShortcutUiState
                 .map(|b| b.to_string())
                 .collect::<Vec<_>>()
                 .join(", ");
-            app.set_shortcut_selected_action(ShortcutActionItem {
+            app.global::<Shortcuts>().set_selected_action(ShortcutActionItem {
                 id: def.id.clone().into(),
                 label: def.label.clone().into(),
                 category: def.category.clone().into(),
@@ -1107,8 +1144,8 @@ fn refresh_shortcut_ui(app: &AppWindow, keymap: &Keymap, state: &ShortcutUiState
             })
         })
         .collect();
-    app.set_shortcut_category_groups(ModelRc::new(VecModel::from(category_groups)));
-    app.set_shortcut_action_items(ModelRc::new(VecModel::from(action_items)));
+    app.global::<Shortcuts>().set_category_groups(ModelRc::new(VecModel::from(category_groups)));
+    app.global::<Shortcuts>().set_action_items(ModelRc::new(VecModel::from(action_items)));
 
     // By-shortcut items
     let key_groups: Vec<ShortcutKeyGroupItem> = engine
@@ -1135,7 +1172,7 @@ fn refresh_shortcut_ui(app: &AppWindow, keymap: &Keymap, state: &ShortcutUiState
             }
         })
         .collect();
-    app.set_shortcut_key_groups(ModelRc::new(VecModel::from(key_groups)));
+    app.global::<Shortcuts>().set_key_groups(ModelRc::new(VecModel::from(key_groups)));
 
     // Search key tokens
     let search_tokens: Vec<slint::SharedString> = state
@@ -1148,11 +1185,11 @@ fn refresh_shortcut_ui(app: &AppWindow, keymap: &Keymap, state: &ShortcutUiState
                 .collect()
         })
         .unwrap_or_default();
-    app.set_shortcut_search_key_tokens(ModelRc::new(VecModel::from(search_tokens)));
+    app.global::<Shortcuts>().set_search_key_tokens(ModelRc::new(VecModel::from(search_tokens)));
 
     // Keyboard view keys (update in-place when length matches so Keycap instances are preserved)
     let (kb_keys, kb_w, kb_h) = build_keyboard_keys(keymap, state);
-    let existing = app.get_shortcut_keyboard_keys();
+    let existing = app.global::<Shortcuts>().get_keyboard_keys();
     if let Some(vec_model) = existing.as_any().downcast_ref::<VecModel<KeyboardKey>>()
         && vec_model.row_count() == kb_keys.len()
     {
@@ -1160,10 +1197,10 @@ fn refresh_shortcut_ui(app: &AppWindow, keymap: &Keymap, state: &ShortcutUiState
             vec_model.set_row_data(i, item);
         }
     } else {
-        app.set_shortcut_keyboard_keys(ModelRc::new(VecModel::from(kb_keys)));
+        app.global::<Shortcuts>().set_keyboard_keys(ModelRc::new(VecModel::from(kb_keys)));
     }
-    app.set_shortcut_keyboard_width_u(kb_w);
-    app.set_shortcut_keyboard_height_u(kb_h);
+    app.global::<Shortcuts>().set_keyboard_width_u(kb_w);
+    app.global::<Shortcuts>().set_keyboard_height_u(kb_h);
 
     // Pending conflict banner
     let conflict_info = if let Some(ref pending) = state.pending_conflict {
@@ -1203,7 +1240,7 @@ fn refresh_shortcut_ui(app: &AppWindow, keymap: &Keymap, state: &ShortcutUiState
             conflicting_labels: "".into(),
         }
     };
-    app.set_shortcut_pending_conflict(conflict_info);
+    app.global::<Shortcuts>().set_pending_conflict(conflict_info);
 
     // Preset selector state
     let preset_names: Vec<slint::SharedString> = engine
@@ -1211,9 +1248,9 @@ fn refresh_shortcut_ui(app: &AppWindow, keymap: &Keymap, state: &ShortcutUiState
         .iter()
         .map(|p| slint::SharedString::from(p.name.as_str()))
         .collect();
-    app.set_shortcut_preset_names(ModelRc::new(VecModel::from(preset_names)));
-    app.set_shortcut_active_preset_name(engine.active_preset_name().unwrap_or("Default").into());
-    app.set_shortcut_active_preset_is_custom(engine.active_preset_is_custom());
+    app.global::<Shortcuts>().set_preset_names(ModelRc::new(VecModel::from(preset_names)));
+    app.global::<Shortcuts>().set_active_preset_name(engine.active_preset_name().unwrap_or("Default").into());
+    app.global::<Shortcuts>().set_active_preset_is_custom(engine.active_preset_is_custom());
 
     // Sync menu bar shortcut badges with live Keymap
     let tokens_for = |action: ShortcutAction| -> ModelRc<slint::SharedString> {
@@ -1243,6 +1280,7 @@ fn refresh_shortcut_ui(app: &AppWindow, keymap: &Keymap, state: &ShortcutUiState
         paste: tokens_for(ShortcutAction::PasteLayer),
         transform: tokens_for(ShortcutAction::TransformLayer),
         delete_selected: tokens_for(ShortcutAction::DeleteSelected),
+        settings: tokens_for(ShortcutAction::Settings),
         swap_color: tokens_for(ShortcutAction::SwapMainSubColor),
         transparent_color: tokens_for(ShortcutAction::ToggleTransparentColor),
         select_all: tokens_for(ShortcutAction::SelectAll),
@@ -1276,6 +1314,8 @@ fn main() -> Result<()> {
     let brushes_dir = app_paths.as_ref().map(|p| p.brushes_dir());
     let workspace_path = app_paths.as_ref().map(|p| p.workspace_path());
     let keymap_path = app_paths.as_ref().map(|p| p.keymap_path());
+    let settings_path = app_paths.as_ref().map(|p| p.settings_path());
+    let settings = settings_path.as_deref().map(Settings::load_from_file).unwrap_or_default();
     let recovery_path = app_paths
         .as_ref()
         .map(|p| p.autosave_dir().join("recovery.laminis"));
@@ -1288,8 +1328,9 @@ fn main() -> Result<()> {
         .select()?;
 
     let app = AppWindow::new()?;
-    let appearance = ilo_paint_shell::theme::Appearance::new(ilo_paint_shell::theme::native());
+    let appearance = ilo_paint_shell::theme::Appearance::new(settings.theme.to_settings());
     appearance.attach(&app);
+    let settings = Rc::new(RefCell::new(settings));
 
     let current_doc_path: Arc<Mutex<Option<PathBuf>>> = Arc::new(Mutex::new(None));
     let async_file_events: Arc<Mutex<Vec<CanvasEvent>>> = Arc::new(Mutex::new(Vec::new()));
@@ -1466,12 +1507,13 @@ fn main() -> Result<()> {
         },
     );
 
-    // Periodic atomic autosave timer (every 60s when document has unsaved edits)
-    let _autosave_timer = slint::Timer::default();
+    // Periodic atomic autosave timer, while the document has unsaved edits
+    let minutes = |settings: &Settings| std::time::Duration::from_secs(60 * u64::from(settings.autosave_minutes));
+    let autosave_timer = Rc::new(slint::Timer::default());
     if let Some(rec_path) = recovery_path.clone() {
-        _autosave_timer.start(
+        autosave_timer.start(
             slint::TimerMode::Repeated,
-            std::time::Duration::from_secs(60),
+            minutes(&settings.borrow()),
             {
                 let events = canvas_events.clone();
                 let app_weak = app.as_weak();
@@ -1487,6 +1529,16 @@ fn main() -> Result<()> {
                 }
             },
         );
+    }
+
+    {
+        let shown = Cell::new(settings.borrow().autosave_minutes);
+        settings::attach(&app, &appearance, settings.clone(), settings_path, move |new| {
+            // Setting the interval starts the wait again: only when it changed.
+            if shown.replace(new.autosave_minutes) != new.autosave_minutes {
+                autosave_timer.set_interval(minutes(new));
+            }
+        });
     }
 
     // Intercept window close if there are unsaved changes
@@ -1523,7 +1575,7 @@ fn main() -> Result<()> {
             .unwrap_or_default(),
     ));
     app.set_pane_cells(ModelRc::from(cells_model.clone()));
-    let picker_items = picker_menu_entries(&pane_state.borrow().registry);
+    let picker_items = picker_menu_entries(&pane_state.borrow().registry, &app.global::<MenuIcons>());
     app.set_pane_picker_items(ModelRc::new(VecModel::from(picker_items)));
     relayout_panes(
         &pane_state,
@@ -1538,6 +1590,7 @@ fn main() -> Result<()> {
     let notifier_async_events = async_file_events.clone();
     let notifier_app = app.as_weak();
     let notifier_tablet = tablet_manager.clone();
+    let notifier_settings = settings.clone();
     let setup_brushes_dir = brushes_dir.clone();
     let setup_recovery_path = recovery_path.clone();
     let setup_doc_path = current_doc_path.clone();
@@ -1563,13 +1616,15 @@ fn main() -> Result<()> {
                 }
                 let bridge = ViewportBridge::new(960, 640);
                 let nav_bridge = ViewportBridge::new(NAV_THUMB_SIZE, NAV_THUMB_SIZE);
-                let mut canvas = Canvas::new_with_depth(
+                let mut canvas = Canvas::new(
                     device,
                     2048,
                     2048,
                     wgpu::TextureFormat::Rgba8Unorm,
-                    CanvasColorDepth::Rgba8,
+                    PixelFormat::default(),
                 );
+                let (width, height, dpi, background, format) = new_canvas_args(&notifier_settings.borrow().new_canvas);
+                canvas.reset_document(device, queue, width, height, dpi, background, format);
                 let tips = builtin_tip_textures();
                 let grains = builtin_grain_textures();
                 canvas.load_brush_textures(device, queue, &tips, &grains);
@@ -1585,6 +1640,7 @@ fn main() -> Result<()> {
                     .unwrap_or_else(|| "g-pen".to_string());
 
                 let mut created = CanvasGpu {
+                    settings: notifier_settings.clone(),
                     canvas,
                     documents: vec![DocumentTabEntry {
                         id: 1,
@@ -1614,6 +1670,7 @@ fn main() -> Result<()> {
                     sub_color: [1.0, 1.0, 1.0, 1.0],
                     color_slot: ActiveColorSlot::Main,
                     last_paint_slot: ActiveColorSlot::Main,
+                    color_history: ColorHistory::default(),
                     fill_settings: FillSettings::default(),
                     selection_mode: SelectionMode::Replace,
                     lasso_points: Vec::new(),
@@ -1713,6 +1770,10 @@ fn main() -> Result<()> {
                                 let dabs = cg.pipeline.start(input);
                                 let smudge_rate = cg.pipeline.settings().smudge_rate;
                                 let color_rate = cg.pipeline.settings().color_rate;
+                                // A brush that only smears puts no color down.
+                                if !erase && color_rate > 0.0 {
+                                    cg.remember_color(&notifier_app);
+                                }
                                 cg.canvas.render_dabs_with_smudge(device, queue, &mut encoder, &dabs, smudge_rate, color_rate);
                                 cg.needs_redraw = true;
                                 did_paint = true;
@@ -2138,6 +2199,9 @@ fn main() -> Result<()> {
                                     fill_color,
                                     &cg.fill_settings,
                                 ) {
+                                    if cg.color_slot != ActiveColorSlot::Transparent {
+                                        cg.remember_color(&notifier_app);
+                                    }
                                     let active_idx = cg.canvas.active_layer_idx;
                                     cg.canvas.prune_layer_tiles(active_idx, device, queue);
                                     cg.canvas.optimize_memory(device, queue);
@@ -2567,6 +2631,9 @@ fn main() -> Result<()> {
                                         &settings,
                                         erase,
                                     ) {
+                                        if !erase {
+                                            cg.remember_color(&notifier_app);
+                                        }
                                         cg.nav_dirty = true;
                                         mark_dirty = true;
                                     }
@@ -2680,7 +2747,9 @@ fn main() -> Result<()> {
                                 }
                             }
                             CanvasEvent::SetLayerBlendMode { index, mode_name } => {
-                                let mode = BlendMode::from_name(&mode_name);
+                                let Some(mode) = BlendMode::from_name(&mode_name) else {
+                                    continue;
+                                };
                                 cg.canvas.set_layer_blend_mode(index, mode);
                                 cg.needs_redraw = true;
                                 cg.nav_dirty = true;
@@ -2717,11 +2786,10 @@ fn main() -> Result<()> {
                                 cg.canvas.toggle_folder_expanded(index);
                                 layers_changed = true;
                             }
-                            CanvasEvent::NewDocument { width, height, dpi, background, color_depth } => {
+                            CanvasEvent::NewDocument { width, height, dpi, background, pixel_format } => {
                                 let bg = laminis_project::background_from_tag(&background);
-                                let depth = CanvasColorDepth::from_tag(&color_depth);
                                 if cg.is_single_pristine_blank() {
-                                    cg.canvas.reset_document_with_depth(device, queue, width, height, dpi, bg, depth);
+                                    cg.canvas.reset_document(device, queue, width, height, dpi, bg, pixel_format);
                                     cg.documents[0].name = "Untitled".into();
                                     cg.documents[0].path = None;
                                     cg.transform_params = TransformParams::default();
@@ -2732,11 +2800,11 @@ fn main() -> Result<()> {
                                     cg.needs_redraw = true;
                                     cg.nav_dirty = true;
                                 } else {
-                                    let new_canvas = cg.create_fresh_canvas(device, queue, width, height, dpi, bg, depth);
+                                    let new_canvas = cg.create_fresh_canvas(device, queue, width, height, dpi, bg, pixel_format);
                                     let title = format!("Untitled {}", cg.next_doc_id);
                                     cg.push_and_activate_document(new_canvas, title, None, false, device, queue, &notifier_app);
                                 }
-                                set_status(&notifier_app, format!("New canvas: {width}×{height} px @ {dpi} DPI ({})", depth.tag()));
+                                set_status(&notifier_app, format!("New canvas: {width}×{height} px @ {dpi} DPI"));
                             }
                             CanvasEvent::SelectDocument { index } => {
                                 cg.switch_to_document(index, device, queue, &notifier_app);
@@ -2778,7 +2846,7 @@ fn main() -> Result<()> {
                                 }
                             }
                             CanvasEvent::SaveProjectToPath { path, quit_after } => {
-                                let res = laminis_project::save_canvas_v2(&mut cg.canvas, device, queue, &path);
+                                let res = laminis_project::save_canvas(&mut cg.canvas, device, queue, &path);
                                 match res {
                                     Ok(()) => {
                                         cg.document_dirty = false;
@@ -2836,20 +2904,20 @@ fn main() -> Result<()> {
 
                                 let open_in_new_tab = !is_recovery && !cg.is_single_pristine_blank();
                                 let mut target_canvas = if open_in_new_tab {
-                                    Some(cg.create_fresh_canvas(device, queue, 2048, 2048, 350, CanvasBackground::White, CanvasColorDepth::Rgba8))
+                                    Some(cg.create_fresh_canvas(device, queue, 2048, 2048, 350, CanvasBackground::White, PixelFormat::default()))
                                 } else {
                                     None
                                 };
                                 let canvas_ref = target_canvas.as_mut().unwrap_or(&mut cg.canvas);
 
                                 let load_result: Result<String, String> = match ext.as_str() {
-                                    "laminis" => laminis_project::load_canvas_from_laminis(
+                                    "laminis" => laminis_project::load_canvas(
                                         canvas_ref,
                                         device,
                                         queue,
                                         &path,
                                     )
-                                    .map(|v| format!("Loaded .laminis (v{v}): {}", path.display()))
+                                    .map(|()| format!("Loaded .laminis: {}", path.display()))
                                     .map_err(|e| format!("Load failed: {e}")),
                                     "ora" => laminis_project::load_ora(&path)
                                         .map(|doc| {
@@ -2860,6 +2928,8 @@ fn main() -> Result<()> {
                                                 doc.height,
                                                 350,
                                                 CanvasBackground::White,
+                                                // What other programs made was mixed in sRGB.
+                                                PixelFormat::default(),
                                             );
                                             laminis_project::load_ora_into_canvas(canvas_ref, &doc, device, queue);
                                             format!("Loaded .ora: {}", path.display())
@@ -2874,6 +2944,8 @@ fn main() -> Result<()> {
                                                 h,
                                                 300,
                                                 CanvasBackground::White,
+                                                // What other programs made was mixed in sRGB.
+                                                PixelFormat::default(),
                                             );
                                             canvas_ref.write_layer_pixels(0, device, queue, &rgba);
                                             format!("Opened image ({w}×{h}): {}", path.display())
@@ -2960,6 +3032,7 @@ fn main() -> Result<()> {
                                 };
                                 let opts = laminis_project::ImageExportOptions {
                                     background_color: bg_opt,
+                                    blend_space: cg.canvas.pixel_format().blend_space,
                                 };
                                 match laminis_project::export_canvas_to_image_file(
                                     &path,
@@ -2981,7 +3054,7 @@ fn main() -> Result<()> {
                             }
                             CanvasEvent::AutosaveToPath { path } => {
                                 if cg.autosave_needed {
-                                    if laminis_project::save_canvas_v2(&mut cg.canvas, device, queue, &path).is_ok() {
+                                    if laminis_project::save_canvas(&mut cg.canvas, device, queue, &path).is_ok() {
                                         cg.autosave_needed = false;
                                         set_status(&notifier_app, "Autosaved recovery snapshot");
                                     }
@@ -3134,19 +3207,74 @@ fn main() -> Result<()> {
         });
     }
 
-    {
+    // Shows the panes after one was opened, closed or maximized
+    let show_panes: Rc<dyn Fn()> = {
         let st = pane_state.clone();
         let org = pane_origin.clone();
         let crect = canvas_rect.clone();
         let model = cells_model.clone();
         let aw = app.as_weak();
-        app.on_toggle_pane_maximize(move |leaf_id| {
-            st.borrow_mut().toggle_maximize(leaf_id);
-            let max_id = st.borrow().maximized_leaf_id.unwrap_or(-1);
+        Rc::new(move || {
             if let Some(app) = aw.upgrade() {
-                app.set_maximized_leaf_id(max_id);
+                let st = st.borrow();
+                app.set_maximized_leaf_id(st.maximized_leaf_id.unwrap_or(-1));
+                app.set_settings_fill(st.filling_settings().is_some());
             }
             relayout_panes(&st, *org.borrow(), &crect, &model);
+        })
+    };
+
+    {
+        let st = pane_state.clone();
+        let show_panes = show_panes.clone();
+        app.on_toggle_pane_maximize(move |leaf_id| {
+            st.borrow_mut().toggle_maximize(leaf_id);
+            show_panes();
+        });
+    }
+
+    {
+        let st = pane_state.clone();
+        let show_panes = show_panes.clone();
+        let aw = app.as_weak();
+        app.on_settings_requested(move |section| {
+            if let Some(app) = aw.upgrade()
+                && !section.is_empty()
+            {
+                app.global::<AppSettings>().set_section(section);
+            }
+            st.borrow_mut().open_settings();
+            show_panes();
+        });
+    }
+
+    {
+        let st = pane_state.clone();
+        let aw = app.as_weak();
+        app.on_settings_closed(move || {
+            let filling = st.borrow().filling_settings();
+            if let (Some(app), Some(id)) = (aw.upgrade(), filling) {
+                app.invoke_close_pane(id, -1);
+            }
+        });
+    }
+
+    {
+        let st = pane_state.clone();
+        let ws = workspace_path.clone();
+        let show_panes = show_panes.clone();
+        let aw = app.as_weak();
+        app.on_close_pane(move |pane, group| {
+            if !st.borrow_mut().close_pane(pane, (group >= 0).then_some(group)) {
+                return;
+            }
+            if let Some(app) = aw.upgrade() {
+                settings::leave(&app);
+            }
+            show_panes();
+            if let Some(ref p) = ws {
+                let _ = st.borrow().save_to_file(p);
+            }
         });
     }
 
@@ -3218,6 +3346,7 @@ fn main() -> Result<()> {
             }
             if let Some(app) = aw.upgrade() {
                 app.set_maximized_leaf_id(-1);
+                app.set_settings_fill(false);
                 app.set_status_message("Workspace reset to default layout".into());
             }
         });
@@ -3259,6 +3388,12 @@ fn main() -> Result<()> {
         move |action: ShortcutAction| {
             // Route document/dialog shortcuts directly through UI callbacks (single source of truth)
             match action {
+                ShortcutAction::Settings => {
+                    if let Some(app) = aw.upgrade() {
+                        app.invoke_settings_requested("".into());
+                    }
+                    return;
+                }
                 ShortcutAction::NewCanvas => {
                     if let Some(app) = aw.upgrade() {
                         app.set_new_canvas_open(true);
@@ -3311,6 +3446,7 @@ fn main() -> Result<()> {
                 }
                 ShortcutAction::NextDocument => CanvasEvent::NextDocument,
                 ShortcutAction::NewCanvas
+                | ShortcutAction::Settings
                 | ShortcutAction::SaveProject
                 | ShortcutAction::SaveProjectAs
                 | ShortcutAction::LoadProject
@@ -3497,7 +3633,7 @@ fn main() -> Result<()> {
         let km = keymap.clone();
         let sui = shortcut_ui.clone();
         let aw = app.as_weak();
-        app.on_shortcut_search_text_changed(move |text| {
+        app.global::<Shortcuts>().on_search_text_changed(move |text| {
             sui.borrow_mut().search_text = text.to_string();
             if let Some(app) = aw.upgrade() {
                 refresh_shortcut_ui(&app, &km.borrow(), &sui.borrow());
@@ -3509,7 +3645,7 @@ fn main() -> Result<()> {
         let km = keymap.clone();
         let sui = shortcut_ui.clone();
         let aw = app.as_weak();
-        app.on_shortcut_category_toggled(move |cat| {
+        app.global::<Shortcuts>().on_category_toggled(move |cat| {
             {
                 let mut st = sui.borrow_mut();
                 let cat_s = cat.to_string();
@@ -3529,7 +3665,7 @@ fn main() -> Result<()> {
         let km = keymap.clone();
         let sui = shortcut_ui.clone();
         let aw = app.as_weak();
-        app.on_shortcut_status_filters_changed(move |modified, conflicts, unbound| {
+        app.global::<Shortcuts>().on_status_filters_changed(move |modified, conflicts, unbound| {
             {
                 let mut st = sui.borrow_mut();
                 st.filter_modified = modified;
@@ -3546,7 +3682,7 @@ fn main() -> Result<()> {
         let km = keymap.clone();
         let sui = shortcut_ui.clone();
         let aw = app.as_weak();
-        app.on_shortcut_clear_filters(move || {
+        app.global::<Shortcuts>().on_clear_filters(move || {
             {
                 let mut st = sui.borrow_mut();
                 st.selected_categories.clear();
@@ -3555,9 +3691,9 @@ fn main() -> Result<()> {
                 st.filter_unbound = false;
             }
             if let Some(app) = aw.upgrade() {
-                app.set_shortcut_filter_modified(false);
-                app.set_shortcut_filter_conflicts(false);
-                app.set_shortcut_filter_unbound(false);
+                app.global::<Shortcuts>().set_filter_modified(false);
+                app.global::<Shortcuts>().set_filter_conflicts(false);
+                app.global::<Shortcuts>().set_filter_unbound(false);
                 refresh_shortcut_ui(&app, &km.borrow(), &sui.borrow());
             }
         });
@@ -3567,7 +3703,7 @@ fn main() -> Result<()> {
         let km = keymap.clone();
         let sui = shortcut_ui.clone();
         let aw = app.as_weak();
-        app.on_shortcut_search_key_recorded(move |key, ctrl, shift, alt, meta| {
+        app.global::<Shortcuts>().on_search_key_recorded(move |key, ctrl, shift, alt, meta| {
             let norm = normalize_key_name(key.as_str());
             if norm.is_empty() || is_modifier_only(&norm) {
                 return;
@@ -3586,7 +3722,7 @@ fn main() -> Result<()> {
         let km = keymap.clone();
         let sui = shortcut_ui.clone();
         let aw = app.as_weak();
-        app.on_shortcut_search_key_cleared(move || {
+        app.global::<Shortcuts>().on_search_key_cleared(move || {
             sui.borrow_mut().search_stroke = None;
             if let Some(app) = aw.upgrade() {
                 refresh_shortcut_ui(&app, &km.borrow(), &sui.borrow());
@@ -3598,7 +3734,7 @@ fn main() -> Result<()> {
         let km = keymap.clone();
         let sui = shortcut_ui.clone();
         let aw = app.as_weak();
-        app.on_shortcut_keyboard_modifiers_changed(move |ctrl, shift, alt| {
+        app.global::<Shortcuts>().on_keyboard_modifiers_changed(move |ctrl, shift, alt| {
             {
                 let mut st = sui.borrow_mut();
                 st.mod_ctrl = ctrl;
@@ -3615,7 +3751,7 @@ fn main() -> Result<()> {
         let km = keymap.clone();
         let sui = shortcut_ui.clone();
         let aw = app.as_weak();
-        app.on_shortcut_keyboard_key_clicked(move |key_id| {
+        app.global::<Shortcuts>().on_keyboard_key_clicked(move |key_id| {
             let id = key_id.as_str();
             if id.is_empty() {
                 return;
@@ -3650,9 +3786,9 @@ fn main() -> Result<()> {
             if let Some(app) = aw.upgrade() {
                 if toggled_mod {
                     let st = sui.borrow();
-                    app.set_shortcut_mod_ctrl(st.mod_ctrl);
-                    app.set_shortcut_mod_shift(st.mod_shift);
-                    app.set_shortcut_mod_alt(st.mod_alt);
+                    app.global::<Shortcuts>().set_mod_ctrl(st.mod_ctrl);
+                    app.global::<Shortcuts>().set_mod_shift(st.mod_shift);
+                    app.global::<Shortcuts>().set_mod_alt(st.mod_alt);
                 }
                 refresh_shortcut_ui(&app, &km.borrow(), &sui.borrow());
             }
@@ -3663,7 +3799,7 @@ fn main() -> Result<()> {
         let km = keymap.clone();
         let sui = shortcut_ui.clone();
         let aw = app.as_weak();
-        app.on_shortcut_toggle_category_section(move |cat| {
+        app.global::<Shortcuts>().on_toggle_category_section(move |cat| {
             {
                 let mut st = sui.borrow_mut();
                 let cat_s = cat.to_string();
@@ -3681,7 +3817,7 @@ fn main() -> Result<()> {
         let km = keymap.clone();
         let sui = shortcut_ui.clone();
         let aw = app.as_weak();
-        app.on_shortcut_capture_modifiers_changed(move |ctrl, shift, alt, meta| {
+        app.global::<Shortcuts>().on_capture_modifiers_changed(move |ctrl, shift, alt, meta| {
             {
                 let mut st = sui.borrow_mut();
                 st.capture_ctrl = ctrl;
@@ -3699,7 +3835,7 @@ fn main() -> Result<()> {
         let km = keymap.clone();
         let sui = shortcut_ui.clone();
         let aw = app.as_weak();
-        app.on_shortcut_select_action(move |action_id| {
+        app.global::<Shortcuts>().on_select_action(move |action_id| {
             {
                 let mut st = sui.borrow_mut();
                 if st.selected_action_id == action_id.as_str() {
@@ -3709,7 +3845,7 @@ fn main() -> Result<()> {
                 }
             }
             if let Some(app) = aw.upgrade() {
-                app.set_shortcut_selected_action_id(sui.borrow().selected_action_id.clone().into());
+                app.global::<Shortcuts>().set_selected_action_id(sui.borrow().selected_action_id.clone().into());
                 refresh_shortcut_ui(&app, &km.borrow(), &sui.borrow());
             }
         });
@@ -3719,7 +3855,7 @@ fn main() -> Result<()> {
         let km = keymap.clone();
         let sui = shortcut_ui.clone();
         let aw = app.as_weak();
-        app.on_shortcut_edit_binding(move |action_id, binding_idx| {
+        app.global::<Shortcuts>().on_edit_binding(move |action_id, binding_idx| {
             if binding_idx < 0 {
                 return;
             }
@@ -3757,11 +3893,11 @@ fn main() -> Result<()> {
                 st.capture_meta = meta;
             }
             if let Some(app) = aw.upgrade() {
-                app.set_shortcut_selected_action_id(action_id.clone());
-                app.set_shortcut_editing_binding_index(binding_idx);
-                app.set_shortcut_capture_trigger_mode(mode_str.into());
-                app.set_capturing_action_label(label.into());
-                app.set_capturing_action_id(action_id);
+                app.global::<Shortcuts>().set_selected_action_id(action_id.clone());
+                app.global::<Shortcuts>().set_editing_binding_index(binding_idx);
+                app.global::<Shortcuts>().set_capture_trigger_mode(mode_str.into());
+                app.global::<Shortcuts>().set_capturing_action_label(label.into());
+                app.global::<Shortcuts>().set_capturing_action_id(action_id);
                 refresh_shortcut_ui(&app, &km.borrow(), &sui.borrow());
             }
         });
@@ -3772,7 +3908,7 @@ fn main() -> Result<()> {
         let kp = keymap_path.clone();
         let sui = shortcut_ui.clone();
         let aw = app.as_weak();
-        app.on_shortcut_update_binding_trigger(move |action_id, binding_idx, mode_str| {
+        app.global::<Shortcuts>().on_update_binding_trigger(move |action_id, binding_idx, mode_str| {
             if binding_idx < 0 {
                 return;
             }
@@ -3820,7 +3956,7 @@ fn main() -> Result<()> {
         let km = keymap.clone();
         let sui = shortcut_ui.clone();
         let aw = app.as_weak();
-        app.on_shortcut_capture_started(move |action_id| {
+        app.global::<Shortcuts>().on_capture_started(move |action_id| {
             {
                 let mut st = sui.borrow_mut();
                 st.selected_action_id = action_id.to_string();
@@ -3839,11 +3975,11 @@ fn main() -> Result<()> {
                     .get(action_id.as_str())
                     .map(|d| d.label.clone())
                     .unwrap_or_else(|| action_id.to_string());
-                app.set_shortcut_selected_action_id(action_id.clone());
-                app.set_shortcut_editing_binding_index(-1);
-                app.set_shortcut_capture_trigger_mode("press".into());
-                app.set_capturing_action_label(label.into());
-                app.set_capturing_action_id(action_id);
+                app.global::<Shortcuts>().set_selected_action_id(action_id.clone());
+                app.global::<Shortcuts>().set_editing_binding_index(-1);
+                app.global::<Shortcuts>().set_capture_trigger_mode("press".into());
+                app.global::<Shortcuts>().set_capturing_action_label(label.into());
+                app.global::<Shortcuts>().set_capturing_action_id(action_id);
                 refresh_shortcut_ui(&app, &km.borrow(), &sui.borrow());
             }
         });
@@ -3853,16 +3989,16 @@ fn main() -> Result<()> {
         let km = keymap.clone();
         let sui = shortcut_ui.clone();
         let aw = app.as_weak();
-        app.on_shortcut_capture_cancelled(move || {
+        app.global::<Shortcuts>().on_capture_cancelled(move || {
             {
                 let mut st = sui.borrow_mut();
                 st.capturing = false;
                 st.editing_binding_index = None;
             }
             if let Some(app) = aw.upgrade() {
-                app.set_capturing_action_id("".into());
-                app.set_capturing_action_label("".into());
-                app.set_shortcut_editing_binding_index(-1);
+                app.global::<Shortcuts>().set_capturing_action_id("".into());
+                app.global::<Shortcuts>().set_capturing_action_label("".into());
+                app.global::<Shortcuts>().set_editing_binding_index(-1);
                 refresh_shortcut_ui(&app, &km.borrow(), &sui.borrow());
             }
         });
@@ -3873,7 +4009,7 @@ fn main() -> Result<()> {
         let kp = keymap_path.clone();
         let sui = shortcut_ui.clone();
         let aw = app.as_weak();
-        app.on_shortcut_key_captured(
+        app.global::<Shortcuts>().on_key_captured(
             move |action_id, binding_idx, key, ctrl, shift, alt, meta, mode_str| {
                 let source = InputSource::from_token_id(key.as_str());
                 if source.is_empty() {
@@ -3929,9 +4065,9 @@ fn main() -> Result<()> {
                     st.editing_binding_index = None;
                 }
                 if let Some(app) = aw.upgrade() {
-                    app.set_capturing_action_id("".into());
-                    app.set_capturing_action_label("".into());
-                    app.set_shortcut_editing_binding_index(-1);
+                    app.global::<Shortcuts>().set_capturing_action_id("".into());
+                    app.global::<Shortcuts>().set_capturing_action_label("".into());
+                    app.global::<Shortcuts>().set_editing_binding_index(-1);
                     refresh_shortcut_ui(&app, &km.borrow(), &sui.borrow());
                 }
             },
@@ -3943,7 +4079,7 @@ fn main() -> Result<()> {
         let kp = keymap_path.clone();
         let sui = shortcut_ui.clone();
         let aw = app.as_weak();
-        app.on_shortcut_remove_binding(move |action_id, index| {
+        app.global::<Shortcuts>().on_remove_binding(move |action_id, index| {
             if index >= 0 {
                 km.borrow_mut()
                     .engine_mut()
@@ -3964,7 +4100,7 @@ fn main() -> Result<()> {
         let kp = keymap_path.clone();
         let sui = shortcut_ui.clone();
         let aw = app.as_weak();
-        app.on_shortcut_reset_action(move |action_id| {
+        app.global::<Shortcuts>().on_reset_action(move |action_id| {
             km.borrow_mut()
                 .engine_mut()
                 .reset_action(action_id.as_str());
@@ -3983,14 +4119,14 @@ fn main() -> Result<()> {
         let kp = keymap_path.clone();
         let sui = shortcut_ui.clone();
         let aw = app.as_weak();
-        app.on_shortcut_reset_defaults(move || {
+        app.global::<Shortcuts>().on_reset_defaults(move || {
             km.borrow_mut().reset_defaults();
             sui.borrow_mut().pending_conflict = None;
             if let Some(ref p) = kp {
                 let _ = km.borrow().save_to_file(p);
             }
             if let Some(app) = aw.upgrade() {
-                app.set_capturing_action_id("".into());
+                app.global::<Shortcuts>().set_capturing_action_id("".into());
                 refresh_shortcut_ui(&app, &km.borrow(), &sui.borrow());
                 app.set_status_message("Shortcuts reset to CLIP STUDIO defaults".into());
             }
@@ -4002,7 +4138,7 @@ fn main() -> Result<()> {
         let kp = keymap_path.clone();
         let sui = shortcut_ui.clone();
         let aw = app.as_weak();
-        app.on_shortcut_preset_selected(move |idx| {
+        app.global::<Shortcuts>().on_preset_selected(move |idx| {
             let selected = if idx >= 0 {
                 let (id, name) = {
                     let km_ref = km.borrow();
@@ -4039,7 +4175,7 @@ fn main() -> Result<()> {
         let kp = keymap_path.clone();
         let sui = shortcut_ui.clone();
         let aw = app.as_weak();
-        app.on_shortcut_create_preset(move |name| {
+        app.global::<Shortcuts>().on_create_preset(move |name| {
             let created = km
                 .borrow_mut()
                 .engine_mut()
@@ -4064,7 +4200,7 @@ fn main() -> Result<()> {
         let kp = keymap_path.clone();
         let sui = shortcut_ui.clone();
         let aw = app.as_weak();
-        app.on_shortcut_delete_preset(move || {
+        app.global::<Shortcuts>().on_delete_preset(move || {
             let active_id = km.borrow().engine().active_preset_id().map(str::to_string);
             let deleted = active_id
                 .as_deref()
@@ -4089,7 +4225,7 @@ fn main() -> Result<()> {
         let kp = keymap_path.clone();
         let sui = shortcut_ui.clone();
         let aw = app.as_weak();
-        app.on_shortcut_resolve_conflict(move |mode| {
+        app.global::<Shortcuts>().on_resolve_conflict(move |mode| {
             let pending = sui.borrow_mut().pending_conflict.take();
             if let Some(PendingConflict {
                 action_id,
@@ -5226,7 +5362,7 @@ fn main() -> Result<()> {
         let ev = canvas_events.clone();
         let doc_path = current_doc_path.clone();
         let aw = app.as_weak();
-        app.on_new_canvas_created(move |w, h, dpi, bg, depth| {
+        app.on_new_canvas_created(move |w, h, dpi, bg, blend_space, precision| {
             if let Ok(mut guard) = doc_path.lock() {
                 *guard = None;
             }
@@ -5238,7 +5374,10 @@ fn main() -> Result<()> {
                     height: h.max(16) as u32,
                     dpi: dpi.max(72) as u32,
                     background: bg.to_string(),
-                    color_depth: depth.to_string(),
+                    pixel_format: PixelFormat::new(
+                        BlendSpace::from_tag(&blend_space).unwrap_or_default(),
+                        Precision::from_tag(&precision).unwrap_or_default(),
+                    ),
                 }
             );
         });

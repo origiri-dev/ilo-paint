@@ -32,18 +32,22 @@ pub fn to_pane_cell(info: &CellInfo, locked: bool) -> PaneCell {
 }
 
 /// Builds `MenuEntry` items for `PaneHost.picker-items` from a `ViewRegistry`.
-pub fn picker_menu_entries(registry: &origiri_panes::registry::ViewRegistry) -> Vec<MenuEntry> {
+pub fn picker_menu_entries(
+    registry: &origiri_panes::registry::ViewRegistry,
+    icons: &MenuIcons,
+) -> Vec<MenuEntry> {
     registry
         .switchable_views()
-        .map(|v| MenuEntry {
-            id: SharedString::from(v.id.as_str()),
-            label: SharedString::from(v.title.as_str()),
-            enabled: true,
-            selected: false,
-            separator: false,
-            nested_in: 0,
-            has_submenu: false,
-            shortcut: ModelRc::default(),
+        .map(|v| {
+            let icon = icons.invoke_view(v.id.as_str().into());
+            MenuEntry {
+                id: SharedString::from(v.id.as_str()),
+                label: SharedString::from(v.title.as_str()),
+                has_icon: icon.size().width > 0,
+                icon,
+                enabled: true,
+                ..MenuEntry::default()
+            }
         })
         .collect()
 }

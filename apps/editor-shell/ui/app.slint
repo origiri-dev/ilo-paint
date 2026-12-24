@@ -1,19 +1,19 @@
 import {
     ActionButton,
-    CheckBox,
+    ActionIconButton,
+    BarStart,
     DropdownButton,
-    IconButton,
+    HeaderBar,
+    LabeledCheckBox,
     MenuBar,
-    MenuBarMenu,
     MenuEntry,
+    MenuItemKind,
     OptionToggleButton,
     PaneCell,
     PaneGrounds,
     PaneHost,
-    Separator,
     StatusBar,
     TabItem,
-    ToggleButton,
     ToggleGroup,
     ToolBar,
     ToolBarSeparator,
@@ -33,13 +33,17 @@ import {
 
 import { BrushRow, LayerRow } from "types.slint";
 import { CanvasPane } from "canvas_pane.slint";
+import { ColorGridPane } from "color_grid_pane.slint";
 import { ColorPane } from "color_pane.slint";
 import { RecoveryDialog, UnsavedExitDialog } from "confirm_modals.slint";
 import { FilterDialog } from "filter_dialog.slint";
 import { LayersPane } from "layers_pane.slint";
+import { MenuIcons } from "menu_icons.slint";
 import { NavigatorPane } from "navigator_pane.slint";
 import { NewCanvasDialog } from "new_canvas_dialog.slint";
-import { ShortcutDialog } from "shortcut_dialog.slint";
+import { AppSettings, SettingsPanel } from "settings_panel.slint";
+import { Shortcuts } from "shortcut_settings.slint";
+import { LookOption, SettingsColor, SettingsSearch } from "@origiri-settings/settings.slint";
 import { SubToolsPane } from "subtools_pane.slint";
 import { ToolPropertyPane } from "tool_property_pane.slint";
 import { ToolStrip } from "tool_strip.slint";
@@ -56,6 +60,7 @@ export {
     ShortcutKeyGroupItem,
 } from "@origiri-shortcuts/shortcuts_view.slint";
 export { BrushRow, LayerRow } from "types.slint";
+export { AppSettings, LookOption, MenuIcons, SettingsColor, SettingsSearch, Shortcuts }
 
 export struct MenuShortcuts {
     new-canvas: [string],
@@ -73,6 +78,7 @@ export struct MenuShortcuts {
     delete-selected: [string],
     swap-color: [string],
     transparent-color: [string],
+    settings: [string],
     select-all: [string],
     deselect: [string],
     invert-selection: [string],
@@ -202,6 +208,9 @@ export component AppWindow inherits Window {
         #9b59b6,
     ];
 
+    // The colors painted with, the latest first.
+    in-out property <[color]> color-history: [];
+
     // --- Layers State ---
     in-out property <[LayerRow]> layer-rows: [];
     in-out property <int> active-layer-index: 0;
@@ -209,6 +218,7 @@ export component AppWindow inherits Window {
     in-out property <float> active-layer-opacity: 100.0;
     in-out property <string> active-layer-blend: "Normal";
     in-out property <bool> active-layer-alpha-lock: false;
+    in-out property <bool> active-layer-visible: true;
     in-out property <bool> active-layer-clip: false;
     in-out property <bool> active-layer-reference: false;
     in-out property <bool> active-layer-locked: false;
@@ -218,35 +228,9 @@ export component AppWindow inherits Window {
     in-out property <[PaneCell]> pane-cells: [];
     in-out property <[MenuEntry]> pane-picker-items: [];
     in-out property <int> maximized-leaf-id: -1;
-    in-out property <[ShortcutActionItem]> shortcut-action-items: [];
-    in-out property <[ShortcutCategoryGroup]> shortcut-category-groups: [];
-    in-out property <[ShortcutKeyGroupItem]> shortcut-key-groups: [];
-    in-out property <[ShortcutCategoryOption]> shortcut-category-options: [];
-    in-out property <[KeyboardKey]> shortcut-keyboard-keys: [];
-    in-out property <float> shortcut-keyboard-width-u: 15.0;
-    in-out property <float> shortcut-keyboard-height-u: 5.0;
-    in-out property <ShortcutConflictInfo> shortcut-pending-conflict;
-    in-out property <bool> shortcuts-open: false;
-    in-out property <string> capturing-action-id: "";
-    in-out property <string> capturing-action-label: "";
-    in-out property <int> shortcut-editing-binding-index: -1;
-    in-out property <int> shortcut-active-filter-count: 0;
-    in-out property <[string]> shortcut-preset-names: [];
-    in-out property <string> shortcut-active-preset-name: "";
-    in-out property <bool> shortcut-active-preset-is-custom: false;
+    // The settings are all the window shows below its bars.
+    in-out property <bool> settings-fill: false;
     in-out property <MenuShortcuts> menu-shortcuts;
-    in-out property <string> shortcut-view-mode: "actions";
-    in-out property <string> shortcut-search-text: "";
-    in-out property <[string]> shortcut-search-key-tokens: [];
-    in-out property <string> shortcut-selected-action-id: "";
-    in-out property <ShortcutActionItem> shortcut-selected-action;
-    in-out property <bool> shortcut-filter-modified: false;
-    in-out property <bool> shortcut-filter-conflicts: false;
-    in-out property <bool> shortcut-filter-unbound: false;
-    in-out property <bool> shortcut-mod-ctrl: false;
-    in-out property <bool> shortcut-mod-shift: false;
-    in-out property <bool> shortcut-mod-alt: false;
-    in-out property <string> shortcut-capture-trigger-mode: "press";
     in-out property <string> tablet-info: "Tablet: Ready";
     in-out property <string> status-message: "Ready";
 
@@ -260,6 +244,11 @@ export component AppWindow inherits Window {
     callback convert-pane-group(int);
     callback toggle-pane-maximize(int);
     callback pane-picker-picked(string, int, string);
+    // A pane and the group it is a tab of (or -1).
+    callback close-pane(int, int);
+    // Shows the settings, at a section ("": where they were).
+    callback settings-requested(string);
+    callback settings-closed();
     callback resize-divider-start(int, int);
     callback resize-divider(int, int, float, float);
     callback resize-divider-end();
@@ -272,29 +261,6 @@ export component AppWindow inherits Window {
     callback shortcut-hold-key-released(string);
     callback canvas-pointer-action(string, bool, bool, bool) -> string;
     callback canvas-wheel-action(string, bool, bool, bool, float) -> bool;
-    callback shortcut-search-text-changed(string);
-    callback shortcut-category-toggled(string);
-    callback shortcut-status-filters-changed(bool, bool, bool);
-    callback shortcut-clear-filters();
-    callback shortcut-toggle-category-section(string);
-    callback shortcut-select-action(string);
-    callback shortcut-edit-binding(string, int);
-    callback shortcut-update-binding-trigger(string, int, string);
-    callback shortcut-search-key-recorded(string, bool, bool, bool, bool);
-    callback shortcut-search-key-cleared();
-    callback shortcut-keyboard-modifiers-changed(bool, bool, bool);
-    callback shortcut-keyboard-key-clicked(string);
-    callback shortcut-capture-modifiers-changed(bool, bool, bool, bool);
-    callback shortcut-capture-started(string);
-    callback shortcut-capture-cancelled();
-    callback shortcut-key-captured(string, int, string, bool, bool, bool, bool, string);
-    callback shortcut-remove-binding(string, int);
-    callback shortcut-reset-action(string);
-    callback shortcut-reset-defaults();
-    callback shortcut-preset-selected(int);
-    callback shortcut-create-preset(string);
-    callback shortcut-delete-preset();
-    callback shortcut-resolve-conflict(string);
 
     // --- Canvas Callbacks ---
     callback canvas-resized(length, length);
@@ -414,7 +380,7 @@ export component AppWindow inherits Window {
     callback layer-folder-toggled(int);
 
     // --- File & Document Callbacks ---
-    callback new-canvas-created(int, int, int, string, string);
+    callback new-canvas-created(int, int, int, string, string, string);
     callback project-save-requested();
     callback project-save-as-requested();
     callback project-load-requested();
@@ -434,7 +400,15 @@ export component AppWindow inherits Window {
         init => { self.focus(); }
 
         key-pressed(event) => {
-            if (root.shortcuts-open || root.new-canvas-open || root.recovery-open || root.unsaved-exit-open) {
+            if (root.settings-fill) {
+                // Nothing of the canvas is in sight: no key may change it.
+                if (event.text == Key.Escape) {
+                    root.settings-closed();
+                    return accept;
+                }
+                return reject;
+            }
+            if (Shortcuts.capturing-action-id != "" || root.new-canvas-open || root.recovery-open || root.unsaved-exit-open) {
                 return reject;
             }
             if (root.filter-open) {
@@ -499,386 +473,560 @@ export component AppWindow inherits Window {
     }
 
     // 1. Top Menu Bar (z: 100, unclipped so dropdown menus float cleanly over the workspace)
-    menu-strip := Rectangle {
+    menu-strip := HeaderBar {
         x: 0px;
         y: 0px;
         width: parent.width;
-        height: 28px;
         z: 100;
-        background: Tokens.layer;
 
-        MenuBar {
-            x: Tokens.spacing-small;
-            y: 0px;
-            width: parent.width - Tokens.spacing-small * 2;
-            height: parent.height;
-            owner: "main-menu";
-            container-right: parent.width;
-            menus: [
-                {
-                    id: "file",
-                    label: "File",
-                    items: [
-                        {
-                            id: "new-canvas",
-                            label: "New Canvas...",
-                            shortcut: root.menu-shortcuts.new-canvas,
-                            enabled: true
-                        },
-                        { id: "open", label: "Open...", shortcut: root.menu-shortcuts.open, enabled: true },
-                        { id: "import-image", label: "Import Image as Layer...", enabled: true },
-                        {
-                            id: "close-tab",
-                            label: "Close Tab",
-                            shortcut: root.menu-shortcuts.close-tab,
-                            enabled: true
-                        },
-                        { separator: true },
-                        { id: "save", label: "Save", shortcut: root.menu-shortcuts.save, enabled: true },
-                        {
-                            id: "save-as",
-                            label: "Save As...",
-                            shortcut: root.menu-shortcuts.save-as,
-                            enabled: true
-                        },
-                        { separator: true },
-                        {
-                            id: "export-png",
-                            label: "Export Image (PNG/JPEG/WebP)...",
-                            shortcut: root.menu-shortcuts.export-png,
-                            enabled: true
-                        },
-                        {
-                            id: "export-ora",
-                            label: "Export OpenRaster (.ora)...",
-                            shortcut: root.menu-shortcuts.export-ora,
-                            enabled: true
-                        },
-                    ],
-                },
-                {
-                    id: "edit",
-                    label: "Edit",
-                    items: [
-                        { id: "undo", label: "Undo", shortcut: root.menu-shortcuts.undo, enabled: true },
-                        { id: "redo", label: "Redo", shortcut: root.menu-shortcuts.redo, enabled: true },
-                        { separator: true },
-                        {
-                            id: "copy",
-                            label: "Copy Layer / Selection",
-                            shortcut: root.menu-shortcuts.copy,
-                            enabled: !root.active-layer-is-folder
-                        },
-                        {
-                            id: "paste",
-                            label: "Paste as New Layer",
-                            shortcut: root.menu-shortcuts.paste,
-                            enabled: true
-                        },
-                        { separator: true },
-                        {
-                            id: "transform",
-                            label: "Free Transform",
-                            shortcut: root.menu-shortcuts.transform,
-                            enabled: !root.active-layer-is-folder && !root.active-layer-locked
-                        },
-                        {
-                            id: "delete-selected",
-                            label: "Clear Selected",
-                            shortcut: root.menu-shortcuts.delete-selected,
-                            enabled: !root.active-layer-is-folder && !root.active-layer-locked
-                        },
-                        { separator: true },
-                        {
-                            id: "swap-color",
-                            label: "Swap Main / Sub Color",
-                            shortcut: root.menu-shortcuts.swap-color,
-                            enabled: true
-                        },
-                        {
-                            id: "transparent-color",
-                            label: "Toggle Transparent Color",
-                            shortcut: root.menu-shortcuts.transparent-color,
-                            enabled: true,
-                            selected: root.transparent-color-active
-                        },
-                    ],
-                },
-                {
-                    id: "select",
-                    label: "Select",
-                    items: [
-                        {
-                            id: "select-all",
-                            label: "Select All",
-                            shortcut: root.menu-shortcuts.select-all,
-                            enabled: true
-                        },
-                        {
-                            id: "deselect",
-                            label: "Deselect",
-                            shortcut: root.menu-shortcuts.deselect,
-                            enabled: root.selection-active
-                        },
-                        {
-                            id: "invert-selection",
-                            label: "Invert Selection",
-                            shortcut: root.menu-shortcuts.invert-selection,
-                            enabled: true
-                        },
-                        { separator: true },
-                        {
-                            id: "delete-selected",
-                            label: "Clear Selected Pixels",
-                            shortcut: root.menu-shortcuts.delete-selected,
-                            enabled: !root.active-layer-is-folder && !root.active-layer-locked
-                        },
-                    ],
-                },
-                {
-                    id: "layer",
-                    label: "Layer",
-                    items: [
-                        { id: "add-layer", label: "New Raster Layer", enabled: true },
-                        { id: "add-folder", label: "New Layer Folder", enabled: true },
-                        { id: "duplicate-layer", label: "Duplicate Layer", enabled: true },
-                        { separator: true },
-                        {
-                            id: "merge-down",
-                            label: "Merge with Layer Below",
-                            enabled: !root.active-layer-is-folder
-                        },
-                        { id: "merge-visible", label: "Merge Visible to New Layer", enabled: true },
-                        {
-                            id: "clear-layer",
-                            label: "Clear Layer",
-                            enabled: !root.active-layer-is-folder && !root.active-layer-locked
-                        },
-                        { id: "delete-layer", label: "Delete Layer", enabled: true },
-                        { separator: true },
-                        {
-                            id: "toggle-clip",
-                            label: "Clip to Layer Below",
-                            enabled: !root.active-layer-is-folder,
-                            selected: root.active-layer-clip
-                        },
-                        {
-                            id: "toggle-alpha-lock",
-                            label: "Lock Transparent Pixels",
-                            enabled: !root.active-layer-is-folder,
-                            selected: root.active-layer-alpha-lock
-                        },
-                        {
-                            id: "toggle-reference",
-                            label: "Set as Reference Layer",
-                            enabled: !root.active-layer-is-folder,
-                            selected: root.active-layer-reference
-                        },
-                        {
-                            id: "toggle-lock",
-                            label: "Lock Layer Editing",
-                            enabled: true,
-                            selected: root.active-layer-locked
-                        },
-                        { separator: true },
-                        { id: "toggle-vis", label: "Toggle Visibility", enabled: true },
-                        { id: "cycle-blend", label: "Next Blend Mode", enabled: true },
-                    ],
-                },
-                {
-                    id: "filter",
-                    label: "Filter",
-                    items: [
-                        {
-                            id: "filter-hsl",
-                            label: "Hue / Saturation / Lightness...",
-                            shortcut: root.menu-shortcuts.filter-hsl,
-                            enabled: !root.active-layer-is-folder && !root.active-layer-locked
-                        },
-                        {
-                            id: "filter-bc",
-                            label: "Brightness / Contrast...",
-                            enabled: !root.active-layer-is-folder && !root.active-layer-locked
-                        },
-                        {
-                            id: "filter-levels",
-                            label: "Levels & Gamma...",
-                            shortcut: root.menu-shortcuts.filter-levels,
-                            enabled: !root.active-layer-is-folder && !root.active-layer-locked
-                        },
-                        { separator: true },
-                        {
-                            id: "filter-blur",
-                            label: "Gaussian Blur...",
-                            enabled: !root.active-layer-is-folder && !root.active-layer-locked
-                        },
-                        {
-                            id: "filter-sharpen",
-                            label: "Sharpen (Unsharp Mask)...",
-                            enabled: !root.active-layer-is-folder && !root.active-layer-locked
-                        },
-                        { separator: true },
-                        {
-                            id: "filter-invert",
-                            label: "Invert Colors",
-                            shortcut: root.menu-shortcuts.filter-invert,
-                            enabled: !root.active-layer-is-folder && !root.active-layer-locked
-                        },
-                        {
-                            id: "filter-grayscale",
-                            label: "Convert to Grayscale",
-                            enabled: !root.active-layer-is-folder && !root.active-layer-locked
-                        },
-                    ],
-                },
-                {
-                    id: "view",
-                    label: "View",
-                    items: [
-                        { id: "fit", label: "Fit to Window", shortcut: root.menu-shortcuts.fit, enabled: true },
-                        {
-                            id: "zoom-100",
-                            label: "Actual Pixels 100%",
-                            shortcut: root.menu-shortcuts.zoom-100,
-                            enabled: true
-                        },
-                        { id: "zoom-in", label: "Zoom In", shortcut: root.menu-shortcuts.zoom-in, enabled: true },
-                        {
-                            id: "zoom-out",
-                            label: "Zoom Out",
-                            shortcut: root.menu-shortcuts.zoom-out,
-                            enabled: true
-                        },
-                        { separator: true },
-                        {
-                            id: "flip-x",
-                            label: "Flip Horizontal",
-                            shortcut: root.menu-shortcuts.flip-x,
-                            enabled: true,
-                            selected: root.canvas-flipped-x
-                        },
-                        {
-                            id: "rotate-ccw",
-                            label: "Rotate Left 15°",
-                            shortcut: root.menu-shortcuts.rotate-ccw,
-                            enabled: true
-                        },
-                        {
-                            id: "rotate-cw",
-                            label: "Rotate Right 15°",
-                            shortcut: root.menu-shortcuts.rotate-cw,
-                            enabled: true
-                        },
-                        {
-                            id: "rotate-reset",
-                            label: "Reset Rotation",
-                            shortcut: root.menu-shortcuts.rotate-reset,
-                            enabled: true
-                        },
-                        { separator: true },
-                        {
-                            id: "cycle-bg",
-                            label: "Cycle Canvas Background",
-                            shortcut: root.menu-shortcuts.cycle-bg,
-                            enabled: true
-                        },
-                        { separator: true },
-                        {
-                            id: "toggle-grid",
-                            label: "Show Pixel Grid",
-                            shortcut: root.menu-shortcuts.toggle-grid,
-                            enabled: true,
-                            selected: root.grid-visible
-                        },
-                        {
-                            id: "cycle-symmetry",
-                            label: "Cycle Symmetry Ruler",
-                            shortcut: root.menu-shortcuts.cycle-symmetry,
-                            enabled: true,
-                            selected: root.symmetry-mode != "off"
-                        },
-                        {
-                            id: "cycle-perspective",
-                            label: "Cycle Perspective Ruler",
-                            shortcut: root.menu-shortcuts.cycle-perspective,
-                            enabled: true,
-                            selected: root.perspective-mode != "off"
-                        },
-                    ],
-                },
-                {
-                    id: "window",
-                    label: "Window",
-                    items: [
-                        { id: "shortcuts", label: "Keyboard Shortcuts...", enabled: true },
-                        { separator: true },
-                        { id: "save-workspace", label: "Save Workspace Layout", enabled: true },
-                        { id: "reset-workspace", label: "Reset Default Workspace", enabled: true },
-                    ],
-                },
-            ];
+        BarStart {
+            MenuBar {
+                owner: "main-menu";
+                container-right: root.width;
+                menus: [
+                    {
+                        id: "file",
+                        label: "File",
+                        items: [
+                            {
+                                id: "new-canvas",
+                                label: "New Canvas...",
+                                icon: TablerIcons.file-plus,
+                                has-icon: true,
+                                shortcut: root.menu-shortcuts.new-canvas,
+                                enabled: true
+                            },
+                            {
+                                id: "open",
+                                label: "Open...",
+                                icon: TablerIcons.folder-open,
+                                has-icon: true,
+                                shortcut: root.menu-shortcuts.open,
+                                enabled: true
+                            },
+                            {
+                                id: "import-image",
+                                label: "Import Image as Layer...",
+                                icon: TablerIcons.photo-plus,
+                                has-icon: true,
+                                enabled: true
+                            },
+                            {
+                                id: "close-tab",
+                                label: "Close Tab",
+                                icon: TablerIcons.x,
+                                has-icon: true,
+                                shortcut: root.menu-shortcuts.close-tab,
+                                enabled: true
+                            },
+                            { kind: MenuItemKind.separator },
+                            {
+                                id: "save",
+                                label: "Save",
+                                icon: TablerIcons.device-floppy,
+                                has-icon: true,
+                                shortcut: root.menu-shortcuts.save,
+                                enabled: true
+                            },
+                            {
+                                id: "save-as",
+                                label: "Save As...",
+                                shortcut: root.menu-shortcuts.save-as,
+                                enabled: true
+                            },
+                            { kind: MenuItemKind.separator },
+                            {
+                                id: "export-png",
+                                label: "Export Image (PNG/JPEG/WebP)...",
+                                icon: TablerIcons.photo-down,
+                                has-icon: true,
+                                shortcut: root.menu-shortcuts.export-png,
+                                enabled: true
+                            },
+                            {
+                                id: "export-ora",
+                                label: "Export OpenRaster (.ora)...",
+                                icon: TablerIcons.file-export,
+                                has-icon: true,
+                                shortcut: root.menu-shortcuts.export-ora,
+                                enabled: true
+                            },
+                        ],
+                    },
+                    {
+                        id: "edit",
+                        label: "Edit",
+                        items: [
+                            {
+                                id: "undo",
+                                label: "Undo",
+                                icon: TablerIcons.arrow-back-up,
+                                has-icon: true,
+                                shortcut: root.menu-shortcuts.undo,
+                                enabled: true
+                            },
+                            {
+                                id: "redo",
+                                label: "Redo",
+                                icon: TablerIcons.arrow-forward-up,
+                                has-icon: true,
+                                shortcut: root.menu-shortcuts.redo,
+                                enabled: true
+                            },
+                            { kind: MenuItemKind.separator },
+                            {
+                                id: "copy",
+                                label: "Copy Layer / Selection",
+                                icon: TablerIcons.copy,
+                                has-icon: true,
+                                shortcut: root.menu-shortcuts.copy,
+                                enabled: !root.active-layer-is-folder
+                            },
+                            {
+                                id: "paste",
+                                label: "Paste as New Layer",
+                                icon: TablerIcons.clipboard,
+                                has-icon: true,
+                                shortcut: root.menu-shortcuts.paste,
+                                enabled: true
+                            },
+                            { kind: MenuItemKind.separator },
+                            {
+                                id: "transform",
+                                label: "Free Transform",
+                                icon: TablerIcons.transform,
+                                has-icon: true,
+                                shortcut: root.menu-shortcuts.transform,
+                                enabled: !root.active-layer-is-folder && !root.active-layer-locked
+                            },
+                            {
+                                id: "delete-selected",
+                                label: "Clear Selected",
+                                icon: TablerIcons.backspace,
+                                has-icon: true,
+                                shortcut: root.menu-shortcuts.delete-selected,
+                                enabled: !root.active-layer-is-folder && !root.active-layer-locked
+                            },
+                            { kind: MenuItemKind.separator },
+                            {
+                                id: "swap-color",
+                                label: "Swap Main / Sub Color",
+                                icon: TablerIcons.arrows-exchange-2,
+                                has-icon: true,
+                                shortcut: root.menu-shortcuts.swap-color,
+                                enabled: true
+                            },
+                            {
+                                id: "transparent-color",
+                                label: "Transparent Color",
+                                shortcut: root.menu-shortcuts.transparent-color,
+                                enabled: true,
+                                kind: MenuItemKind.toggle,
+                                checked: root.transparent-color-active
+                            },
+                            { kind: MenuItemKind.separator },
+                            {
+                                id: "settings",
+                                label: "Settings...",
+                                icon: TablerIcons.settings,
+                                has-icon: true,
+                                shortcut: root.menu-shortcuts.settings,
+                                enabled: true
+                            },
+                            {
+                                id: "shortcuts",
+                                label: "Keyboard Shortcuts...",
+                                icon: TablerIcons.keyboard,
+                                has-icon: true,
+                                enabled: true
+                            },
+                        ],
+                    },
+                    {
+                        id: "select",
+                        label: "Select",
+                        items: [
+                            {
+                                id: "select-all",
+                                label: "Select All",
+                                icon: TablerIcons.select-all,
+                                has-icon: true,
+                                shortcut: root.menu-shortcuts.select-all,
+                                enabled: true
+                            },
+                            {
+                                id: "deselect",
+                                label: "Deselect",
+                                icon: TablerIcons.deselect,
+                                has-icon: true,
+                                shortcut: root.menu-shortcuts.deselect,
+                                enabled: root.selection-active
+                            },
+                            {
+                                id: "invert-selection",
+                                label: "Invert Selection",
+                                icon: TablerIcons.layers-difference,
+                                has-icon: true,
+                                shortcut: root.menu-shortcuts.invert-selection,
+                                enabled: true
+                            },
+                            { kind: MenuItemKind.separator },
+                            {
+                                id: "delete-selected",
+                                label: "Clear Selected Pixels",
+                                icon: TablerIcons.backspace,
+                                has-icon: true,
+                                shortcut: root.menu-shortcuts.delete-selected,
+                                enabled: !root.active-layer-is-folder && !root.active-layer-locked
+                            },
+                        ],
+                    },
+                    {
+                        id: "layer",
+                        label: "Layer",
+                        items: [
+                            {
+                                id: "add-layer",
+                                label: "New Raster Layer",
+                                icon: TablerIcons.plus,
+                                has-icon: true,
+                                enabled: true
+                            },
+                            {
+                                id: "add-folder",
+                                label: "New Layer Folder",
+                                icon: TablerIcons.folder-plus,
+                                has-icon: true,
+                                enabled: true
+                            },
+                            {
+                                id: "duplicate-layer",
+                                label: "Duplicate Layer",
+                                icon: TablerIcons.copy,
+                                has-icon: true,
+                                enabled: true
+                            },
+                            { kind: MenuItemKind.separator },
+                            {
+                                id: "merge-down",
+                                label: "Merge with Layer Below",
+                                icon: TablerIcons.layers-union,
+                                has-icon: true,
+                                enabled: !root.active-layer-is-folder
+                            },
+                            {
+                                id: "merge-visible",
+                                label: "Merge Visible to New Layer",
+                                icon: TablerIcons.layers-intersect,
+                                has-icon: true,
+                                enabled: true
+                            },
+                            {
+                                id: "clear-layer",
+                                label: "Clear Layer",
+                                icon: TablerIcons.clear-all,
+                                has-icon: true,
+                                enabled: !root.active-layer-is-folder && !root.active-layer-locked
+                            },
+                            {
+                                id: "delete-layer",
+                                label: "Delete Layer",
+                                icon: TablerIcons.trash,
+                                has-icon: true,
+                                enabled: true
+                            },
+                            { kind: MenuItemKind.separator },
+                            {
+                                id: "toggle-clip",
+                                label: "Clip to Layer Below",
+                                enabled: !root.active-layer-is-folder,
+                                kind: MenuItemKind.toggle,
+                                checked: root.active-layer-clip
+                            },
+                            {
+                                id: "toggle-alpha-lock",
+                                label: "Lock Transparent Pixels",
+                                enabled: !root.active-layer-is-folder,
+                                kind: MenuItemKind.toggle,
+                                checked: root.active-layer-alpha-lock
+                            },
+                            {
+                                id: "toggle-reference",
+                                label: "Set as Reference Layer",
+                                enabled: !root.active-layer-is-folder,
+                                kind: MenuItemKind.toggle,
+                                checked: root.active-layer-reference
+                            },
+                            {
+                                id: "toggle-lock",
+                                label: "Lock Layer Editing",
+                                enabled: true,
+                                kind: MenuItemKind.toggle,
+                                checked: root.active-layer-locked
+                            },
+                            { kind: MenuItemKind.separator },
+                            {
+                                id: "toggle-vis",
+                                label: "Visible",
+                                enabled: true,
+                                kind: MenuItemKind.toggle,
+                                checked: root.active-layer-visible
+                            },
+                            {
+                                id: "cycle-blend",
+                                label: "Next Blend Mode",
+                                icon: TablerIcons.blend-mode,
+                                has-icon: true,
+                                enabled: true
+                            },
+                        ],
+                    },
+                    {
+                        id: "filter",
+                        label: "Filter",
+                        items: [
+                            {
+                                id: "filter-hsl",
+                                label: "Hue / Saturation / Lightness...",
+                                icon: TablerIcons.color-filter,
+                                has-icon: true,
+                                shortcut: root.menu-shortcuts.filter-hsl,
+                                enabled: !root.active-layer-is-folder && !root.active-layer-locked
+                            },
+                            {
+                                id: "filter-bc",
+                                label: "Brightness / Contrast...",
+                                icon: TablerIcons.brightness-half,
+                                has-icon: true,
+                                enabled: !root.active-layer-is-folder && !root.active-layer-locked
+                            },
+                            {
+                                id: "filter-levels",
+                                label: "Levels & Gamma...",
+                                icon: TablerIcons.chart-histogram,
+                                has-icon: true,
+                                shortcut: root.menu-shortcuts.filter-levels,
+                                enabled: !root.active-layer-is-folder && !root.active-layer-locked
+                            },
+                            { kind: MenuItemKind.separator },
+                            {
+                                id: "filter-blur",
+                                label: "Gaussian Blur...",
+                                icon: TablerIcons.droplet,
+                                has-icon: true,
+                                enabled: !root.active-layer-is-folder && !root.active-layer-locked
+                            },
+                            {
+                                id: "filter-sharpen",
+                                label: "Sharpen (Unsharp Mask)...",
+                                icon: TablerIcons.triangle,
+                                has-icon: true,
+                                enabled: !root.active-layer-is-folder && !root.active-layer-locked
+                            },
+                            { kind: MenuItemKind.separator },
+                            {
+                                id: "filter-invert",
+                                label: "Invert Colors",
+                                icon: TablerIcons.contrast-2,
+                                has-icon: true,
+                                shortcut: root.menu-shortcuts.filter-invert,
+                                enabled: !root.active-layer-is-folder && !root.active-layer-locked
+                            },
+                            {
+                                id: "filter-grayscale",
+                                label: "Convert to Grayscale",
+                                icon: TablerIcons.circle-half,
+                                has-icon: true,
+                                enabled: !root.active-layer-is-folder && !root.active-layer-locked
+                            },
+                        ],
+                    },
+                    {
+                        id: "view",
+                        label: "View",
+                        items: [
+                            {
+                                id: "fit",
+                                label: "Fit to Window",
+                                icon: TablerIcons.arrows-maximize,
+                                has-icon: true,
+                                shortcut: root.menu-shortcuts.fit,
+                                enabled: true
+                            },
+                            {
+                                id: "zoom-100",
+                                label: "Actual Pixels 100%",
+                                icon: TablerIcons.zoom-reset,
+                                has-icon: true,
+                                shortcut: root.menu-shortcuts.zoom-100,
+                                enabled: true
+                            },
+                            {
+                                id: "zoom-in",
+                                label: "Zoom In",
+                                icon: TablerIcons.zoom-in,
+                                has-icon: true,
+                                shortcut: root.menu-shortcuts.zoom-in,
+                                enabled: true
+                            },
+                            {
+                                id: "zoom-out",
+                                label: "Zoom Out",
+                                icon: TablerIcons.zoom-out,
+                                has-icon: true,
+                                shortcut: root.menu-shortcuts.zoom-out,
+                                enabled: true
+                            },
+                            { kind: MenuItemKind.separator },
+                            {
+                                id: "flip-x",
+                                label: "Flip Horizontal",
+                                shortcut: root.menu-shortcuts.flip-x,
+                                enabled: true,
+                                kind: MenuItemKind.toggle,
+                                checked: root.canvas-flipped-x
+                            },
+                            {
+                                id: "rotate-ccw",
+                                label: "Rotate Left 15°",
+                                icon: TablerIcons.rotate-2,
+                                has-icon: true,
+                                shortcut: root.menu-shortcuts.rotate-ccw,
+                                enabled: true
+                            },
+                            {
+                                id: "rotate-cw",
+                                label: "Rotate Right 15°",
+                                icon: TablerIcons.rotate-clockwise-2,
+                                has-icon: true,
+                                shortcut: root.menu-shortcuts.rotate-cw,
+                                enabled: true
+                            },
+                            {
+                                id: "rotate-reset",
+                                label: "Reset Rotation",
+                                icon: TablerIcons.rotate-dot,
+                                has-icon: true,
+                                shortcut: root.menu-shortcuts.rotate-reset,
+                                enabled: true
+                            },
+                            { kind: MenuItemKind.separator },
+                            {
+                                id: "cycle-bg",
+                                label: "Cycle Canvas Background",
+                                icon: TablerIcons.background,
+                                has-icon: true,
+                                shortcut: root.menu-shortcuts.cycle-bg,
+                                enabled: true
+                            },
+                            { kind: MenuItemKind.separator },
+                            {
+                                id: "toggle-grid",
+                                label: "Show Pixel Grid",
+                                shortcut: root.menu-shortcuts.toggle-grid,
+                                enabled: true,
+                                kind: MenuItemKind.toggle,
+                                checked: root.grid-visible
+                            },
+                            {
+                                id: "cycle-symmetry",
+                                label: "Cycle Symmetry Ruler",
+                                icon: TablerIcons.flip-vertical,
+                                has-icon: true,
+                                shortcut: root.menu-shortcuts.cycle-symmetry,
+                                enabled: true
+                            },
+                            {
+                                id: "cycle-perspective",
+                                label: "Cycle Perspective Ruler",
+                                icon: TablerIcons.perspective,
+                                has-icon: true,
+                                shortcut: root.menu-shortcuts.cycle-perspective,
+                                enabled: true
+                            },
+                        ],
+                    },
+                    {
+                        id: "window",
+                        label: "Window",
+                        items: [
+                            {
+                                id: "save-workspace",
+                                label: "Save Workspace Layout",
+                                icon: TablerIcons.device-floppy,
+                                has-icon: true,
+                                enabled: true
+                            },
+                            {
+                                id: "reset-workspace",
+                                label: "Reset Default Workspace",
+                                icon: TablerIcons.restore,
+                                has-icon: true,
+                                enabled: true
+                            },
+                        ],
+                    },
+                ];
 
-            triggered(_menu_id, item_id) => {
-                if (item_id == "new-canvas") { root.new-canvas-open = true; return; }
-                else if (item_id == "open") { root.project-load-requested(); }
-                else if (item_id == "import-image") { root.import-image-layer-requested(); }
-                else if (item_id == "close-tab") { root.document-closed(root.active-document-index); }
-                else if (item_id == "save") { root.project-save-requested(); }
-                else if (item_id == "save-as") { root.project-save-as-requested(); }
-                else if (item_id == "export-ora") { root.export-ora-requested(); }
-                else if (item_id == "export-png") { root.export-png-requested(); }
-                else if (item_id == "undo") { root.canvas-undo(); }
-                else if (item_id == "redo") { root.canvas-redo(); }
-                else if (item_id == "copy") { root.edit-copy-requested(); }
-                else if (item_id == "paste") { root.edit-paste-requested(); }
-                else if (item_id == "transform") { root.transform-begin-requested(); }
-                else if (item_id == "select-all") { root.select-all-requested(); }
-                else if (item_id == "deselect") { root.deselect-requested(); }
-                else if (item_id == "invert-selection") { root.invert-selection-requested(); }
-                else if (item_id == "delete-selected") { root.delete-selected-requested(); }
-                else if (item_id == "swap-color") { root.colors-swapped(); }
-                else if (item_id == "transparent-color") { root.transparent-color-toggled(); }
-                else if (item_id == "add-layer") { root.layer-add-requested(); }
-                else if (item_id == "add-folder") { root.layer-folder-add-requested(); }
-                else if (item_id == "duplicate-layer") { root.layer-duplicate-requested(root.active-layer-index); }
-                else if (item_id == "merge-down") { root.layer-merge-down-requested(root.active-layer-index); }
-                else if (item_id == "merge-visible") { root.layer-merge-visible-requested(); }
-                else if (item_id == "clear-layer") { root.layer-clear-requested(root.active-layer-index); }
-                else if (item_id == "delete-layer") { root.layer-remove-requested(root.active-layer-index); }
-                else if (item_id == "toggle-clip") { root.layer-clip-toggled(root.active-layer-index); }
-                else if (item_id == "toggle-alpha-lock") { root.layer-alpha-lock-toggled(root.active-layer-index); }
-                else if (item_id == "toggle-reference") { root.layer-reference-toggled(root.active-layer-index); }
-                else if (item_id == "toggle-lock") { root.layer-locked-toggled(root.active-layer-index); }
-                else if (item_id == "toggle-vis") { root.layer-visibility-toggled(root.active-layer-index); }
-                else if (item_id == "cycle-blend") { root.layer-blend-mode-cycle(root.active-layer-index); }
-                else if (item_id == "filter-hsl") { root.filter-begin-requested("hsl"); }
-                else if (item_id == "filter-bc") { root.filter-begin-requested("brightness_contrast"); }
-                else if (item_id == "filter-levels") { root.filter-begin-requested("levels"); }
-                else if (item_id == "filter-blur") { root.filter-begin-requested("gaussian_blur"); }
-                else if (item_id == "filter-sharpen") { root.filter-begin-requested("sharpen"); }
-                else if (item_id == "filter-invert") { root.filter-instant-requested("invert"); }
-                else if (item_id == "filter-grayscale") { root.filter-instant-requested("grayscale"); }
-                else if (item_id == "fit") { root.canvas-fit-requested(); }
-                else if (item_id == "zoom-100") { root.canvas-zoom-100-requested(); }
-                else if (item_id == "zoom-in") { root.canvas-zoom-factor(1.25); }
-                else if (item_id == "zoom-out") { root.canvas-zoom-factor(0.8); }
-                else if (item_id == "flip-x") { root.canvas-flip-x-toggled(); }
-                else if (item_id == "rotate-ccw") { root.canvas-rotated(-0.2617994); }
-                else if (item_id == "rotate-cw") { root.canvas-rotated(0.2617994); }
-                else if (item_id == "rotate-reset") { root.canvas-rotation-reset(); }
-                else if (item_id == "cycle-bg") { root.canvas-background-cycled(); }
-                else if (item_id == "toggle-grid") { root.grid-toggled(); }
-                else if (item_id == "cycle-symmetry") { root.symmetry-cycle-requested(); }
-                else if (item_id == "cycle-perspective") { root.perspective-cycle-requested(); }
-                else if (item_id == "shortcuts") { root.shortcuts-open = true; }
-                else if (item_id == "save-workspace") { root.workspace-save-requested(); }
-                else if (item_id == "reset-workspace") { root.workspace-reset-requested(); }
-                global-keys.focus();
+                triggered(_menu_id, item_id) => {
+                    if (item_id == "new-canvas") { root.new-canvas-open = true; return; }
+                    else if (item_id == "open") { root.project-load-requested(); }
+                    else if (item_id == "import-image") { root.import-image-layer-requested(); }
+                    else if (item_id == "close-tab") { root.document-closed(root.active-document-index); }
+                    else if (item_id == "save") { root.project-save-requested(); }
+                    else if (item_id == "save-as") { root.project-save-as-requested(); }
+                    else if (item_id == "export-ora") { root.export-ora-requested(); }
+                    else if (item_id == "export-png") { root.export-png-requested(); }
+                    else if (item_id == "undo") { root.canvas-undo(); }
+                    else if (item_id == "redo") { root.canvas-redo(); }
+                    else if (item_id == "copy") { root.edit-copy-requested(); }
+                    else if (item_id == "paste") { root.edit-paste-requested(); }
+                    else if (item_id == "transform") { root.transform-begin-requested(); }
+                    else if (item_id == "select-all") { root.select-all-requested(); }
+                    else if (item_id == "deselect") { root.deselect-requested(); }
+                    else if (item_id == "invert-selection") { root.invert-selection-requested(); }
+                    else if (item_id == "delete-selected") { root.delete-selected-requested(); }
+                    else if (item_id == "swap-color") { root.colors-swapped(); }
+                    else if (item_id == "transparent-color") { root.transparent-color-toggled(); }
+                    else if (item_id == "add-layer") { root.layer-add-requested(); }
+                    else if (item_id == "add-folder") { root.layer-folder-add-requested(); }
+                    else if (item_id == "duplicate-layer") { root.layer-duplicate-requested(root.active-layer-index); }
+                    else if (item_id == "merge-down") { root.layer-merge-down-requested(root.active-layer-index); }
+                    else if (item_id == "merge-visible") { root.layer-merge-visible-requested(); }
+                    else if (item_id == "clear-layer") { root.layer-clear-requested(root.active-layer-index); }
+                    else if (item_id == "delete-layer") { root.layer-remove-requested(root.active-layer-index); }
+                    else if (item_id == "toggle-clip") { root.layer-clip-toggled(root.active-layer-index); }
+                    else if (item_id == "toggle-alpha-lock") { root.layer-alpha-lock-toggled(root.active-layer-index); }
+                    else if (item_id == "toggle-reference") { root.layer-reference-toggled(root.active-layer-index); }
+                    else if (item_id == "toggle-lock") { root.layer-locked-toggled(root.active-layer-index); }
+                    else if (item_id == "toggle-vis") { root.layer-visibility-toggled(root.active-layer-index); }
+                    else if (item_id == "cycle-blend") { root.layer-blend-mode-cycle(root.active-layer-index); }
+                    else if (item_id == "filter-hsl") { root.filter-begin-requested("hsl"); }
+                    else if (item_id == "filter-bc") { root.filter-begin-requested("brightness_contrast"); }
+                    else if (item_id == "filter-levels") { root.filter-begin-requested("levels"); }
+                    else if (item_id == "filter-blur") { root.filter-begin-requested("gaussian_blur"); }
+                    else if (item_id == "filter-sharpen") { root.filter-begin-requested("sharpen"); }
+                    else if (item_id == "filter-invert") { root.filter-instant-requested("invert"); }
+                    else if (item_id == "filter-grayscale") { root.filter-instant-requested("grayscale"); }
+                    else if (item_id == "fit") { root.canvas-fit-requested(); }
+                    else if (item_id == "zoom-100") { root.canvas-zoom-100-requested(); }
+                    else if (item_id == "zoom-in") { root.canvas-zoom-factor(1.25); }
+                    else if (item_id == "zoom-out") { root.canvas-zoom-factor(0.8); }
+                    else if (item_id == "flip-x") { root.canvas-flip-x-toggled(); }
+                    else if (item_id == "rotate-ccw") { root.canvas-rotated(-0.2617994); }
+                    else if (item_id == "rotate-cw") { root.canvas-rotated(0.2617994); }
+                    else if (item_id == "rotate-reset") { root.canvas-rotation-reset(); }
+                    else if (item_id == "cycle-bg") { root.canvas-background-cycled(); }
+                    else if (item_id == "toggle-grid") { root.grid-toggled(); }
+                    else if (item_id == "cycle-symmetry") { root.symmetry-cycle-requested(); }
+                    else if (item_id == "cycle-perspective") { root.perspective-cycle-requested(); }
+                    else if (item_id == "settings") { root.settings-requested(""); }
+                    else if (item_id == "shortcuts") { root.settings-requested("shortcuts"); }
+                    else if (item_id == "save-workspace") { root.workspace-save-requested(); }
+                    else if (item_id == "reset-workspace") { root.workspace-reset-requested(); }
+                    global-keys.focus();
+                }
             }
-        }
-
-        Separator {
-            y: parent.height - self.height;
         }
     }
 
@@ -889,19 +1037,19 @@ export component AppWindow inherits Window {
         width: parent.width;
         z: 10;
 
-        IconButton {
+        ActionIconButton {
             ground: Ground.surface;
             icon: TablerIcons.arrow-back-up;
             icon-size: 16px;
-            accessible-label: "Undo (Ctrl+Z)";
+            text: "Undo (Ctrl+Z)";
             clicked => { root.canvas-undo(); global-keys.focus(); }
         }
 
-        IconButton {
+        ActionIconButton {
             ground: Ground.surface;
             icon: TablerIcons.arrow-forward-up;
             icon-size: 16px;
-            accessible-label: "Redo (Ctrl+Y)";
+            text: "Redo (Ctrl+Y)";
             clicked => { root.canvas-redo(); global-keys.focus(); }
         }
 
@@ -918,12 +1066,12 @@ export component AppWindow inherits Window {
 
         VerticalLayout {
             alignment: center;
-            IconButton {
+            ActionIconButton {
                 ground: Ground.surface;
                 size: Tokens.target-min;
                 icon: TablerIcons.circle-minus;
                 icon-size: 14px;
-                accessible-label: "Decrease Brush Size";
+                text: "Decrease Brush Size";
                 clicked => {
                     root.brush-size = max(1.0, root.brush-size - 4.0);
                     root.brush-size-changed(root.brush-size);
@@ -941,12 +1089,12 @@ export component AppWindow inherits Window {
 
         VerticalLayout {
             alignment: center;
-            IconButton {
+            ActionIconButton {
                 ground: Ground.surface;
                 size: Tokens.target-min;
                 icon: TablerIcons.circle-plus;
                 icon-size: 14px;
-                accessible-label: "Increase Brush Size";
+                text: "Increase Brush Size";
                 clicked => {
                     root.brush-size = min(250.0, root.brush-size + 4.0);
                     root.brush-size-changed(root.brush-size);
@@ -976,11 +1124,14 @@ export component AppWindow inherits Window {
 
         ToolBarSeparator { }
 
-        ToggleButton {
-            text: "Flip";
-            icon: TablerIcons.flip-horizontal;
-            checked: root.canvas-flipped-x;
-            toggled(_v) => { root.canvas-flip-x-toggled(); global-keys.focus(); }
+        VerticalLayout {
+            alignment: center;
+
+            LabeledCheckBox {
+                text: "Flip View";
+                checked <=> root.canvas-flipped-x;
+                toggled(_v) => { root.canvas-flip-x-toggled(); global-keys.focus(); }
+            }
         }
 
         ActionButton {
@@ -1031,7 +1182,8 @@ export component AppWindow inherits Window {
                 }
             }
 
-            CheckBox {
+            LabeledCheckBox {
+                ground: Ground.raised;
                 text: "Snap to Grid";
                 checked <=> root.grid-snap;
                 toggled(v) => {
@@ -1133,7 +1285,8 @@ export component AppWindow inherits Window {
                 }
             }
 
-            CheckBox {
+            LabeledCheckBox {
+                ground: Ground.raised;
                 text: "Snap to Ruler";
                 checked <=> root.perspective-snap;
                 toggled(v) => {
@@ -1146,12 +1299,12 @@ export component AppWindow inherits Window {
             horizontal-stretch: 1;
         }
 
-        IconButton {
+        ActionIconButton {
             ground: Ground.surface;
-            icon: TablerIcons.keyboard;
+            icon: TablerIcons.settings;
             icon-size: 16px;
-            accessible-label: "Keyboard Shortcuts";
-            clicked => { root.shortcuts-open = true; }
+            text: "Settings";
+            clicked => { root.settings-requested(""); global-keys.focus(); }
         }
     }
 
@@ -1346,11 +1499,26 @@ export component AppWindow inherits Window {
                 main-color: root.main-color;
                 sub-color: root.sub-color;
                 active-color-slot: root.active-color-slot;
-                palette: root.palette;
 
                 color-selected(c) => { root.color-selected(c); }
                 color-slot-selected(s) => { root.color-slot-selected(s); global-keys.focus(); }
                 colors-swapped => { root.colors-swapped(); global-keys.focus(); }
+            }
+
+            if cell.kind == "content" && cell.view-type == "color-palette": ColorGridPane {
+                width: 100%;
+                height: 100%;
+                colors: root.palette;
+                current-color: root.current-color;
+                color-selected(c) => { root.color-selected(c); }
+            }
+
+            if cell.kind == "content" && cell.view-type == "color-history": ColorGridPane {
+                width: 100%;
+                height: 100%;
+                colors: root.color-history;
+                current-color: root.current-color;
+                color-selected(c) => { root.color-selected(c); }
             }
 
             if cell.kind == "content" && cell.view-type == "navigator": NavigatorPane {
@@ -1363,7 +1531,7 @@ export component AppWindow inherits Window {
                 nav-rect-h: root.nav-rect-h;
                 zoom-percent <=> root.zoom-percent;
                 rotation-deg: root.rotation-deg;
-                canvas-flipped-x: root.canvas-flipped-x;
+                canvas-flipped-x <=> root.canvas-flipped-x;
                 background-mode-name: root.background-mode-name;
 
                 navigator-pan-to(nx, ny) => { root.navigator-pan-to(nx, ny); }
@@ -1411,6 +1579,32 @@ export component AppWindow inherits Window {
             }
         }
 
+        for cell in root.pane-cells: Rectangle {
+            x: cell.x;
+            y: cell.y;
+            width: cell.width;
+            height: cell.height;
+            visible: cell.kind == "content" && cell.view-type == "settings";
+
+            if cell.kind == "content" && cell.view-type == "settings": FocusScope {
+                focus-on-click: false;
+                focus-on-tab-navigation: false;
+                key-pressed(event) => {
+                    if (event.text == Key.Escape && root.settings-fill) {
+                        root.settings-closed();
+                        global-keys.focus();
+                        return accept;
+                    }
+                    reject
+                }
+
+                SettingsPanel {
+                    width: 100%;
+                    height: 100%;
+                }
+            }
+        }
+
         pane-host := PaneHost {
             width: 100%;
             height: 100%;
@@ -1420,6 +1614,8 @@ export component AppWindow inherits Window {
 
             relayout(w, h) => { root.relayout(pane-area.x, pane-area.y, w, h); }
             select-tab(group_id, idx) => { root.select-pane-tab(group_id, idx); }
+            close-tab(group_id, pane_id) => { root.close-pane(pane_id, group_id); global-keys.focus(); }
+            close-leaf(pane_id, group_id) => { root.close-pane(pane_id, group_id); global-keys.focus(); }
             toggle-drawer(drawer_id) => { root.toggle-pane-drawer(drawer_id); }
             convert-group(group_id) => { root.convert-pane-group(group_id); }
             toggle-maximize(leaf_id) => { root.toggle-pane-maximize(leaf_id); }
@@ -1476,70 +1672,6 @@ export component AppWindow inherits Window {
         }
     }
 
-    // 6. Modal Keyboard Shortcuts Editor
-    if root.shortcuts-open: ShortcutDialog {
-        x: 0px;
-        y: 0px;
-        width: parent.width;
-        height: parent.height;
-        z: 200;
-        action-items: root.shortcut-action-items;
-        category-groups: root.shortcut-category-groups;
-        shortcut-items: root.shortcut-key-groups;
-        category-options: root.shortcut-category-options;
-        keyboard-keys: root.shortcut-keyboard-keys;
-        keyboard-width-u: root.shortcut-keyboard-width-u;
-        keyboard-height-u: root.shortcut-keyboard-height-u;
-        pending-conflict: root.shortcut-pending-conflict;
-        capturing-action-id: root.capturing-action-id;
-        capturing-action-label: root.capturing-action-label;
-        editing-binding-index: root.shortcut-editing-binding-index;
-        active-filter-count: root.shortcut-active-filter-count;
-        preset-names: root.shortcut-preset-names;
-        active-preset-name: root.shortcut-active-preset-name;
-        active-preset-is-custom: root.shortcut-active-preset-is-custom;
-        view-mode <=> root.shortcut-view-mode;
-        search-text <=> root.shortcut-search-text;
-        search-key-tokens <=> root.shortcut-search-key-tokens;
-        selected-action-id <=> root.shortcut-selected-action-id;
-        selected-action <=> root.shortcut-selected-action;
-        filter-modified <=> root.shortcut-filter-modified;
-        filter-conflicts <=> root.shortcut-filter-conflicts;
-        filter-unbound <=> root.shortcut-filter-unbound;
-        mod-ctrl <=> root.shortcut-mod-ctrl;
-        mod-shift <=> root.shortcut-mod-shift;
-        mod-alt <=> root.shortcut-mod-alt;
-        capture-trigger-mode <=> root.shortcut-capture-trigger-mode;
-
-        search-text-changed(t) => { root.shortcut-search-text-changed(t); }
-        category-toggled(cat) => { root.shortcut-category-toggled(cat); }
-        status-filters-changed(m, c, u) => { root.shortcut-status-filters-changed(m, c, u); }
-        clear-filters => { root.shortcut-clear-filters(); }
-        toggle-category-section(cat) => { root.shortcut-toggle-category-section(cat); }
-        select-action(id) => { root.shortcut-select-action(id); }
-        edit-binding(id, idx) => { root.shortcut-edit-binding(id, idx); }
-        update-binding-trigger(id, idx, m) => { root.shortcut-update-binding-trigger(id, idx, m); }
-        search-key-recorded(k, c, s, a, m) => { root.shortcut-search-key-recorded(k, c, s, a, m); }
-        search-key-cleared => { root.shortcut-search-key-cleared(); }
-        keyboard-modifiers-changed(c, s, a) => { root.shortcut-keyboard-modifiers-changed(c, s, a); }
-        keyboard-key-clicked(k) => { root.shortcut-keyboard-key-clicked(k); }
-        capture-modifiers-changed(c, s, a, m) => { root.shortcut-capture-modifiers-changed(c, s, a, m); }
-        start-capture(id) => { root.shortcut-capture-started(id); }
-        cancel-capture => { root.shortcut-capture-cancelled(); }
-        key-captured(id, bi, key, ctrl, shift, alt, meta, mode) => { root.shortcut-key-captured(id, bi, key, ctrl, shift, alt, meta, mode); }
-        remove-binding(id, idx) => { root.shortcut-remove-binding(id, idx); }
-        reset-action(id) => { root.shortcut-reset-action(id); }
-        reset-all => { root.shortcut-reset-defaults(); }
-        preset-selected(idx) => { root.shortcut-preset-selected(idx); }
-        create-preset(name) => { root.shortcut-create-preset(name); }
-        delete-preset => { root.shortcut-delete-preset(); }
-        resolve-conflict(mode) => { root.shortcut-resolve-conflict(mode); }
-        closed => {
-            root.capturing-action-id = "";
-            root.shortcuts-open = false;
-            global-keys.focus();
-        }
-    }
 
     // 7. Modal New Canvas Dialog
     if root.new-canvas-open: NewCanvasDialog {
@@ -1549,9 +1681,9 @@ export component AppWindow inherits Window {
         height: parent.height;
         z: 210;
 
-        create-requested(w, h, dpi, bg, depth) => {
+        create-requested(w, h, dpi, bg, blend, precision) => {
             root.new-canvas-open = false;
-            root.new-canvas-created(w, h, dpi, bg, depth);
+            root.new-canvas-created(w, h, dpi, bg, blend, precision);
             global-keys.focus();
         }
         cancelled => {

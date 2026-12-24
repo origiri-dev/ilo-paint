@@ -1,182 +1,216 @@
 LayersPane#1 LayersPane (0, 0) 208x460
 VerticalLayout#1 VerticalLayout (0, 0) 208x460 layout=VerticalLayout
-VerticalLayout#2 VerticalLayout (0, 0) 208x106 layout=VerticalLayout
-HorizontalLayout#1 HorizontalLayout (4, 4) 200x32 layout=HorizontalLayout
-DropdownButton#1 DropdownButton (4, 4) 200x32 role=Combobox label="Normal"
-PressableFace::press Pressable (4, 4) 200x32
-Pressable::touch TouchArea (4, 4) 200x32
-HorizontalLayout#2 HorizontalLayout (4, 4) 200x32 layout=HorizontalLayout
-Text#1 Text (12, 4) 166x32 role=Text label="Normal"
-Rectangle#1 Rectangle (182, 4) 14x32
-Icon#1 Icon (183, 14) 12x12 role=Image
+VerticalLayout#2 VerticalLayout (0, 0) 208x98 layout=VerticalLayout
+HorizontalLayout#1 HorizontalLayout (4, 4) 200x28 layout=HorizontalLayout
+DropdownButton#1 DropdownButton (4, 4) 200x28 role=Combobox label="Normal"
+PressableFace::press Pressable (4, 4) 200x28
+Pressable::touch TouchArea (4, 4) 200x28
+HorizontalLayout#2 HorizontalLayout (4, 4) 200x28 layout=HorizontalLayout
+Text#1 Text (12, 4) 166x28 role=Text label="Normal"
+Rectangle#1 Rectangle (182, 4) 14x28
+Icon#1 Icon (183, 12) 12x12 role=Image
 #1  (4, 4) 0x0
-ValueSlider#1 ValueSlider (4, 40) 200x32 role=Slider label="Opacity (%)"
-Rectangle#2 Rectangle (5, 41) 198x30
-#2  (5, 41) 198x30
-Rectangle#3 Rectangle (5, 41) 198x30
-Text#2 Text (4, 40) 200x32
-ValueSlider::scrub Scrubbable (4, 40) 200x32
-Scrubbable::touch TouchArea (4, 40) 200x32
-#3  (4, 40) 0x0
-HorizontalLayout#3 HorizontalLayout (4, 76) 200x26 layout=HorizontalLayout
-IconButton#1 IconButton (4, 76) 26x26 role=Button label="Clip to Layer Below"
-PressableWash::press Pressable (4, 76) 26x26
-Pressable::touch TouchArea (4, 76) 26x26
-IconButton::glyph Icon (10, 82) 14x14 role=Image
-#4  (4, 76) 0x0
-IconButton#2 IconButton (33, 76) 26x26 role=Button label="Lock Transparent Pixels"
-PressableWash::press Pressable (33, 76) 26x26
-Pressable::touch TouchArea (33, 76) 26x26
-IconButton::glyph Icon (39, 82) 14x14 role=Image
-#5  (33, 76) 0x0
-IconButton#3 IconButton (62, 76) 26x26 role=Button label="Set as Reference Layer"
-PressableWash::press Pressable (62, 76) 26x26
-Pressable::touch TouchArea (62, 76) 26x26
-IconButton::glyph Icon (68, 82) 14x14 role=Image
-#6  (62, 76) 0x0
-IconButton#4 IconButton (91, 76) 26x26 role=Button label="Lock Layer Editing"
-PressableWash::press Pressable (91, 76) 26x26
-Pressable::touch TouchArea (91, 76) 26x26
-IconButton::glyph Icon (97, 82) 14x14 role=Image
-#7  (91, 76) 0x0
-Rectangle#4 Rectangle (120, 76) 0x26
-IconButton#5 IconButton (123, 76) 26x26 role=Button label="Rename Layer"
-PressableWash::press Pressable (123, 76) 26x26
-Pressable::touch TouchArea (123, 76) 26x26
-IconButton::glyph Icon (129, 82) 14x14 role=Image
-#8  (123, 76) 0x0
-IconButton#6 IconButton (152, 76) 26x26 role=Button label="Clear Layer Pixels"
-PressableWash::press Pressable (152, 76) 26x26
-Pressable::touch TouchArea (152, 76) 26x26
-IconButton::glyph Icon (158, 82) 14x14 role=Image
-#9  (152, 76) 0x0
-Separator#1 Separator (0, 106) 208x1
-Flickable#1 Flickable (0, 107) 208x318
-#10  (0, 107) 208x114
-VerticalLayout#3 VerticalLayout (0, 107) 208x114 layout=VerticalLayout
-LayersPane::reorder-list ReorderList (4, 111) 200x106 role=List
-VerticalLayout#4 VerticalLayout (4, 111) 200x106 layout=VerticalLayout
-#11  (4, 111) 200x34
-ReorderItem#1 ReorderItem (4, 111) 200x34 role=ListItem label="Folder"
-VerticalLayout#5 VerticalLayout (4, 111) 200x34 layout=VerticalLayout
-PressableWash#1 PressableWash (4, 111) 200x34 role=Button label="Folder"
-PressableWash::press Pressable (4, 111) 200x34
-Pressable::touch TouchArea (4, 111) 200x34
-HorizontalLayout#4 HorizontalLayout (4, 111) 200x34 layout=HorizontalLayout
-VerticalLayout#6 VerticalLayout (8, 111) 24x34 layout=VerticalLayout
-ReorderHandle#1 ReorderHandle (8, 116) 24x24
-Grip#1 Grip (17, 123) 6x10
-Rectangle#5 Rectangle (17, 123) 2x2
-Rectangle#6 Rectangle (21, 123) 2x2
-Rectangle#7 Rectangle (17, 127) 2x2
-Rectangle#8 Rectangle (21, 127) 2x2
-Rectangle#9 Rectangle (17, 131) 2x2
-Rectangle#10 Rectangle (21, 131) 2x2
-VerticalLayout#7 VerticalLayout (36, 111) 24x34 layout=VerticalLayout
-IconButton#7 IconButton (36, 116) 24x24 role=Button label="Hide layer"
-PressableWash::press Pressable (36, 116) 24x24
-Pressable::touch TouchArea (36, 116) 24x24
-IconButton::glyph Icon (42, 122) 13x13 role=Image
-#12  (36, 116) 0x0
-VerticalLayout#8 VerticalLayout (64, 111) 24x34 layout=VerticalLayout
-IconButton#8 IconButton (64, 116) 24x24 role=Button label="Collapse folder"
-PressableWash::press Pressable (64, 116) 24x24
-Pressable::touch TouchArea (64, 116) 24x24
-IconButton::glyph Icon (70, 122) 12x12 role=Image
-#13  (64, 116) 0x0
-VerticalLayout#9 VerticalLayout (92, 111) 13x34 layout=VerticalLayout
-Icon#2 Icon (92, 121.5) 13x13 role=Image
-Text#3 Text (109, 111) 41x34 role=Text label="Folder"
-Text#4 Text (154, 111) 26x34 role=Text label="100%"
-#14  (4, 111) 0x0
-#15  (4, 147) 200x34
-ReorderItem#2 ReorderItem (4, 147) 200x34 role=ListItem label="Lineart"
-VerticalLayout#10 VerticalLayout (4, 147) 200x34 layout=VerticalLayout
-PressableWash#2 PressableWash (4, 147) 200x34 role=Button label="Lineart"
-PressableWash::press Pressable (4, 147) 200x34
-Pressable::touch TouchArea (4, 147) 200x34
-HorizontalLayout#5 HorizontalLayout (4, 147) 200x34 layout=HorizontalLayout
-VerticalLayout#11 VerticalLayout (22, 147) 24x34 layout=VerticalLayout
-ReorderHandle#2 ReorderHandle (22, 152) 24x24
-Grip#2 Grip (31, 159) 6x10
-Rectangle#11 Rectangle (31, 159) 2x2
-Rectangle#12 Rectangle (35, 159) 2x2
-Rectangle#13 Rectangle (31, 163) 2x2
-Rectangle#14 Rectangle (35, 163) 2x2
-Rectangle#15 Rectangle (31, 167) 2x2
-Rectangle#16 Rectangle (35, 167) 2x2
-VerticalLayout#12 VerticalLayout (50, 147) 24x34 layout=VerticalLayout
-IconButton#9 IconButton (50, 152) 24x24 role=Button label="Hide layer"
-PressableWash::press Pressable (50, 152) 24x24
-Pressable::touch TouchArea (50, 152) 24x24
-IconButton::glyph Icon (56, 158) 13x13 role=Image
-#16  (50, 152) 0x0
-VerticalLayout#13 VerticalLayout (78, 147) 13x34 layout=VerticalLayout
-Icon#3 Icon (78, 157.5) 13x13 role=Image
-Text#5 Text (95, 147) 33x34 role=Text label="Lineart"
-Text#6 Text (132, 147) 38x34 role=Text label="Multiply"
-Text#7 Text (174, 147) 26x34 role=Text label="100%"
-#17  (4, 147) 0x0
-#18  (4, 183) 200x34
-ReorderItem#3 ReorderItem (4, 183) 200x34 role=ListItem label="Background"
-VerticalLayout#14 VerticalLayout (4, 183) 200x34 layout=VerticalLayout
-PressableWash#3 PressableWash (4, 183) 200x34 role=Button label="Background"
-PressableWash::press Pressable (4, 183) 200x34
-Pressable::touch TouchArea (4, 183) 200x34
-HorizontalLayout#6 HorizontalLayout (4, 183) 200x34 layout=HorizontalLayout
-VerticalLayout#15 VerticalLayout (8, 183) 24x34 layout=VerticalLayout
-ReorderHandle#3 ReorderHandle (8, 188) 24x24
-Grip#3 Grip (17, 195) 6x10
-Rectangle#17 Rectangle (17, 195) 2x2
-Rectangle#18 Rectangle (21, 195) 2x2
-Rectangle#19 Rectangle (17, 199) 2x2
-Rectangle#20 Rectangle (21, 199) 2x2
-Rectangle#21 Rectangle (17, 203) 2x2
-Rectangle#22 Rectangle (21, 203) 2x2
-VerticalLayout#16 VerticalLayout (36, 183) 24x34 layout=VerticalLayout
-IconButton#10 IconButton (36, 188) 24x24 role=Button label="Hide layer"
-PressableWash::press Pressable (36, 188) 24x24
-Pressable::touch TouchArea (36, 188) 24x24
-IconButton::glyph Icon (42, 194) 13x13 role=Image
-#19  (36, 188) 0x0
-VerticalLayout#17 VerticalLayout (64, 183) 13x34 layout=VerticalLayout
-Icon#4 Icon (64, 193.5) 13x13 role=Image
-Text#8 Text (81, 183) 73x34 role=Text label="Background"
-VerticalLayout#18 VerticalLayout (158, 183) 12x34 layout=VerticalLayout
-Icon#5 Icon (158, 194) 12x12 role=Image
-Text#9 Text (174, 183) 26x34 role=Text label="100%"
-#20  (4, 183) 0x0
+ValueSlider#1 ValueSlider (4, 36) 200x28 role=Slider label="Opacity (%)"
+Rectangle#2 Rectangle (4, 36) 200x28
+#2  (4, 36) 200x28
+Caption#1 Caption (4, 36) 200x28 label="Opacity (%): 100"
+Rectangle#3 Rectangle (4, 36) 200x28
+#3  (4, 36) 200x28
+Caption#2 Caption (4, 36) 200x28 label="Opacity (%): 100"
+ValueSlider::scrub Scrubbable (4, 36) 200x28
+Scrubbable::touch TouchArea (4, 36) 200x28
+#4  (4, 36) 0x0
+HorizontalLayout#3 HorizontalLayout (4, 68) 200x26 layout=HorizontalLayout
+ToggleIconButton#1 ToggleIconButton (4, 68) 26x26 role=Button label="Clip to Layer Below"
+ToggleIconButton::frame PressableWash (4, 68) 26x26
+PressableWash::press Pressable (4, 68) 26x26
+Pressable::touch TouchArea (4, 68) 26x26
+ToggleIconButton::glyph Icon (10, 74) 14x14 role=Image
+#5  (4, 68) 26x26
+#6  (4, 68) 0x0
+ToggleIconButton#2 ToggleIconButton (33, 68) 26x26 role=Button label="Lock Transparent Pixels"
+ToggleIconButton::frame PressableWash (33, 68) 26x26
+PressableWash::press Pressable (33, 68) 26x26
+Pressable::touch TouchArea (33, 68) 26x26
+ToggleIconButton::glyph Icon (39, 74) 14x14 role=Image
+#7  (33, 68) 26x26
+#8  (33, 68) 0x0
+ToggleIconButton#3 ToggleIconButton (62, 68) 26x26 role=Button label="Set as Reference Layer"
+ToggleIconButton::frame PressableWash (62, 68) 26x26
+PressableWash::press Pressable (62, 68) 26x26
+Pressable::touch TouchArea (62, 68) 26x26
+ToggleIconButton::glyph Icon (68, 74) 14x14 role=Image
+#9  (62, 68) 26x26
+#10  (62, 68) 0x0
+ToggleIconButton#4 ToggleIconButton (91, 68) 26x26 role=Button label="Lock Layer Editing"
+ToggleIconButton::frame PressableWash (91, 68) 26x26
+PressableWash::press Pressable (91, 68) 26x26
+Pressable::touch TouchArea (91, 68) 26x26
+ToggleIconButton::glyph Icon (97, 74) 14x14 role=Image
+#11  (91, 68) 26x26
+#12  (91, 68) 0x0
+Rectangle#4 Rectangle (120, 68) 0x26
+ActionIconButton#1 ActionIconButton (123, 68) 26x26 role=Button label="Rename Layer"
+ActionIconButton::frame PressableWash (123, 68) 26x26
+PressableWash::press Pressable (123, 68) 26x26
+Pressable::touch TouchArea (123, 68) 26x26
+ActionIconButton::glyph Icon (129, 74) 14x14 role=Image
+#13  (123, 68) 26x26
+#14  (123, 68) 0x0
+ActionIconButton#2 ActionIconButton (152, 68) 26x26 role=Button label="Clear Layer Pixels"
+ActionIconButton::frame PressableWash (152, 68) 26x26
+PressableWash::press Pressable (152, 68) 26x26
+Pressable::touch TouchArea (152, 68) 26x26
+ActionIconButton::glyph Icon (158, 74) 14x14 role=Image
+#15  (152, 68) 26x26
+#16  (152, 68) 0x0
+Separator#1 Separator (0, 98) 208x1
+Flickable#1 Flickable (0, 99) 208x326
+#17  (0, 99) 208x108
+VerticalLayout#3 VerticalLayout (0, 99) 208x108 layout=VerticalLayout
+LayersPane::reorder-list ReorderList (4, 103) 200x100 role=List
+VerticalLayout#4 VerticalLayout (4, 103) 200x100 layout=VerticalLayout
+#18  (4, 103) 200x32
+ReorderItem#1 ReorderItem (4, 103) 200x32 role=ListItem label="Folder"
+VerticalLayout#5 VerticalLayout (4, 103) 200x32 layout=VerticalLayout
+PressableWash#1 PressableWash (4, 103) 200x32 role=Button label="Folder"
+PressableWash::press Pressable (4, 103) 200x32
+Pressable::touch TouchArea (4, 103) 200x32
+HorizontalLayout#4 HorizontalLayout (4, 103) 200x32 layout=HorizontalLayout
+VerticalLayout#6 VerticalLayout (8, 103) 24x32 layout=VerticalLayout
+ReorderHandle#1 ReorderHandle (8, 107) 24x24
+Grip#1 Grip (17, 114) 6x10
+Rectangle#5 Rectangle (17, 114) 2x2
+Rectangle#6 Rectangle (21, 114) 2x2
+Rectangle#7 Rectangle (17, 118) 2x2
+Rectangle#8 Rectangle (21, 118) 2x2
+Rectangle#9 Rectangle (17, 122) 2x2
+Rectangle#10 Rectangle (21, 122) 2x2
+VerticalLayout#7 VerticalLayout (36, 103) 24x32 layout=VerticalLayout
+ActionIconButton#3 ActionIconButton (36, 107) 24x24 role=Button label="Hide layer"
+ActionIconButton::frame PressableWash (36, 107) 24x24
+PressableWash::press Pressable (36, 107) 24x24
+Pressable::touch TouchArea (36, 107) 24x24
+ActionIconButton::glyph Icon (42, 113) 13x13 role=Image
+#19  (36, 107) 24x24
+#20  (36, 107) 0x0
+VerticalLayout#8 VerticalLayout (64, 103) 24x32 layout=VerticalLayout
+ActionIconButton#4 ActionIconButton (64, 107) 24x24 role=Button label="Collapse folder"
+ActionIconButton::frame PressableWash (64, 107) 24x24
+PressableWash::press Pressable (64, 107) 24x24
+Pressable::touch TouchArea (64, 107) 24x24
+ActionIconButton::glyph Icon (70, 113) 12x12 role=Image
+#21  (64, 107) 24x24
+#22  (64, 107) 0x0
+VerticalLayout#9 VerticalLayout (92, 103) 13x32 layout=VerticalLayout
+Icon#2 Icon (92, 112.5) 13x13 role=Image
+Text#2 Text (109, 103) 41x32 role=Text label="Folder"
+Text#3 Text (154, 103) 26x32 role=Text label="100%"
+#23  (4, 103) 0x0
+#24  (4, 137) 200x32
+ReorderItem#2 ReorderItem (4, 137) 200x32 role=ListItem label="Lineart"
+VerticalLayout#10 VerticalLayout (4, 137) 200x32 layout=VerticalLayout
+PressableWash#2 PressableWash (4, 137) 200x32 role=Button label="Lineart"
+PressableWash::press Pressable (4, 137) 200x32
+Pressable::touch TouchArea (4, 137) 200x32
+HorizontalLayout#5 HorizontalLayout (4, 137) 200x32 layout=HorizontalLayout
+VerticalLayout#11 VerticalLayout (22, 137) 24x32 layout=VerticalLayout
+ReorderHandle#2 ReorderHandle (22, 141) 24x24
+Grip#2 Grip (31, 148) 6x10
+Rectangle#11 Rectangle (31, 148) 2x2
+Rectangle#12 Rectangle (35, 148) 2x2
+Rectangle#13 Rectangle (31, 152) 2x2
+Rectangle#14 Rectangle (35, 152) 2x2
+Rectangle#15 Rectangle (31, 156) 2x2
+Rectangle#16 Rectangle (35, 156) 2x2
+VerticalLayout#12 VerticalLayout (50, 137) 24x32 layout=VerticalLayout
+ActionIconButton#5 ActionIconButton (50, 141) 24x24 role=Button label="Hide layer"
+ActionIconButton::frame PressableWash (50, 141) 24x24
+PressableWash::press Pressable (50, 141) 24x24
+Pressable::touch TouchArea (50, 141) 24x24
+ActionIconButton::glyph Icon (56, 147) 13x13 role=Image
+#25  (50, 141) 24x24
+#26  (50, 141) 0x0
+VerticalLayout#13 VerticalLayout (78, 137) 13x32 layout=VerticalLayout
+Icon#3 Icon (78, 146.5) 13x13 role=Image
+Text#4 Text (95, 137) 33x32 role=Text label="Lineart"
+Text#5 Text (132, 137) 38x32 role=Text label="Multiply"
+Text#6 Text (174, 137) 26x32 role=Text label="100%"
+#27  (4, 137) 0x0
+#28  (4, 171) 200x32
+ReorderItem#3 ReorderItem (4, 171) 200x32 role=ListItem label="Background"
+VerticalLayout#14 VerticalLayout (4, 171) 200x32 layout=VerticalLayout
+PressableWash#3 PressableWash (4, 171) 200x32 role=Button label="Background"
+PressableWash::press Pressable (4, 171) 200x32
+Pressable::touch TouchArea (4, 171) 200x32
+HorizontalLayout#6 HorizontalLayout (4, 171) 200x32 layout=HorizontalLayout
+VerticalLayout#15 VerticalLayout (8, 171) 24x32 layout=VerticalLayout
+ReorderHandle#3 ReorderHandle (8, 175) 24x24
+Grip#3 Grip (17, 182) 6x10
+Rectangle#17 Rectangle (17, 182) 2x2
+Rectangle#18 Rectangle (21, 182) 2x2
+Rectangle#19 Rectangle (17, 186) 2x2
+Rectangle#20 Rectangle (21, 186) 2x2
+Rectangle#21 Rectangle (17, 190) 2x2
+Rectangle#22 Rectangle (21, 190) 2x2
+VerticalLayout#16 VerticalLayout (36, 171) 24x32 layout=VerticalLayout
+ActionIconButton#6 ActionIconButton (36, 175) 24x24 role=Button label="Hide layer"
+ActionIconButton::frame PressableWash (36, 175) 24x24
+PressableWash::press Pressable (36, 175) 24x24
+Pressable::touch TouchArea (36, 175) 24x24
+ActionIconButton::glyph Icon (42, 181) 13x13 role=Image
+#29  (36, 175) 24x24
+#30  (36, 175) 0x0
+VerticalLayout#17 VerticalLayout (64, 171) 13x32 layout=VerticalLayout
+Icon#4 Icon (64, 180.5) 13x13 role=Image
+Text#7 Text (81, 171) 73x32 role=Text label="Background"
+VerticalLayout#18 VerticalLayout (158, 171) 12x32 layout=VerticalLayout
+Icon#5 Icon (158, 181) 12x12 role=Image
+Text#8 Text (174, 171) 26x32 role=Text label="100%"
+#31  (4, 171) 0x0
 Separator#2 Separator (0, 425) 208x1
 HorizontalLayout#7 HorizontalLayout (0, 426) 208x34 layout=HorizontalLayout
-IconButton#11 IconButton (4, 430) 26x26 role=Button label="New Raster Layer"
+ActionIconButton#7 ActionIconButton (4, 430) 26x26 role=Button label="New Raster Layer"
+ActionIconButton::frame PressableWash (4, 430) 26x26
 PressableWash::press Pressable (4, 430) 26x26
 Pressable::touch TouchArea (4, 430) 26x26
-IconButton::glyph Icon (10, 436) 15x15 role=Image
-#21  (4, 430) 0x0
-IconButton#12 IconButton (33, 430) 26x26 role=Button label="New Layer Folder"
+ActionIconButton::glyph Icon (10, 436) 15x15 role=Image
+#32  (4, 430) 26x26
+#33  (4, 430) 0x0
+ActionIconButton#8 ActionIconButton (33, 430) 26x26 role=Button label="New Layer Folder"
+ActionIconButton::frame PressableWash (33, 430) 26x26
 PressableWash::press Pressable (33, 430) 26x26
 Pressable::touch TouchArea (33, 430) 26x26
-IconButton::glyph Icon (39, 436) 15x15 role=Image
-#22  (33, 430) 0x0
-IconButton#13 IconButton (62, 430) 26x26 role=Button label="Duplicate Layer"
+ActionIconButton::glyph Icon (39, 436) 15x15 role=Image
+#34  (33, 430) 26x26
+#35  (33, 430) 0x0
+ActionIconButton#9 ActionIconButton (62, 430) 26x26 role=Button label="Duplicate Layer"
+ActionIconButton::frame PressableWash (62, 430) 26x26
 PressableWash::press Pressable (62, 430) 26x26
 Pressable::touch TouchArea (62, 430) 26x26
-IconButton::glyph Icon (68, 436) 15x15 role=Image
-#23  (62, 430) 0x0
-IconButton#14 IconButton (91, 430) 26x26 role=Button label="Merge Layer Down"
+ActionIconButton::glyph Icon (68, 436) 15x15 role=Image
+#36  (62, 430) 26x26
+#37  (62, 430) 0x0
+ActionIconButton#10 ActionIconButton (91, 430) 26x26 role=Button label="Merge Layer Down"
+ActionIconButton::frame PressableWash (91, 430) 26x26
 PressableWash::press Pressable (91, 430) 26x26
 Pressable::touch TouchArea (91, 430) 26x26
-IconButton::glyph Icon (97, 436) 15x15 role=Image
-#24  (91, 430) 0x0
-IconButton#15 IconButton (120, 430) 26x26 role=Button label="Merge Visible to New Layer"
+ActionIconButton::glyph Icon (97, 436) 15x15 role=Image
+#38  (91, 430) 26x26
+#39  (91, 430) 0x0
+ActionIconButton#11 ActionIconButton (120, 430) 26x26 role=Button label="Merge Visible to New Layer"
+ActionIconButton::frame PressableWash (120, 430) 26x26
 PressableWash::press Pressable (120, 430) 26x26
 Pressable::touch TouchArea (120, 430) 26x26
-IconButton::glyph Icon (126, 436) 15x15 role=Image
-#25  (120, 430) 0x0
+ActionIconButton::glyph Icon (126, 436) 15x15 role=Image
+#40  (120, 430) 26x26
+#41  (120, 430) 0x0
 Rectangle#23 Rectangle (149, 430) 0x26
-IconButton#16 IconButton (152, 430) 26x26 role=Button label="Delete Layer"
+ActionIconButton#12 ActionIconButton (152, 430) 26x26 role=Button label="Delete Layer"
+ActionIconButton::frame PressableWash (152, 430) 26x26
 PressableWash::press Pressable (152, 430) 26x26
 Pressable::touch TouchArea (152, 430) 26x26
-IconButton::glyph Icon (158, 436) 15x15 role=Image
-#26  (152, 430) 0x0
+ActionIconButton::glyph Icon (158, 436) 15x15 role=Image
+#42  (152, 430) 26x26
+#43  (152, 430) 0x0
 focus order: PressableFace::press -> ValueSlider::scrub -> PressableWash::press

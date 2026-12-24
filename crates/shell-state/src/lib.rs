@@ -1,11 +1,16 @@
 //! Pure shell state, pane layout, application paths, keymap, and event definitions for Laminis.
 
+pub mod color_history;
 pub mod keymap;
 pub mod paths;
+pub mod settings;
 
+pub use color_history::ColorHistory;
 pub use keymap::{ActiveColorSlot, Keymap, ShortcutAction, ToolId, laminis_action_registry};
 pub use paths::AppPaths;
+pub use settings::{NewCanvas, Settings};
 
+use laminis_canvas::PixelFormat;
 use std::path::{Path, PathBuf};
 
 use glam::Vec2;
@@ -319,7 +324,7 @@ pub enum CanvasEvent {
         height: u32,
         dpi: u32,
         background: String,
-        color_depth: String,
+        pixel_format: PixelFormat,
     },
     SelectDocument {
         index: usize,
@@ -404,7 +409,8 @@ pub fn to_cell_info(r: &PaneRect) -> CellInfo {
 /// Builds the default CLIP STUDIO PAINT-style 3-column 2D illustration workspace:
 /// - Left column: Sub Tools (top) + Tool Property (bottom)
 /// - Center column: Canvas (unobstructed drawing viewport)
-/// - Right column: Color / Navigator tabs (top) + Layers (bottom)
+/// - Right column: Color / Navigator tabs, Color Palette / Color History tabs,
+///   Layers
 pub fn build_pane_tree() -> PaneNode {
     PaneNode::Split {
         id: Some(1),
@@ -453,7 +459,7 @@ pub fn build_pane_tree() -> PaneNode {
                     orientation: "vertical".into(),
                     children: vec![
                         SplitChild {
-                            size: 0.52,
+                            size: 0.48,
                             node: PaneNode::Tabs {
                                 id: 30,
                                 current_index: 0,
@@ -478,7 +484,32 @@ pub fn build_pane_tree() -> PaneNode {
                             },
                         },
                         SplitChild {
-                            size: 0.48,
+                            size: 0.17,
+                            node: PaneNode::Tabs {
+                                id: 34,
+                                current_index: 0,
+                                children: vec![
+                                    GroupChild {
+                                        node: PaneNode::Pane {
+                                            id: 35,
+                                            title: "Color Palette".into(),
+                                            view_type: "color-palette".into(),
+                                            props: serde_json::json!({}),
+                                        },
+                                    },
+                                    GroupChild {
+                                        node: PaneNode::Pane {
+                                            id: 36,
+                                            title: "Color History".into(),
+                                            view_type: "color-history".into(),
+                                            props: serde_json::json!({}),
+                                        },
+                                    },
+                                ],
+                            },
+                        },
+                        SplitChild {
+                            size: 0.35,
                             node: PaneNode::Pane {
                                 id: 33,
                                 title: "Layers".into(),
@@ -505,6 +536,9 @@ fn tree_contains_view(node: &PaneNode, target: &str) -> bool {
     }
 }
 
+/// The view that shows the settings.
+pub const SETTINGS_VIEW: &str = "settings";
+
 /// Registered view catalog for Laminis's dockable workspace.
 /// `canvas` is pinned (`ViewDef::fixed`) so it cannot be switched away,
 /// while tool/inspector panes are freely switchable.
@@ -514,8 +548,11 @@ pub fn laminis_view_registry() -> ViewRegistry {
         ViewDef::new("subtools", "Sub Tools"),
         ViewDef::new("tool-property", "Tool Property"),
         ViewDef::new("color", "Color"),
+        ViewDef::new("color-palette", "Color Palette"),
+        ViewDef::new("color-history", "Color History"),
         ViewDef::new("navigator", "Navigator"),
         ViewDef::new("layers", "Layers"),
+        ViewDef::new(SETTINGS_VIEW, "Settings"),
     ])
     .expect("laminis view registry is valid")
 }
@@ -568,9 +605,14 @@ impl PaneState {
         state
     }
 
-    /// Saves the current pane tree layout to disk as pretty JSON.
+    /// Saves the current pane tree layout to disk as pretty JSON. Settings
+    /// that fill the window are a visit, not part of the layout.
     pub fn save_to_file(&self, path: &Path) -> std::io::Result<()> {
-        let Some(root) = self.tree.root.as_ref() else {
+        let mut tree = PaneTree::new(self.tree.root.clone());
+        if let Some(id) = self.filling_settings() {
+            tree.remove_standalone(id);
+        }
+        let Some(root) = tree.root.as_ref() else {
             return Ok(());
         };
         if let Some(parent) = path.parent() {
@@ -588,7 +630,10 @@ impl PaneState {
         self.divider_drag = None;
     }
 
+    /// Lays the panes out. `canvas_rect` is where the canvas is: nowhere (no
+    /// point is in it) while another pane fills the window.
     pub fn compute_cells(&self, canvas_rect: &mut Rect) -> Vec<CellInfo> {
+        *canvas_rect = Rect::new(0.0, 0.0, -1.0, -1.0);
         let Some(root) = self.tree.root.as_ref() else {
             return Vec::new();
         };
@@ -659,6 +704,58 @@ impl PaneState {
         self.divider_drag = None;
     }
 
+    /// The settings pane, if it is all the window shows.
+    pub fn filling_settings(&self) -> Option<i32> {
+        let id = self.maximized_leaf_id?;
+        let node = self.tree.root.as_ref()?.find(id)?;
+        matches!(node, PaneNode::Pane { view_type, .. } if view_type == SETTINGS_VIEW).then_some(id)
+    }
+
+    /// Brings up the settings: where the layout has them, or else in a pane
+    /// that fills the window until it is closed or restored into the layout.
+    pub fn open_settings(&mut self) {
+        let place = self.tree.root.as_ref().and_then(|root| find_view(root, SETTINGS_VIEW, None));
+        match place {
+            Some((id, group)) => {
+                let shown = group.map_or(id, |(group, index)| {
+                    self.select_tab(group, index);
+                    group
+                });
+                if self.maximized_leaf_id != Some(shown) {
+                    self.maximized_leaf_id = None;
+                }
+            }
+            None => {
+                self.maximized_leaf_id = self.tree.split_root("horizontal", false, SETTINGS_VIEW, "Settings");
+            }
+        }
+    }
+
+    /// Closes pane `pane`, a tab of `group` if it has one. A pinned view
+    /// stays.
+    pub fn close_pane(&mut self, pane: i32, group: Option<i32>) -> bool {
+        let view = match self.tree.root.as_ref().and_then(|root| root.find(pane)) {
+            Some(PaneNode::Pane { view_type, .. }) => view_type.clone(),
+            _ => return false,
+        };
+        if self.registry.is_locked(&view) {
+            return false;
+        }
+        let closed = match group {
+            Some(group) => self.tree.close_tab(group, pane),
+            None => self.tree.remove_standalone(pane),
+        };
+        if closed {
+            self.tree.prune_empty_groups(&[]);
+            let shown = self.maximized_leaf_id;
+            let gone = shown.is_some_and(|id| self.tree.root.as_ref().is_none_or(|r| r.find(id).is_none()));
+            if gone {
+                self.maximized_leaf_id = None;
+            }
+        }
+        closed
+    }
+
     pub fn switch_pane_view(&mut self, pane_id: i32, new_view_id: &str) -> bool {
         self.registry
             .switch_pane_view(&mut self.tree, pane_id, new_view_id)
@@ -668,7 +765,20 @@ impl PaneState {
         let Some(def) = self.registry.get(view_id).filter(|v| v.switchable) else {
             return false;
         };
-        self.tree.add_tab(group_id, &def.title, &def.id).is_some()
+        self.tree.add_tab(group_id, &def.id, &def.title).is_some()
+    }
+}
+
+/// The first pane that shows `view`: its id, and the group it is a tab of
+/// with its place there.
+fn find_view(node: &PaneNode, view: &str, group: Option<(i32, usize)>) -> Option<(i32, Option<(i32, usize)>)> {
+    match node {
+        PaneNode::Pane { id, view_type, .. } => (view_type == view).then_some((*id, group)),
+        PaneNode::Split { children, .. } => children.iter().find_map(|c| find_view(&c.node, view, None)),
+        PaneNode::Tabs { id, children, .. } | PaneNode::Drawer { id, children, .. } => children
+            .iter()
+            .enumerate()
+            .find_map(|(i, c)| find_view(&c.node, view, Some((*id, i)))),
     }
 }
 
@@ -747,6 +857,7 @@ mod tests {
         assert!(cells.iter().any(|c| c.view_type == "subtools"));
         assert!(cells.iter().any(|c| c.view_type == "tool-property"));
         assert!(cells.iter().any(|c| c.view_type == "color"));
+        assert!(cells.iter().any(|c| c.view_type == "color-palette"));
         assert!(cells.iter().any(|c| c.view_type == "layers"));
         assert!(!cells.iter().any(|c| c.view_type == "viewport"));
         assert!(canvas_rect.w > 0.0);
@@ -773,5 +884,45 @@ mod tests {
         );
 
         let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    fn views(state: &PaneState) -> (Vec<String>, Rect) {
+        let mut canvas = Rect::new(0.0, 0.0, 0.0, 0.0);
+        let cells = state.compute_cells(&mut canvas);
+        let shown = cells.into_iter().filter(|c| c.kind == "content").map(|c| c.view_type);
+        (shown.collect(), canvas)
+    }
+
+    #[test]
+    fn settings_fill_the_window_and_leave_the_layout_as_it_was() {
+        let mut state = PaneState::new();
+        let before = views(&state);
+        assert!(before.1.w > 0.0);
+        state.open_settings();
+        let (shown, canvas) = views(&state);
+        assert_eq!(shown, ["settings"]);
+        assert!(canvas.w < 0.0, "the pen must not reach a canvas out of sight");
+
+        let id = state.filling_settings().expect("filling");
+        assert!(state.close_pane(id, None));
+        let after = views(&state);
+        assert_eq!(before.0, after.0);
+        assert_eq!((before.1.x, before.1.w), (after.1.x, after.1.w));
+    }
+
+    #[test]
+    fn an_added_tab_shows_the_picked_view() {
+        let mut state = PaneState::new();
+        assert!(state.add_tab_view(30, "layers"));
+        let (shown, _) = views(&state);
+        assert_eq!(shown.iter().filter(|v| *v == "layers").count(), 2, "{shown:?}");
+    }
+
+    #[test]
+    fn the_canvas_does_not_close() {
+        let mut state = PaneState::new();
+        let cells = state.compute_cells(&mut Rect::new(0.0, 0.0, 0.0, 0.0));
+        let id = cells.iter().find(|c| c.kind == "content" && c.view_type == "canvas").unwrap().id;
+        assert!(!state.close_pane(id, None));
     }
 }

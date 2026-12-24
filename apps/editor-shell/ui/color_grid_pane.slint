@@ -1,0 +1,29 @@
+import { Tokens } from "@origiri/tokens.slint";
+import { ColorGrid } from "@origiri/widgets.slint";
+
+// Colors to paint with, picked with a click: the palette, and the colors
+// painted with before. A wider pane shows more of them side by side.
+export component ColorGridPane inherits Rectangle {
+    in property <[color]> colors: [];
+    in property <color> current-color;
+    callback color-selected(color);
+
+    Flickable {
+        width: 100%;
+        height: 100%;
+        content-height: column.preferred-height;
+
+        column := VerticalLayout {
+            width: parent.width;
+            padding: Tokens.spacing-small;
+            alignment: start;
+
+            ColorGrid {
+                colors: root.colors;
+                cell-size: Tokens.target-min;
+                selected-color: root.current-color;
+                picked(i) => { root.color-selected(root.colors[i]); }
+            }
+        }
+    }
+}

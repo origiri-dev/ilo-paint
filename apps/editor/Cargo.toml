@@ -23,7 +23,9 @@ origiri           = { workspace = true }
 origiri-appearance = { workspace = true }
 origiri-keyboard  = { workspace = true }
 origiri-panes     = { workspace = true }
+origiri-settings  = { workspace = true }
 origiri-shortcuts = { workspace = true }
+origiri-theme     = { workspace = true }
 origiri-viewport  = { workspace = true }
 
 #= Crates.io
@@ -36,3 +38,7 @@ wgpu     = { workspace = true }
 
 [target.'cfg(target_os = "linux")'.dependencies]
 rfd = { workspace = true, features = ["xdg-portal"] }
+
+[dev-dependencies]
+# The settings are driven without a display server in tests.
+slint = { workspace = true, features = ["renderer-software"] }

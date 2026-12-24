@@ -1,0 +1,254 @@
+import { AdaptiveToggleGroup, NumberInput, ToggleItem } from "@origiri/widgets.slint";
+import { TablerIcons } from "@origiri-icons/icons.slint";
+import {
+    AccentPicker, LookOption, LookPicker, SettingGroup, SettingRow, SettingsFrame, SettingsPage, SettingsPages,
+} from "@origiri-settings/settings.slint";
+import { ShortcutSettings } from "shortcut_settings.slint";
+
+// IloPaint's settings, stored by the application whenever one is changed.
+export global AppSettings {
+    // The section on show: "appearance", "canvas" or "shortcuts".
+    in-out property <string> section: "appearance";
+
+    // Appearance. The names are those of `origiri_settings::ThemeChoice`.
+    in property <[LookOption]> looks: [];
+    in property <[color]> accent-swatches: [];
+    in-out property <string> look;
+    in-out property <string> mode;
+    in-out property <string> accent;
+    in-out property <color> accent-color;
+    in-out property <string> corner-radius;
+    in-out property <string> border-width;
+    in-out property <string> animation;
+    in-out property <string> spacing;
+
+    // New canvases. The names are the tags laminis stores.
+    in-out property <float> canvas-width: 2048;
+    in-out property <float> canvas-height: 2048;
+    in-out property <float> canvas-dpi: 350;
+    in-out property <string> canvas-background: "white";
+    in-out property <string> canvas-precision: "u8";
+    in-out property <string> canvas-blend-space: "srgb";
+
+    in-out property <float> autosave-minutes: 1;
+
+    // The user changed something.
+    callback changed-by-user();
+    // The user left the section `section` was before.
+    callback section-picked();
+}
+
+// One of a few named values.
+component ChoiceRow inherits SettingRow {
+    in property <[ToggleItem]> items;
+    in-out property <string> value;
+
+    AdaptiveToggleGroup {
+        items: root.items;
+        selected-id <=> root.value;
+        selected => { AppSettings.changed-by-user(); }
+    }
+}
+
+export component SettingsPanel inherits SettingsFrame {
+    current <=> AppSettings.section;
+    sections: [
+        { id: "appearance", title: "Appearance", icon: TablerIcons.palette },
+        { id: "canvas", title: "Canvas", icon: TablerIcons.photo },
+        { id: "shortcuts", title: "Shortcuts", icon: TablerIcons.keyboard, is-view: true },
+    ];
+    picked => { AppSettings.section-picked(); }
+
+    if root.shows-pages: SettingsPages {
+        if root.shows("appearance"): SettingsPage {
+            title: "Appearance";
+
+            SettingRow {
+                label: "Theme";
+                keywords: "look color scheme palette";
+
+                LookPicker {
+                    looks: AppSettings.looks;
+                    selected-id <=> AppSettings.look;
+                    selected => { AppSettings.changed-by-user(); }
+                }
+            }
+
+            ChoiceRow {
+                label: "Mode";
+                keywords: "light dark brightness";
+                items: [{ id: "system", label: "System" }, { id: "light", label: "Light" }, { id: "dark", label: "Dark" }];
+                value <=> AppSettings.mode;
+            }
+
+            SettingRow {
+                label: "Accent";
+                keywords: "color highlight";
+
+                AccentPicker {
+                    swatches: AppSettings.accent-swatches;
+                    source <=> AppSettings.accent;
+                    color <=> AppSettings.accent-color;
+                    changed-by-user => { AppSettings.changed-by-user(); }
+                }
+            }
+
+            SettingGroup {
+                title: "Controls";
+
+                ChoiceRow {
+                    label: "Corners";
+                    keywords: "radius round square";
+                    items: [
+                        { id: "look", label: "Theme" },
+                        { id: "disabled", label: "Square" },
+                        { id: "small", label: "Small" },
+                        { id: "medium", label: "Medium" },
+                        { id: "large", label: "Large" },
+                    ];
+                    value <=> AppSettings.corner-radius;
+                }
+
+                ChoiceRow {
+                    label: "Borders";
+                    keywords: "outline width line";
+                    items: [
+                        { id: "look", label: "Theme" },
+                        { id: "disabled", label: "None" },
+                        { id: "default", label: "Normal" },
+                        { id: "thick", label: "Thick" },
+                    ];
+                    value <=> AppSettings.border-width;
+                }
+
+                ChoiceRow {
+                    label: "Spacing";
+                    keywords: "density compact padding size";
+                    items: [
+                        { id: "compact", label: "Compact" },
+                        { id: "normal", label: "Normal" },
+                        { id: "wide", label: "Wide" },
+                    ];
+                    value <=> AppSettings.spacing;
+                }
+
+                ChoiceRow {
+                    label: "Animation";
+                    keywords: "motion speed";
+                    items: [
+                        { id: "off", label: "Off" },
+                        { id: "slow", label: "Slow" },
+                        { id: "normal", label: "Normal" },
+                        { id: "fast", label: "Fast" },
+                    ];
+                    value <=> AppSettings.animation;
+                }
+            }
+        }
+
+        if root.shows("canvas"): SettingsPage {
+            title: "Canvas";
+
+            SettingGroup {
+                title: "New Canvas";
+
+                SettingRow {
+                    label: "Size";
+                    description: "What a new canvas starts with. The New Canvas dialog can still change it.";
+                    keywords: "width height pixels document default";
+
+                    NumberInput {
+                        width: 124px;
+                        accessible-label: "Width of a new canvas";
+                        label: "W";
+                        suffix: "px";
+                        minimum: 256;
+                        maximum: 8192;
+                        step: 64;
+                        value <=> AppSettings.canvas-width;
+                        value-changed => { AppSettings.changed-by-user(); }
+                    }
+
+                    NumberInput {
+                        width: 124px;
+                        accessible-label: "Height of a new canvas";
+                        label: "H";
+                        suffix: "px";
+                        minimum: 256;
+                        maximum: 8192;
+                        step: 64;
+                        value <=> AppSettings.canvas-height;
+                        value-changed => { AppSettings.changed-by-user(); }
+                    }
+                }
+
+                SettingRow {
+                    label: "Resolution";
+                    keywords: "dpi print density";
+
+                    NumberInput {
+                        width: 124px;
+                        accessible-label: "Resolution of a new canvas";
+                        suffix: "DPI";
+                        minimum: 72;
+                        maximum: 600;
+                        step: 1;
+                        value <=> AppSettings.canvas-dpi;
+                        value-changed => { AppSettings.changed-by-user(); }
+                    }
+                }
+
+                ChoiceRow {
+                    label: "Paper";
+                    keywords: "background color transparent white";
+                    items: [
+                        { id: "white", label: "White" },
+                        { id: "checker", label: "Transparent" },
+                        { id: "dark", label: "Dark Gray" },
+                    ];
+                    value <=> AppSettings.canvas-background;
+                }
+
+                ChoiceRow {
+                    label: "Color depth";
+                    keywords: "bit precision 8 16";
+                    items: [{ id: "u8", label: "8-bit" }, { id: "f16", label: "16-bit" }];
+                    value <=> AppSettings.canvas-precision;
+                }
+
+                ChoiceRow {
+                    label: "Color mixing";
+                    keywords: "blend srgb linear light space";
+                    items: [{ id: "srgb", label: "Standard (sRGB)" }, { id: "linear", label: "Linear Light" }];
+                    value <=> AppSettings.canvas-blend-space;
+                }
+            }
+
+            SettingGroup {
+                title: "Recovery";
+
+                SettingRow {
+                    label: "Autosave";
+                    description: "How often unsaved work is kept, to recover it after a crash.";
+                    keywords: "backup crash interval minutes";
+
+                    NumberInput {
+                        width: 124px;
+                        accessible-label: "Autosave interval";
+                        suffix: "min";
+                        minimum: 1;
+                        maximum: 60;
+                        step: 1;
+                        value <=> AppSettings.autosave-minutes;
+                        value-changed => { AppSettings.changed-by-user(); }
+                    }
+                }
+            }
+        }
+    }
+
+    if root.shows-view("shortcuts"): ShortcutSettings {
+        width: 100%;
+        height: 100%;
+    }
+}

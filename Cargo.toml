@@ -36,6 +36,7 @@ origiri-installer = { git = "https://github.com/origiri-dev/origiri-frameworks.g
 origiri-installer-msi = { git = "https://github.com/origiri-dev/origiri-frameworks.git" }
 origiri-keyboard = { git = "https://github.com/origiri-dev/origiri-frameworks.git" }
 origiri-panes = { git = "https://github.com/origiri-dev/origiri-frameworks.git" }
+origiri-settings = { git = "https://github.com/origiri-dev/origiri-frameworks.git" }
 origiri-shortcuts = { git = "https://github.com/origiri-dev/origiri-frameworks.git" }
 origiri-shortcuts-view = { git = "https://github.com/origiri-dev/origiri-frameworks.git" }
 origiri-theme = { git = "https://github.com/origiri-dev/origiri-frameworks.git" }

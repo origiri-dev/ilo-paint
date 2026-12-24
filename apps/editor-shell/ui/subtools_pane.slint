@@ -1,9 +1,9 @@
 import { Tokens, Ground } from "@origiri/tokens.slint";
 import {
     ActionButton,
+    ActionIconButton,
     Badge,
     ButtonEmphasis,
-    IconButton,
     PressableWash,
     Separator,
 } from "@origiri/widgets.slint";
@@ -98,12 +98,12 @@ export component SubToolsPane inherits Rectangle {
                 horizontal-stretch: 1;
             }
 
-            IconButton {
+            ActionIconButton {
                 ground: Ground.surface;
                 size: Tokens.target-min;
                 icon: TablerIcons.trash;
                 icon-size: 14px;
-                accessible-label: "Delete Sub-Tool";
+                text: "Delete Sub-Tool";
                 clicked => { root.brush-delete-requested(root.active-brush-id); }
             }
         }

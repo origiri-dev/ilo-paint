@@ -67,6 +67,7 @@ export component FilterDialog inherits Raised {
             spacing: Tokens.spacing-small;
 
             ValueSlider {
+                ground: Ground.raised;
                 label: "Hue (°)";
                 value <=> root.p0;
                 minimum: -180.0;
@@ -77,6 +78,7 @@ export component FilterDialog inherits Raised {
             }
 
             ValueSlider {
+                ground: Ground.raised;
                 label: "Saturation (%)";
                 value <=> root.p1;
                 minimum: -100.0;
@@ -87,6 +89,7 @@ export component FilterDialog inherits Raised {
             }
 
             ValueSlider {
+                ground: Ground.raised;
                 label: "Lightness (%)";
                 value <=> root.p2;
                 minimum: -100.0;
@@ -102,6 +105,7 @@ export component FilterDialog inherits Raised {
             spacing: Tokens.spacing-small;
 
             ValueSlider {
+                ground: Ground.raised;
                 label: "Brightness (%)";
                 value <=> root.p0;
                 minimum: -100.0;
@@ -112,6 +116,7 @@ export component FilterDialog inherits Raised {
             }
 
             ValueSlider {
+                ground: Ground.raised;
                 label: "Contrast (%)";
                 value <=> root.p1;
                 minimum: -100.0;
@@ -127,6 +132,7 @@ export component FilterDialog inherits Raised {
             spacing: Tokens.spacing-small;
 
             ValueSlider {
+                ground: Ground.raised;
                 label: "Black Point (%)";
                 value <=> root.p0;
                 minimum: 0.0;
@@ -137,6 +143,7 @@ export component FilterDialog inherits Raised {
             }
 
             ValueSlider {
+                ground: Ground.raised;
                 label: "White Point (%)";
                 value <=> root.p1;
                 minimum: 5.0;
@@ -147,6 +154,7 @@ export component FilterDialog inherits Raised {
             }
 
             ValueSlider {
+                ground: Ground.raised;
                 label: "Gamma";
                 value <=> root.p2;
                 minimum: 0.2;
@@ -162,6 +170,7 @@ export component FilterDialog inherits Raised {
             spacing: Tokens.spacing-small;
 
             ValueSlider {
+                ground: Ground.raised;
                 label: "Radius (px)";
                 value <=> root.p0;
                 minimum: 0.0;
@@ -182,6 +191,7 @@ export component FilterDialog inherits Raised {
             spacing: Tokens.spacing-small;
 
             ValueSlider {
+                ground: Ground.raised;
                 label: "Radius (px)";
                 value <=> root.p0;
                 minimum: 0.5;
@@ -192,6 +202,7 @@ export component FilterDialog inherits Raised {
             }
 
             ValueSlider {
+                ground: Ground.raised;
                 label: "Amount (%)";
                 value <=> root.p1;
                 minimum: 0.0;
@@ -211,6 +222,7 @@ export component FilterDialog inherits Raised {
             alignment: space-between;
 
             ActionButton {
+                ground: Ground.raised;
                 text: "Reset";
                 clicked => { root.reset-requested(); }
             }
@@ -219,11 +231,13 @@ export component FilterDialog inherits Raised {
                 spacing: Tokens.spacing-small;
 
                 ActionButton {
+                    ground: Ground.raised;
                     text: "Cancel";
                     clicked => { root.cancel-requested(); }
                 }
 
                 ActionButton {
+                    ground: Ground.raised;
                     text: "Apply";
                     emphasis: ButtonEmphasis.primary;
                     clicked => { root.commit-requested(); }

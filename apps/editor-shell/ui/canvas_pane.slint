@@ -1,6 +1,6 @@
 import { Tokens, Ground } from "@origiri/tokens.slint";
 import {
-    IconButton,
+    ActionIconButton,
     ScrollableTabBar,
     Separator,
     TabItem,
@@ -83,12 +83,12 @@ export component CanvasPane inherits Rectangle {
 
             VerticalLayout {
                 alignment: center;
-                IconButton {
+                ActionIconButton {
                     ground: Ground.surface;
                     size: Tokens.target-min;
                     icon: TablerIcons.plus;
                     icon-size: 14px;
-                    accessible-label: "New Document Tab";
+                    text: "New Document Tab";
                     clicked => { root.document-new-requested(); }
                 }
             }

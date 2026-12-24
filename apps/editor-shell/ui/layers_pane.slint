@@ -1,15 +1,16 @@
 import { Tokens, Ground } from "@origiri/tokens.slint";
 import {
     ActionButton,
+    ActionIconButton,
     ButtonEmphasis,
     DropdownButton,
-    IconButton,
     PressableWash,
     ReorderHandle,
     ReorderItem,
     ReorderList,
     Separator,
     TextField,
+    ToggleIconButton,
     ValueSlider,
 } from "@origiri/widgets.slint";
 import { Icon, TablerIcons } from "@origiri-icons/icons.slint";
@@ -121,60 +122,60 @@ export component LayersPane inherits Rectangle {
                 spacing: 3px;
                 alignment: start;
 
-                IconButton {
+                ToggleIconButton {
                     ground: Ground.surface;
                     size: 26px;
                     icon: TablerIcons.corner-down-right;
                     icon-size: 14px;
-                    selected: root.active-layer-clip;
+                    checked: root.active-layer-clip;
                     enabled: !root.active-layer-is-folder;
-                    accessible-label: "Clip to Layer Below";
-                    clicked => { root.layer-clip-toggled(root.active-layer-index); }
+                    text: "Clip to Layer Below";
+                    toggled => { root.layer-clip-toggled(root.active-layer-index); }
                 }
 
-                IconButton {
+                ToggleIconButton {
                     ground: Ground.surface;
                     size: 26px;
                     icon: TablerIcons.grid-dots;
                     icon-size: 14px;
-                    selected: root.active-layer-alpha-lock;
+                    checked: root.active-layer-alpha-lock;
                     enabled: !root.active-layer-is-folder;
-                    accessible-label: "Lock Transparent Pixels";
-                    clicked => { root.layer-alpha-lock-toggled(root.active-layer-index); }
+                    text: "Lock Transparent Pixels";
+                    toggled => { root.layer-alpha-lock-toggled(root.active-layer-index); }
                 }
 
-                IconButton {
+                ToggleIconButton {
                     ground: Ground.surface;
                     size: 26px;
                     icon: TablerIcons.target;
                     icon-size: 14px;
-                    selected: root.active-layer-reference;
+                    checked: root.active-layer-reference;
                     enabled: !root.active-layer-is-folder;
-                    accessible-label: "Set as Reference Layer";
-                    clicked => { root.layer-reference-toggled(root.active-layer-index); }
+                    text: "Set as Reference Layer";
+                    toggled => { root.layer-reference-toggled(root.active-layer-index); }
                 }
 
-                IconButton {
+                ToggleIconButton {
                     ground: Ground.surface;
                     size: 26px;
                     icon: root.active-layer-locked ? TablerIcons.lock : TablerIcons.lock-open;
                     icon-size: 14px;
-                    selected: root.active-layer-locked;
-                    accessible-label: "Lock Layer Editing";
-                    clicked => { root.layer-locked-toggled(root.active-layer-index); }
+                    checked: root.active-layer-locked;
+                    text: "Lock Layer Editing";
+                    toggled => { root.layer-locked-toggled(root.active-layer-index); }
                 }
 
                 Rectangle {
                     horizontal-stretch: 1;
                 }
 
-                IconButton {
+                ActionIconButton {
                     ground: Ground.surface;
                     size: 26px;
                     icon: TablerIcons.edit;
                     icon-size: 14px;
-                    selected: root.renaming;
-                    accessible-label: "Rename Layer";
+                    open: root.renaming;
+                    text: "Rename Layer";
                     clicked => {
                         if (root.renaming) {
                             root.commit-rename();
@@ -184,13 +185,13 @@ export component LayersPane inherits Rectangle {
                     }
                 }
 
-                IconButton {
+                ActionIconButton {
                     ground: Ground.surface;
                     size: 26px;
                     icon: TablerIcons.clear-all;
                     icon-size: 14px;
                     enabled: !root.active-layer-is-folder && !root.active-layer-locked;
-                    accessible-label: "Clear Layer Pixels";
+                    text: "Clear Layer Pixels";
                     clicked => { root.layer-clear-requested(root.active-layer-index); }
                 }
             }
@@ -280,16 +281,15 @@ export component LayersPane inherits Rectangle {
                                     ReorderHandle { }
                                 }
 
-                                // Visibility eye toggle
+                                // Hides or shows the layer; the eye shows which it is.
                                 VerticalLayout {
                                     alignment: center;
-                                    IconButton {
+                                    ActionIconButton {
                                         ground: Ground.surface;
                                         size: Tokens.target-min;
                                         icon: row.visible ? TablerIcons.eye : TablerIcons.eye-off;
                                         icon-size: 13px;
-                                        selected: row.visible;
-                                        accessible-label: row.visible ? "Hide layer" : "Show layer";
+                                        text: row.visible ? "Hide layer" : "Show layer";
                                         clicked => { root.layer-visibility-toggled(row.stack_index); }
                                     }
                                 }
@@ -297,12 +297,12 @@ export component LayersPane inherits Rectangle {
                                 // Folder expand/collapse chevron or raster layer icon
                                 if row.is_folder: VerticalLayout {
                                     alignment: center;
-                                    IconButton {
+                                    ActionIconButton {
                                         ground: Ground.surface;
                                         size: Tokens.target-min;
                                         icon: row.expanded ? TablerIcons.chevron-down : TablerIcons.chevron-right;
                                         icon-size: 12px;
-                                        accessible-label: row.expanded ? "Collapse folder" : "Expand folder";
+                                        text: row.expanded ? "Collapse folder" : "Expand folder";
                                         clicked => { root.layer-folder-toggled(row.stack_index); }
                                     }
                                 }
@@ -392,49 +392,49 @@ export component LayersPane inherits Rectangle {
             spacing: 3px;
             alignment: start;
 
-            IconButton {
+            ActionIconButton {
                 ground: Ground.surface;
                 size: 26px;
                 icon: TablerIcons.plus;
                 icon-size: 15px;
-                accessible-label: "New Raster Layer";
+                text: "New Raster Layer";
                 clicked => { root.layer-add-requested(); }
             }
 
-            IconButton {
+            ActionIconButton {
                 ground: Ground.surface;
                 size: 26px;
                 icon: TablerIcons.folder-plus;
                 icon-size: 15px;
-                accessible-label: "New Layer Folder";
+                text: "New Layer Folder";
                 clicked => { root.layer-folder-add-requested(); }
             }
 
-            IconButton {
+            ActionIconButton {
                 ground: Ground.surface;
                 size: 26px;
                 icon: TablerIcons.copy;
                 icon-size: 15px;
-                accessible-label: "Duplicate Layer";
+                text: "Duplicate Layer";
                 clicked => { root.layer-duplicate-requested(root.active-layer-index); }
             }
 
-            IconButton {
+            ActionIconButton {
                 ground: Ground.surface;
                 size: 26px;
                 icon: TablerIcons.layers-union;
                 icon-size: 15px;
                 enabled: !root.active-layer-is-folder;
-                accessible-label: "Merge Layer Down";
+                text: "Merge Layer Down";
                 clicked => { root.layer-merge-down-requested(root.active-layer-index); }
             }
 
-            IconButton {
+            ActionIconButton {
                 ground: Ground.surface;
                 size: 26px;
                 icon: TablerIcons.layers-intersect;
                 icon-size: 15px;
-                accessible-label: "Merge Visible to New Layer";
+                text: "Merge Visible to New Layer";
                 clicked => { root.layer-merge-visible-requested(); }
             }
 
@@ -442,12 +442,12 @@ export component LayersPane inherits Rectangle {
                 horizontal-stretch: 1;
             }
 
-            IconButton {
+            ActionIconButton {
                 ground: Ground.surface;
                 size: 26px;
                 icon: TablerIcons.trash;
                 icon-size: 15px;
-                accessible-label: "Delete Layer";
+                text: "Delete Layer";
                 clicked => { root.layer-remove-requested(root.active-layer-index); }
             }
         }

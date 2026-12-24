@@ -1,0 +1,17 @@
+import { TablerIcons } from "@origiri-icons/icons.slint";
+
+// The icons of the menu entries that are built outside this crate's markup.
+export global MenuIcons {
+    // The icon of a pane's view type, by its id.
+    pure public function view(id: string) -> image {
+        id == "subtools" ? TablerIcons.brush
+            : id == "tool-property" ? TablerIcons.adjustments
+            : id == "color" ? TablerIcons.palette
+            : id == "color-palette" ? TablerIcons.color-swatch
+            : id == "color-history" ? TablerIcons.history
+            : id == "navigator" ? TablerIcons.map
+            : id == "layers" ? TablerIcons.stack-2
+            : id == "settings" ? TablerIcons.settings
+            : @image-url("")
+    }
+}

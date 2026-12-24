@@ -1,0 +1,139 @@
+import {
+    ShortcutActionItem,
+    ShortcutCategoryGroup,
+    ShortcutCategoryOption,
+    ShortcutConflictInfo,
+    ShortcutKeyGroupItem,
+    ShortcutsView,
+} from "@origiri-shortcuts/shortcuts_view.slint";
+import { KeyboardKey } from "@origiri-keyboard/keyboard_view.slint";
+import { Tokens } from "@origiri/tokens.slint";
+
+// The state of the shortcut editor, written and handled by the application.
+export global Shortcuts {
+    in-out property <[ShortcutActionItem]> action-items: [];
+    in-out property <[ShortcutCategoryGroup]> category-groups: [];
+    in-out property <[ShortcutKeyGroupItem]> key-groups: [];
+    in-out property <[ShortcutCategoryOption]> category-options: [];
+    in-out property <[KeyboardKey]> keyboard-keys: [];
+    in-out property <float> keyboard-width-u: 15.0;
+    in-out property <float> keyboard-height-u: 5.0;
+    in-out property <ShortcutConflictInfo> pending-conflict;
+    in-out property <string> capturing-action-id: "";
+    in-out property <string> capturing-action-label: "";
+    in-out property <int> editing-binding-index: -1;
+    in-out property <int> active-filter-count: 0;
+    in-out property <[string]> preset-names: [];
+    in-out property <string> active-preset-name: "";
+    in-out property <bool> active-preset-is-custom: false;
+    in-out property <string> view-mode: "actions";
+    in-out property <string> search-text: "";
+    in-out property <[string]> search-key-tokens: [];
+    in-out property <string> selected-action-id: "";
+    in-out property <ShortcutActionItem> selected-action;
+    in-out property <bool> filter-modified: false;
+    in-out property <bool> filter-conflicts: false;
+    in-out property <bool> filter-unbound: false;
+    in-out property <bool> mod-ctrl: false;
+    in-out property <bool> mod-shift: false;
+    in-out property <bool> mod-alt: false;
+    in-out property <string> capture-trigger-mode: "press";
+
+    callback search-text-changed(string);
+    callback category-toggled(string);
+    callback status-filters-changed(bool, bool, bool);
+    callback clear-filters();
+    callback toggle-category-section(string);
+    callback select-action(string);
+    callback edit-binding(string, int);
+    callback update-binding-trigger(string, int, string);
+    callback search-key-recorded(string, bool, bool, bool, bool);
+    callback search-key-cleared();
+    callback keyboard-modifiers-changed(bool, bool, bool);
+    callback keyboard-key-clicked(string);
+    callback capture-modifiers-changed(bool, bool, bool, bool);
+    callback capture-started(string);
+    callback capture-cancelled();
+    callback key-captured(string, int, string, bool, bool, bool, bool, string);
+    callback remove-binding(string, int);
+    callback reset-action(string);
+    callback reset-defaults();
+    callback preset-selected(int);
+    callback create-preset(string);
+    callback delete-preset();
+    callback resolve-conflict(string);
+}
+
+// The section of the settings that edits the keyboard shortcuts.
+export component ShortcutSettings inherits FocusScope {
+    // Escape gives up a recording or a conflict, nothing else.
+    key-pressed(event) => {
+        if (event.text == Key.Escape && Shortcuts.capturing-action-id != "") {
+            Shortcuts.capture-cancelled();
+            return accept;
+        }
+        if (event.text == Key.Escape && Shortcuts.pending-conflict.active) {
+            Shortcuts.resolve-conflict("cancel");
+            return accept;
+        }
+        reject
+    }
+
+    VerticalLayout {
+        padding: Tokens.spacing-large;
+
+        ShortcutsView {
+            action-items: Shortcuts.action-items;
+            category-groups: Shortcuts.category-groups;
+            shortcut-items: Shortcuts.key-groups;
+            category-options: Shortcuts.category-options;
+            keyboard-keys: Shortcuts.keyboard-keys;
+            keyboard-width-u: Shortcuts.keyboard-width-u;
+            keyboard-height-u: Shortcuts.keyboard-height-u;
+            pending-conflict: Shortcuts.pending-conflict;
+            capturing-action-id: Shortcuts.capturing-action-id;
+            capturing-action-label: Shortcuts.capturing-action-label;
+            editing-binding-index: Shortcuts.editing-binding-index;
+            active-filter-count: Shortcuts.active-filter-count;
+            preset-names: Shortcuts.preset-names;
+            active-preset-name: Shortcuts.active-preset-name;
+            active-preset-is-custom: Shortcuts.active-preset-is-custom;
+            view-mode <=> Shortcuts.view-mode;
+            search-text <=> Shortcuts.search-text;
+            search-key-tokens <=> Shortcuts.search-key-tokens;
+            selected-action-id <=> Shortcuts.selected-action-id;
+            selected-action <=> Shortcuts.selected-action;
+            filter-modified <=> Shortcuts.filter-modified;
+            filter-conflicts <=> Shortcuts.filter-conflicts;
+            filter-unbound <=> Shortcuts.filter-unbound;
+            mod-ctrl <=> Shortcuts.mod-ctrl;
+            mod-shift <=> Shortcuts.mod-shift;
+            mod-alt <=> Shortcuts.mod-alt;
+            capture-trigger-mode <=> Shortcuts.capture-trigger-mode;
+
+            search-text-changed(t) => { Shortcuts.search-text-changed(t); }
+            category-toggled(cat) => { Shortcuts.category-toggled(cat); }
+            status-filters-changed(m, c, u) => { Shortcuts.status-filters-changed(m, c, u); }
+            clear-filters => { Shortcuts.clear-filters(); }
+            toggle-category-section(cat) => { Shortcuts.toggle-category-section(cat); }
+            select-action(id) => { Shortcuts.select-action(id); }
+            edit-binding(id, idx) => { Shortcuts.edit-binding(id, idx); }
+            update-binding-trigger(id, idx, m) => { Shortcuts.update-binding-trigger(id, idx, m); }
+            search-key-recorded(k, c, s, a, m) => { Shortcuts.search-key-recorded(k, c, s, a, m); }
+            search-key-cleared => { Shortcuts.search-key-cleared(); }
+            keyboard-modifiers-changed(c, s, a) => { Shortcuts.keyboard-modifiers-changed(c, s, a); }
+            keyboard-key-clicked(k) => { Shortcuts.keyboard-key-clicked(k); }
+            capture-modifiers-changed(c, s, a, m) => { Shortcuts.capture-modifiers-changed(c, s, a, m); }
+            start-capture(id) => { Shortcuts.capture-started(id); }
+            cancel-capture => { Shortcuts.capture-cancelled(); }
+            key-captured(id, bi, key, ctrl, shift, alt, meta, mode) => { Shortcuts.key-captured(id, bi, key, ctrl, shift, alt, meta, mode); }
+            remove-binding(id, idx) => { Shortcuts.remove-binding(id, idx); }
+            reset-action(id) => { Shortcuts.reset-action(id); }
+            reset-all => { Shortcuts.reset-defaults(); }
+            preset-selected(idx) => { Shortcuts.preset-selected(idx); }
+            create-preset(name) => { Shortcuts.create-preset(name); }
+            delete-preset => { Shortcuts.delete-preset(); }
+            resolve-conflict(mode) => { Shortcuts.resolve-conflict(mode); }
+        }
+    }
+}
