@@ -41,7 +41,9 @@ origiri-shortcuts = { git = "https://github.com/origiri-dev/origiri-frameworks.g
 origiri-shortcuts-view = { git = "https://github.com/origiri-dev/origiri-frameworks.git" }
 origiri-theme = { git = "https://github.com/origiri-dev/origiri-frameworks.git" }
 origiri-viewport = { git = "https://github.com/origiri-dev/origiri-frameworks.git" }
-origiri-workspace = { git = "https://github.com/origiri-dev/origiri-frameworks.git" }
+origiri-workspace = { git = "https://github.com/origiri-dev/origiri-frameworks.git", features = [
+  "winit",
+] }
 # --- Slint ---
 slint = { version = "1.19", default-features = false, features = [
   "backend-winit",

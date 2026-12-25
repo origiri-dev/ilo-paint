@@ -15,12 +15,16 @@ import {
     PaneEventKind,
     PaneGrounds,
     PaneHost,
+    PaneOptions,
+    PaneOverlay,
     PaneStatus,
     StatusBar,
+    SubmenuEntry,
     TabItem,
     ToggleGroup,
     ToolBar,
     ToolBarSeparator,
+    ToolbarSizes,
     ValueSlider,
 } from "@origiri/widgets.slint";
 import { Tokens, Ground } from "@origiri/tokens.slint";
@@ -37,8 +41,8 @@ import {
 
 import { BrushRow, LayerRow } from "types.slint";
 import { CanvasPane } from "canvas_pane.slint";
-import { ColorGridPane } from "color_grid_pane.slint";
-import { ColorPane } from "color_pane.slint";
+import { ColorGridOptions, ColorGridPane } from "color_grid_pane.slint";
+import { ColorPane, ColorPaneOptions } from "color_pane.slint";
 import { RecoveryDialog, UnsavedExitDialog } from "confirm_modals.slint";
 import { FilterDialog } from "filter_dialog.slint";
 import { LayersPane } from "layers_pane.slint";
@@ -47,13 +51,13 @@ import { NavigatorPane } from "navigator_pane.slint";
 import { NewCanvasDialog } from "new_canvas_dialog.slint";
 import { AppSettings, SettingsPanel } from "settings_panel.slint";
 import { Shortcuts } from "shortcut_settings.slint";
-import { LookOption, SettingsColor, SettingsSearch } from "@origiri-settings/settings.slint";
+import { LookFamily, LookOption, SettingsColor, SettingsSearch } from "@origiri-settings/settings.slint";
 import { SubToolsPane } from "subtools_pane.slint";
 import { ToolPropertyPane } from "tool_property_pane.slint";
 import { ToolStrip } from "tool_strip.slint";
 
 export { Tokens } from "@origiri/tokens.slint";
-export { PaneCell, PaneDrop, PaneEvent, PaneEventKind, PaneStatus, TabItem } from "@origiri/widgets.slint";
+export { MenuItemEntry, PaneCell, PaneDrop, PaneEvent, PaneEventKind, PaneStatus, TabItem } from "@origiri/widgets.slint";
 export { KeyboardKey } from "@origiri-keyboard/keyboard_view.slint";
 export {
     ShortcutBindingItem,
@@ -64,7 +68,7 @@ export {
     ShortcutKeyGroupItem,
 } from "@origiri-shortcuts/shortcuts_view.slint";
 export { BrushRow, LayerRow } from "types.slint";
-export { AppSettings, LookOption, MenuIcons, SettingsColor, SettingsSearch, Shortcuts }
+export { AppSettings, LookFamily, LookOption, MenuIcons, SettingsColor, SettingsSearch, Shortcuts }
 
 export struct MenuShortcuts {
     new-canvas: [string],
@@ -154,11 +158,13 @@ export component AppWindow inherits Window {
     in-out property <float> grid-spacing: 64.0;
     in-out property <float> grid-subdivisions: 4.0;
     in-out property <bool> grid-snap: false;
-    in-out property <string> symmetry-mode: "off";
+    in-out property <bool> symmetry-enabled: false;
+    in-out property <string> symmetry-mode: "vertical";
     in-out property <float> symmetry-center-x: 50.0;
     in-out property <float> symmetry-center-y: 50.0;
     in-out property <float> symmetry-radial-count: 6.0;
-    in-out property <string> perspective-mode: "off";
+    in-out property <bool> perspective-enabled: false;
+    in-out property <string> perspective-mode: "one_point";
     in-out property <float> perspective-horizon-y: 45.0;
     in-out property <float> perspective-vp1-x: 50.0;
     in-out property <float> perspective-vp2-x: 85.0;
@@ -229,13 +235,12 @@ export component AppWindow inherits Window {
     in-out property <bool> active-layer-is-folder: false;
 
     // --- Panes, Shortcuts & Status State ---
+    in-out property <string> color-picker-mode: "wheel"; // "wheel" | "square" | "sliders"
     in-out property <[PaneCell]> pane-cells: [];
     in-out property <[MenuEntry]> pane-picker-items: [];
     in-out property <PaneStatus> pane-status: { maximized: -1 };
     // A window a pane was moved to: it shows nothing but its panes.
     property <bool> detached: root.pane-status.detached;
-    // The settings are all the window shows below its bars.
-    in-out property <bool> settings-fill: false;
     in-out property <MenuShortcuts> menu-shortcuts;
     in-out property <string> tablet-info: "Tablet: Ready";
     in-out property <string> status-message: "Ready";
@@ -245,9 +250,55 @@ export component AppWindow inherits Window {
 
     // --- Pane Layout Callbacks ---
     callback pane-event(PaneEvent);
+    // "none", "layout" or "size".
+    callback pane-lock-requested(string);
+
+    function on-panes(e: PaneEvent) {
+        root.pane-event(e);
+        if (e.kind == PaneEventKind.close-pane || e.kind == PaneEventKind.close-tabs || e.kind == PaneEventKind.close-group) {
+            global-keys.focus();
+        }
+    }
+    // A group of icons 24px wide, in its frame; the grids' have a chevron too.
+    pure function options-width(view: string) -> length {
+        view == "color" ? 3 * Tokens.target-min + Tokens.spacing-small
+            : view == "color-palette" || view == "color-history" ? 3 * Tokens.target-min + Tokens.spacing-small + Tokens.border-width
+            : 0px
+    }
+
+    pure function option(label: string, checked: bool) -> SubmenuEntry {
+        return { kind: MenuItemKind.radio, label: label, enabled: true, checked: checked };
+    }
+
+    pure function grid-options(by: string) -> [SubmenuEntry] {
+        [root.option("Columns", by == "columns"), root.option("Size", by == "size")]
+    }
+
+    pure function pane-options(view: string) -> [SubmenuEntry] {
+        view == "color" ? [
+            root.option("Wheel", root.color-picker-mode == "wheel"),
+            root.option("Square", root.color-picker-mode == "square"),
+            root.option("HSV", root.color-picker-mode == "sliders"),
+        ] : view == "color-palette" ? root.grid-options(AppSettings.palette-by)
+            : view == "color-history" ? root.grid-options(AppSettings.history-by)
+            : []
+    }
+
+    function choose-option(view: string, i: int) {
+        if (view == "color") {
+            root.color-picker-mode = i == 0 ? "wheel" : i == 1 ? "square" : "sliders";
+        } else {
+            if (view == "color-palette") {
+                AppSettings.palette-by = i == 0 ? "columns" : "size";
+            } else {
+                AppSettings.history-by = i == 0 ? "columns" : "size";
+            }
+            AppSettings.changed-by-user();
+        }
+    }
+
     // Shows the settings, at a section ("": where they were).
     callback settings-requested(string);
-    callback settings-closed();
     callback workspace-reset-requested();
     callback workspace-save-requested();
 
@@ -316,9 +367,11 @@ export component AppWindow inherits Window {
     callback filter-instant-requested(string);
     callback grid-toggled();
     callback grid-settings-changed(float, int, bool);
+    callback symmetry-toggled(bool);
     callback symmetry-mode-changed(string);
     callback symmetry-cycle-requested();
     callback symmetry-params-changed(float, float, int);
+    callback perspective-toggled(bool);
     callback perspective-mode-changed(string);
     callback perspective-cycle-requested();
     callback perspective-params-changed(float, float, float, bool);
@@ -396,12 +449,9 @@ export component AppWindow inherits Window {
         init => { self.focus(); }
 
         key-pressed(event) => {
-            if (root.settings-fill) {
-                // Nothing of the canvas is in sight: no key may change it.
-                if (event.text == Key.Escape) {
-                    root.settings-closed();
-                    return accept;
-                }
+            if (root.pane-status.transient) {
+                // The settings have the window to themselves: no key there
+                // is for the canvas.
                 return reject;
             }
             if (Shortcuts.capturing-action-id != "" || root.new-canvas-open || root.recovery-open || root.unsaved-exit-open) {
@@ -961,6 +1011,28 @@ export component AppWindow inherits Window {
                                 has-icon: true,
                                 enabled: true
                             },
+                            { kind: MenuItemKind.separator },
+                            {
+                                id: "lock-none",
+                                label: "Unlocked",
+                                enabled: true,
+                                kind: MenuItemKind.radio,
+                                checked: !root.pane-status.layout-locked
+                            },
+                            {
+                                id: "lock-layout",
+                                label: "Lock Layout",
+                                enabled: true,
+                                kind: MenuItemKind.radio,
+                                checked: root.pane-status.layout-locked && !root.pane-status.size-locked
+                            },
+                            {
+                                id: "lock-size",
+                                label: "Lock Layout and Sizes",
+                                enabled: true,
+                                kind: MenuItemKind.radio,
+                                checked: root.pane-status.size-locked
+                            },
                         ],
                     },
                 ];
@@ -1021,323 +1093,21 @@ export component AppWindow inherits Window {
                     else if (item_id == "shortcuts") { root.settings-requested("shortcuts"); }
                     else if (item_id == "save-workspace") { root.workspace-save-requested(); }
                     else if (item_id == "reset-workspace") { root.workspace-reset-requested(); }
-                    global-keys.focus();
+                    else if (item_id == "lock-none") { root.pane-lock-requested("none"); }
+                    else if (item_id == "lock-layout") { root.pane-lock-requested("layout"); }
+                    else if (item_id == "lock-size") { root.pane-lock-requested("size"); }
                 }
+                closed => { global-keys.focus(); }
             }
         }
     }
 
-    // 2. Top Tool Options Bar (replaces the old floating canvas HUDs)
-    option-bar := ToolBar {
-        x: 0px;
-        y: menu-strip.height;
-        width: parent.width;
-        z: 10;
-        visible: !root.detached;
-
-        ActionIconButton {
-            ground: Ground.surface;
-            icon: TablerIcons.arrow-back-up;
-            icon-size: 16px;
-            text: "Undo (Ctrl+Z)";
-            clicked => { root.canvas-undo(); global-keys.focus(); }
-        }
-
-        ActionIconButton {
-            ground: Ground.surface;
-            icon: TablerIcons.arrow-forward-up;
-            icon-size: 16px;
-            text: "Redo (Ctrl+Y)";
-            clicked => { root.canvas-redo(); global-keys.focus(); }
-        }
-
-        ToolBarSeparator { }
-
-        // Quick active brush label & diameter stepper
-        Text {
-            text: root.brush-preset-name;
-            color: Tokens.text-primary;
-            font-size: Tokens.font-size-small;
-            font-weight: 600;
-            vertical-alignment: center;
-        }
-
-        VerticalLayout {
-            alignment: center;
-            ActionIconButton {
-                ground: Ground.surface;
-                size: Tokens.target-min;
-                icon: TablerIcons.circle-minus;
-                icon-size: 14px;
-                text: "Decrease Brush Size";
-                clicked => {
-                    root.brush-size = max(1.0, root.brush-size - 4.0);
-                    root.brush-size-changed(root.brush-size);
-                    global-keys.focus();
-                }
-            }
-        }
-
-        Text {
-            text: Math.round(root.brush-size) + " px";
-            color: Tokens.text-primary;
-            font-size: Tokens.font-size-small;
-            vertical-alignment: center;
-        }
-
-        VerticalLayout {
-            alignment: center;
-            ActionIconButton {
-                ground: Ground.surface;
-                size: Tokens.target-min;
-                icon: TablerIcons.circle-plus;
-                icon-size: 14px;
-                text: "Increase Brush Size";
-                clicked => {
-                    root.brush-size = min(250.0, root.brush-size + 4.0);
-                    root.brush-size-changed(root.brush-size);
-                    global-keys.focus();
-                }
-            }
-        }
-
-        ToolBarSeparator { }
-
-        DropdownButton {
-            width: 120px;
-            text: root.brush-smoother-name;
-            options: ["Stabilizer", "Weighted", "None"];
-            picked(idx) => {
-                if (idx == 0) {
-                    root.brush-smoother-name = "Stabilizer";
-                } else if (idx == 1) {
-                    root.brush-smoother-name = "Weighted";
-                } else {
-                    root.brush-smoother-name = "None";
-                }
-                root.brush-smoother-changed(root.brush-smoother-name);
-                global-keys.focus();
-            }
-        }
-
-        ToolBarSeparator { }
-
-        VerticalLayout {
-            alignment: center;
-
-            LabeledCheckBox {
-                text: "Flip View";
-                checked <=> root.canvas-flipped-x;
-                toggled(_v) => { root.canvas-flip-x-toggled(); global-keys.focus(); }
-            }
-        }
-
-        ActionButton {
-            text: "Fit";
-            clicked => { root.canvas-fit-requested(); global-keys.focus(); }
-        }
-
-        ActionButton {
-            text: Math.round(root.zoom-percent) + "%";
-            clicked => { root.canvas-zoom-100-requested(); global-keys.focus(); }
-        }
-
-        ActionButton {
-            text: Math.round(root.rotation-deg) + "°";
-            clicked => { root.canvas-rotation-reset(); global-keys.focus(); }
-        }
-
-        ToolBarSeparator { }
-
-        OptionToggleButton {
-            text: "Grid";
-            icon: TablerIcons.grid-pattern;
-            checked: root.grid-visible;
-            popover-width: 240px;
-            toggled(_v) => { root.grid-toggled(); global-keys.focus(); }
-
-            ValueSlider {
-                label: "Spacing (px)";
-                value <=> root.grid-spacing;
-                minimum: 8.0;
-                maximum: 256.0;
-                step: 4.0;
-                decimals: 0;
-                value-changed(v) => {
-                    root.grid-settings-changed(v, Math.round(root.grid-subdivisions), root.grid-snap);
-                }
-            }
-
-            ValueSlider {
-                label: "Subdivisions";
-                value <=> root.grid-subdivisions;
-                minimum: 1.0;
-                maximum: 8.0;
-                step: 1.0;
-                decimals: 0;
-                value-changed(v) => {
-                    root.grid-settings-changed(root.grid-spacing, Math.round(v), root.grid-snap);
-                }
-            }
-
-            LabeledCheckBox {
-                ground: Ground.raised;
-                text: "Snap to Grid";
-                checked <=> root.grid-snap;
-                toggled(v) => {
-                    root.grid-settings-changed(root.grid-spacing, Math.round(root.grid-subdivisions), v);
-                }
-            }
-        }
-
-        OptionToggleButton {
-            text: "Sym";
-            icon: TablerIcons.flip-vertical;
-            checked: root.symmetry-mode != "off";
-            popover-width: 260px;
-            toggled(v) => {
-                root.symmetry-mode-changed(v ? "vertical" : "off");
-                global-keys.focus();
-            }
-
-            ToggleGroup {
-                items: [
-                    { id: "vertical", label: "V" },
-                    { id: "horizontal", label: "H" },
-                    { id: "quadrant", label: "4x" },
-                    { id: "radial", label: "Radial" },
-                ];
-                selected-id: root.symmetry-mode;
-                selected(m) => {
-                    root.symmetry-mode-changed(m);
-                }
-            }
-
-            if root.symmetry-mode == "radial": ValueSlider {
-                label: "Radial Count";
-                value <=> root.symmetry-radial-count;
-                minimum: 3.0;
-                maximum: 24.0;
-                step: 1.0;
-                decimals: 0;
-                value-changed(v) => {
-                    root.symmetry-params-changed(root.symmetry-center-x, root.symmetry-center-y, Math.round(v));
-                }
-            }
-
-            ValueSlider {
-                label: "Center X (%)";
-                value <=> root.symmetry-center-x;
-                minimum: 0.0;
-                maximum: 100.0;
-                step: 1.0;
-                decimals: 0;
-                value-changed(v) => {
-                    root.symmetry-params-changed(v, root.symmetry-center-y, Math.round(root.symmetry-radial-count));
-                }
-            }
-
-            ValueSlider {
-                label: "Center Y (%)";
-                value <=> root.symmetry-center-y;
-                minimum: 0.0;
-                maximum: 100.0;
-                step: 1.0;
-                decimals: 0;
-                value-changed(v) => {
-                    root.symmetry-params-changed(root.symmetry-center-x, v, Math.round(root.symmetry-radial-count));
-                }
-            }
-        }
-
-        OptionToggleButton {
-            text: "Persp";
-            icon: TablerIcons.perspective;
-            checked: root.perspective-mode != "off";
-            popover-width: 240px;
-            toggled(v) => {
-                root.perspective-mode-changed(v ? "one_point" : "off");
-                global-keys.focus();
-            }
-
-            ToggleGroup {
-                items: [
-                    { id: "one_point", label: "1-Pt" },
-                    { id: "two_point", label: "2-Pt" },
-                ];
-                selected-id: root.perspective-mode;
-                selected(m) => {
-                    root.perspective-mode-changed(m);
-                }
-            }
-
-            ValueSlider {
-                label: "Horizon Y (%)";
-                value <=> root.perspective-horizon-y;
-                minimum: 0.0;
-                maximum: 100.0;
-                step: 1.0;
-                decimals: 0;
-                value-changed(v) => {
-                    root.perspective-params-changed(v, root.perspective-vp1-x, root.perspective-vp2-x, root.perspective-snap);
-                }
-            }
-
-            LabeledCheckBox {
-                ground: Ground.raised;
-                text: "Snap to Ruler";
-                checked <=> root.perspective-snap;
-                toggled(v) => {
-                    root.perspective-params-changed(root.perspective-horizon-y, root.perspective-vp1-x, root.perspective-vp2-x, v);
-                }
-            }
-        }
-
-        Rectangle {
-            horizontal-stretch: 1;
-        }
-
-        ActionIconButton {
-            ground: Ground.surface;
-            icon: TablerIcons.settings;
-            icon-size: 16px;
-            text: "Settings";
-            clicked => { root.settings-requested(""); global-keys.focus(); }
-        }
-    }
-
-    // 3. Far-Left CLIP STUDIO Tool Strip
-    tool-strip := ToolStrip {
-        x: 0px;
-        y: menu-strip.height + option-bar.height;
-        height: max(0px, parent.height - menu-strip.height - option-bar.height - status-bar.height);
-        z: 5;
-        visible: !root.detached;
-        active-tool: root.active-tool;
-        transform-active: root.transform-active;
-        main-color: root.main-color;
-        sub-color: root.sub-color;
-        active-color-slot: root.active-color-slot;
-
-        tool-selected(t) => { root.tool-selected(t); global-keys.focus(); }
-        transform-toggled => {
-            if (root.transform-active) {
-                root.transform-commit-requested();
-            } else {
-                root.transform-begin-requested();
-            }
-            global-keys.focus();
-        }
-        color-slot-selected(s) => { root.color-slot-selected(s); global-keys.focus(); }
-        colors-swapped => { root.colors-swapped(); global-keys.focus(); }
-    }
-
-    // 4. Dockable Pane Workspace (origiri-panes)
+    // 2. Dockable Pane Workspace (origiri-panes)
     pane-area := Rectangle {
-        x: root.detached ? 0px : tool-strip.width;
-        y: root.detached ? 0px : menu-strip.height + option-bar.height;
-        width: root.detached ? parent.width : max(0px, parent.width - tool-strip.width);
-        height: root.detached ? parent.height : max(0px, parent.height - menu-strip.height - option-bar.height - status-bar.height);
+        x: 0px;
+        y: root.detached ? 0px : menu-strip.height;
+        width: parent.width;
+        height: root.detached ? parent.height : max(0px, parent.height - menu-strip.height - status-bar.height);
         z: 1;
         background: Tokens.window-background;
 
@@ -1348,11 +1118,324 @@ export component AppWindow inherits Window {
         }
 
         for cell in root.pane-cells: Rectangle {
+            z: cell.overlay ? 30 : 20;
             x: cell.x;
             y: cell.y;
             width: cell.width;
             height: cell.height;
             clip: true;
+
+            // The options above the canvas, and the tools beside it (CLIP
+            // STUDIO's strip): toolbars.
+            if cell.kind == "content" && cell.view-type == "options": ToolBar {
+                width: 100%;
+                height: 100%;
+
+                ActionIconButton {
+                    ground: Ground.surface;
+                    icon: TablerIcons.arrow-back-up;
+                    icon-size: ToolbarSizes.icon(cell.size);
+                    size: ToolbarSizes.control(cell.size);
+                    text: "Undo (Ctrl+Z)";
+                    clicked => { root.canvas-undo(); global-keys.focus(); }
+                }
+
+                ActionIconButton {
+                    ground: Ground.surface;
+                    icon: TablerIcons.arrow-forward-up;
+                    icon-size: ToolbarSizes.icon(cell.size);
+                    size: ToolbarSizes.control(cell.size);
+                    text: "Redo (Ctrl+Y)";
+                    clicked => { root.canvas-redo(); global-keys.focus(); }
+                }
+
+                ToolBarSeparator { }
+
+                // Quick active brush label & diameter stepper
+                Text {
+                    text: root.brush-preset-name;
+                    color: Tokens.text-primary;
+                    font-size: Tokens.font-size-small;
+                    font-weight: 600;
+                    vertical-alignment: center;
+                }
+
+                VerticalLayout {
+                    alignment: center;
+                    ActionIconButton {
+                        ground: Ground.surface;
+                        size: Tokens.target-min;
+                        icon: TablerIcons.circle-minus;
+                        icon-size: 14px;
+                        text: "Decrease Brush Size";
+                        clicked => {
+                            root.brush-size = max(1.0, root.brush-size - 4.0);
+                            root.brush-size-changed(root.brush-size);
+                            global-keys.focus();
+                        }
+                    }
+                }
+
+                Text {
+                    text: Math.round(root.brush-size) + " px";
+                    color: Tokens.text-primary;
+                    font-size: Tokens.font-size-small;
+                    vertical-alignment: center;
+                }
+
+                VerticalLayout {
+                    alignment: center;
+                    ActionIconButton {
+                        ground: Ground.surface;
+                        size: Tokens.target-min;
+                        icon: TablerIcons.circle-plus;
+                        icon-size: 14px;
+                        text: "Increase Brush Size";
+                        clicked => {
+                            root.brush-size = min(250.0, root.brush-size + 4.0);
+                            root.brush-size-changed(root.brush-size);
+                            global-keys.focus();
+                        }
+                    }
+                }
+
+                ToolBarSeparator { }
+
+                DropdownButton {
+                    height: ToolbarSizes.control(cell.size);
+                    width: 120px;
+                    text: root.brush-smoother-name;
+                    options: ["Stabilizer", "Weighted", "None"];
+                    picked(idx) => {
+                        if (idx == 0) {
+                            root.brush-smoother-name = "Stabilizer";
+                        } else if (idx == 1) {
+                            root.brush-smoother-name = "Weighted";
+                        } else {
+                            root.brush-smoother-name = "None";
+                        }
+                        root.brush-smoother-changed(root.brush-smoother-name);
+                        global-keys.focus();
+                    }
+                }
+
+                ToolBarSeparator { }
+
+                VerticalLayout {
+                    alignment: center;
+
+                    LabeledCheckBox {
+                        text: "Flip View";
+                        checked <=> root.canvas-flipped-x;
+                        toggled(_v) => { root.canvas-flip-x-toggled(); global-keys.focus(); }
+                    }
+                }
+
+                ActionButton {
+                    height: ToolbarSizes.control(cell.size);
+                    text: "Fit";
+                    clicked => { root.canvas-fit-requested(); global-keys.focus(); }
+                }
+
+                ActionButton {
+                    height: ToolbarSizes.control(cell.size);
+                    text: Math.round(root.zoom-percent) + "%";
+                    clicked => { root.canvas-zoom-100-requested(); global-keys.focus(); }
+                }
+
+                ActionButton {
+                    height: ToolbarSizes.control(cell.size);
+                    text: Math.round(root.rotation-deg) + "°";
+                    clicked => { root.canvas-rotation-reset(); global-keys.focus(); }
+                }
+
+                ToolBarSeparator { }
+
+                OptionToggleButton {
+                    height: ToolbarSizes.control(cell.size);
+                    text: "Grid";
+                    icon: TablerIcons.grid-pattern;
+                    checked: root.grid-visible;
+                    popover-width: 240px;
+                    toggled(_v) => { root.grid-toggled(); global-keys.focus(); }
+
+                    ValueSlider {
+                        label: "Spacing (px)";
+                        value <=> root.grid-spacing;
+                        minimum: 8.0;
+                        maximum: 256.0;
+                        step: 4.0;
+                        decimals: 0;
+                        value-changed(v) => {
+                            root.grid-settings-changed(v, Math.round(root.grid-subdivisions), root.grid-snap);
+                        }
+                    }
+
+                    ValueSlider {
+                        label: "Subdivisions";
+                        value <=> root.grid-subdivisions;
+                        minimum: 1.0;
+                        maximum: 8.0;
+                        step: 1.0;
+                        decimals: 0;
+                        value-changed(v) => {
+                            root.grid-settings-changed(root.grid-spacing, Math.round(v), root.grid-snap);
+                        }
+                    }
+
+                    LabeledCheckBox {
+                        ground: Ground.raised;
+                        text: "Snap to Grid";
+                        checked <=> root.grid-snap;
+                        toggled(v) => {
+                            root.grid-settings-changed(root.grid-spacing, Math.round(root.grid-subdivisions), v);
+                        }
+                    }
+                }
+
+                OptionToggleButton {
+                    height: ToolbarSizes.control(cell.size);
+                    text: "Sym";
+                    icon: TablerIcons.flip-vertical;
+                    checked: root.symmetry-enabled;
+                    popover-width: 260px;
+                    toggled(v) => {
+                        root.symmetry-toggled(v);
+                        global-keys.focus();
+                    }
+
+                    ToggleGroup {
+                        items: [
+                            { id: "vertical", label: "V" },
+                            { id: "horizontal", label: "H" },
+                            { id: "quadrant", label: "4x" },
+                            { id: "radial", label: "Radial" },
+                        ];
+                        selected-id: root.symmetry-mode;
+                        selected(m) => {
+                            root.symmetry-mode-changed(m);
+                        }
+                    }
+
+                    if root.symmetry-mode == "radial": ValueSlider {
+                        label: "Radial Count";
+                        value <=> root.symmetry-radial-count;
+                        minimum: 2.0;
+                        maximum: 16.0;
+                        step: 1.0;
+                        decimals: 0;
+                        value-changed(v) => {
+                            root.symmetry-params-changed(root.symmetry-center-x / 100.0, root.symmetry-center-y / 100.0, Math.round(v));
+                        }
+                    }
+
+                    ValueSlider {
+                        label: "Center X (%)";
+                        value <=> root.symmetry-center-x;
+                        minimum: 5.0;
+                        maximum: 95.0;
+                        step: 1.0;
+                        decimals: 0;
+                        value-changed(v) => {
+                            root.symmetry-params-changed(v / 100.0, root.symmetry-center-y / 100.0, Math.round(root.symmetry-radial-count));
+                        }
+                    }
+
+                    ValueSlider {
+                        label: "Center Y (%)";
+                        value <=> root.symmetry-center-y;
+                        minimum: 5.0;
+                        maximum: 95.0;
+                        step: 1.0;
+                        decimals: 0;
+                        value-changed(v) => {
+                            root.symmetry-params-changed(root.symmetry-center-x / 100.0, v / 100.0, Math.round(root.symmetry-radial-count));
+                        }
+                    }
+                }
+
+                OptionToggleButton {
+                    height: ToolbarSizes.control(cell.size);
+                    text: "Persp";
+                    icon: TablerIcons.perspective;
+                    checked: root.perspective-enabled;
+                    popover-width: 240px;
+                    toggled(v) => {
+                        root.perspective-toggled(v);
+                        global-keys.focus();
+                    }
+
+                    ToggleGroup {
+                        items: [
+                            { id: "one_point", label: "1-Pt" },
+                            { id: "two_point", label: "2-Pt" },
+                        ];
+                        selected-id: root.perspective-mode;
+                        selected(m) => {
+                            root.perspective-mode-changed(m);
+                        }
+                    }
+
+                    ValueSlider {
+                        label: "Horizon Y (%)";
+                        value <=> root.perspective-horizon-y;
+                        minimum: 5.0;
+                        maximum: 95.0;
+                        step: 1.0;
+                        decimals: 0;
+                        value-changed(v) => {
+                            root.perspective-params-changed(v / 100.0, root.perspective-vp1-x / 100.0, root.perspective-vp2-x / 100.0, root.perspective-snap);
+                        }
+                    }
+
+                    LabeledCheckBox {
+                        ground: Ground.raised;
+                        text: "Snap to Ruler";
+                        checked <=> root.perspective-snap;
+                        toggled(v) => {
+                            root.perspective-params-changed(root.perspective-horizon-y / 100.0, root.perspective-vp1-x / 100.0, root.perspective-vp2-x / 100.0, v);
+                        }
+                    }
+                }
+
+                Rectangle {
+                    horizontal-stretch: 1;
+                }
+
+                ActionIconButton {
+                    ground: Ground.surface;
+                    icon: TablerIcons.settings;
+                    icon-size: ToolbarSizes.icon(cell.size);
+                    size: ToolbarSizes.control(cell.size);
+                    text: "Settings";
+                    clicked => { root.settings-requested(""); global-keys.focus(); }
+                }
+                }
+
+            if cell.kind == "content" && cell.view-type == "tools": ToolStrip {
+                width: 100%;
+                height: 100%;
+                column: cell.extra > 0;
+                size: cell.size;
+                lines: cell.lines;
+                active-tool: root.active-tool;
+                transform-active: root.transform-active;
+                main-color: root.main-color;
+                sub-color: root.sub-color;
+                active-color-slot: root.active-color-slot;
+
+                tool-selected(t) => { root.tool-selected(t); global-keys.focus(); }
+                transform-toggled => {
+                    if (root.transform-active) {
+                        root.transform-commit-requested();
+                    } else {
+                        root.transform-begin-requested();
+                    }
+                    global-keys.focus();
+                }
+                color-slot-selected(s) => { root.color-slot-selected(s); global-keys.focus(); }
+                colors-swapped => { root.colors-swapped(); global-keys.focus(); }
+                }
 
             if cell.kind == "content" && cell.view-type == "canvas": CanvasPane {
                 width: 100%;
@@ -1441,10 +1524,12 @@ export component AppWindow inherits Window {
                 grid-spacing <=> root.grid-spacing;
                 grid-subdivisions <=> root.grid-subdivisions;
                 grid-snap <=> root.grid-snap;
+                symmetry-enabled <=> root.symmetry-enabled;
                 symmetry-mode <=> root.symmetry-mode;
                 symmetry-center-x <=> root.symmetry-center-x;
                 symmetry-center-y <=> root.symmetry-center-y;
                 symmetry-radial-count <=> root.symmetry-radial-count;
+                perspective-enabled <=> root.perspective-enabled;
                 perspective-mode <=> root.perspective-mode;
                 perspective-horizon-y <=> root.perspective-horizon-y;
                 perspective-vp1-x <=> root.perspective-vp1-x;
@@ -1456,8 +1541,10 @@ export component AppWindow inherits Window {
                 shape-filled-toggled(v) => { root.shape-filled-toggled(v); }
                 grid-toggled => { root.grid-toggled(); global-keys.focus(); }
                 grid-settings-changed(sp, sub, sn) => { root.grid-settings-changed(sp, sub, sn); }
+                symmetry-toggled(on) => { root.symmetry-toggled(on); global-keys.focus(); }
                 symmetry-mode-changed(m) => { root.symmetry-mode-changed(m); global-keys.focus(); }
                 symmetry-params-changed(cx, cy, rc) => { root.symmetry-params-changed(cx, cy, rc); }
+                perspective-toggled(on) => { root.perspective-toggled(on); global-keys.focus(); }
                 perspective-mode-changed(m) => { root.perspective-mode-changed(m); global-keys.focus(); }
                 perspective-params-changed(hy, v1, v2, sn) => { root.perspective-params-changed(hy, v1, v2, sn); }
                 transform-params-changed(tx, ty, sc, rot) => { root.transform-params-changed(tx, ty, sc, rot); }
@@ -1491,10 +1578,47 @@ export component AppWindow inherits Window {
                 brush-smoother-changed(m) => { root.brush-smoother-changed(m); }
             }
 
+            // What the panes let the user choose about how they show things: in
+            // their headers, and in their menus (`options` below).
+            if cell.kind == "header" && cell.view-type == "color": PaneOptions {
+                cell: cell;
+                status: root.pane-status;
+
+                ColorPaneOptions {
+                    selected-id <=> root.color-picker-mode;
+                    selected => { global-keys.focus(); }
+                }
+            }
+
+            if cell.kind == "header" && cell.view-type == "color-palette": PaneOptions {
+                cell: cell;
+                status: root.pane-status;
+
+                ColorGridOptions {
+                    by <=> AppSettings.palette-by;
+                    columns <=> AppSettings.palette-columns;
+                    size <=> AppSettings.palette-size;
+                    layout-changed => { AppSettings.changed-by-user(); }
+                }
+            }
+
+            if cell.kind == "header" && cell.view-type == "color-history": PaneOptions {
+                cell: cell;
+                status: root.pane-status;
+
+                ColorGridOptions {
+                    by <=> AppSettings.history-by;
+                    columns <=> AppSettings.history-columns;
+                    size <=> AppSettings.history-size;
+                    layout-changed => { AppSettings.changed-by-user(); }
+                }
+            }
+
             if cell.kind == "content" && cell.view-type == "color": ColorPane {
                 width: 100%;
                 height: 100%;
                 current-color <=> root.current-color;
+                picker-mode: root.color-picker-mode;
                 main-color: root.main-color;
                 sub-color: root.sub-color;
                 active-color-slot: root.active-color-slot;
@@ -1509,6 +1633,9 @@ export component AppWindow inherits Window {
                 height: 100%;
                 colors: root.palette;
                 current-color: root.current-color;
+                by: AppSettings.palette-by;
+                columns: AppSettings.palette-columns;
+                size: AppSettings.palette-size;
                 color-selected(c) => { root.color-selected(c); }
             }
 
@@ -1517,6 +1644,9 @@ export component AppWindow inherits Window {
                 height: 100%;
                 colors: root.color-history;
                 current-color: root.current-color;
+                by: AppSettings.history-by;
+                columns: AppSettings.history-columns;
+                size: AppSettings.history-size;
                 color-selected(c) => { root.color-selected(c); }
             }
 
@@ -1579,6 +1709,7 @@ export component AppWindow inherits Window {
         }
 
         for cell in root.pane-cells: Rectangle {
+            z: cell.overlay ? 30 : 20;
             x: cell.x;
             y: cell.y;
             width: cell.width;
@@ -1589,9 +1720,8 @@ export component AppWindow inherits Window {
                 focus-on-click: false;
                 focus-on-tab-navigation: false;
                 key-pressed(event) => {
-                    if (event.text == Key.Escape && root.settings-fill) {
-                        root.settings-closed();
-                        global-keys.focus();
+                    if (event.text == Key.Escape && root.pane-status.transient) {
+                        root.pane-event({ kind: PaneEventKind.close-pane, id: cell.id, group: -1 });
                         return accept;
                     }
                     reject
@@ -1604,23 +1734,36 @@ export component AppWindow inherits Window {
             }
         }
 
-        pane-host := PaneHost {
+        PaneHost {
+            z: self.layer;
             width: 100%;
             height: 100%;
             cells: root.pane-cells;
             status: root.pane-status;
             picker-items: root.pane-picker-items;
+            event(e) => { root.on-panes(e); }
+            menu-closed => { global-keys.focus(); }
+            options-width(view) => { root.options-width(view) }
+            options(view) => { root.pane-options(view) }
+            option-chosen(view, i) => { root.choose-option(view, i); }
+        }
 
-            event(e) => {
-                root.pane-event(e);
-                if (e.kind == PaneEventKind.close-pane) {
-                    global-keys.focus();
-                }
-            }
+        PaneOverlay {
+            z: self.layer;
+            width: 100%;
+            height: 100%;
+            cells: root.pane-cells;
+            status: root.pane-status;
+            picker-items: root.pane-picker-items;
+            event(e) => { root.on-panes(e); }
+            menu-closed => { global-keys.focus(); }
+            options-width(view) => { root.options-width(view) }
+            options(view) => { root.pane-options(view) }
+            option-chosen(view, i) => { root.choose-option(view, i); }
         }
     }
 
-    // 5. Bottom Status Bar
+    // 3. Bottom Status Bar
     status-bar := StatusBar {
         x: 0px;
         y: parent.height - self.height;
@@ -1638,10 +1781,10 @@ export component AppWindow inherits Window {
             + root.brush-preset-name + " (" + Math.round(root.brush-size) + "px)";
     }
 
-    // 5.5 Non-obstructing Live GPU Filter Card (floats top-right so canvas stays 100% visible)
+    // 4. Non-obstructing Live GPU Filter Card (floats top-right so canvas stays 100% visible)
     if root.filter-open && !root.detached: FilterDialog {
         x: max(16px, parent.width - self.width - 16px);
-        y: menu-strip.height + option-bar.height + 12px;
+        y: menu-strip.height + Tokens.bar-height + 12px;
         z: 190;
         filter-kind: root.filter-kind;
         filter-title: root.filter-title;
@@ -1668,7 +1811,7 @@ export component AppWindow inherits Window {
     }
 
 
-    // 7. Modal New Canvas Dialog
+    // 5. Modal New Canvas Dialog
     if root.new-canvas-open && !root.detached: NewCanvasDialog {
         x: 0px;
         y: 0px;
@@ -1687,7 +1830,7 @@ export component AppWindow inherits Window {
         }
     }
 
-    // 8. Startup Crash Recovery Modal
+    // 6. Startup Crash Recovery Modal
     if root.recovery-open && !root.detached: RecoveryDialog {
         x: 0px;
         y: 0px;
@@ -1707,7 +1850,7 @@ export component AppWindow inherits Window {
         }
     }
 
-    // 9. Unsaved Changes Exit Confirmation Modal
+    // 7. Unsaved Changes Exit Confirmation Modal
     if root.unsaved-exit-open && !root.detached: UnsavedExitDialog {
         x: 0px;
         y: 0px;

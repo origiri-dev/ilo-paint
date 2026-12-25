@@ -1,159 +1,161 @@
-ToolStrip#1 ToolStrip (0, 0) 41x680
-Rectangle#1 Rectangle (40, 0) 1x680
-VerticalLayout#1 VerticalLayout (0, 0) 41x680 layout=VerticalLayout
-Flickable#1 Flickable (4, 4) 32x436
-#1  (4, 4) 32x436
-ToolStrip::tools-col VerticalLayout (4, 4) 32x436 layout=VerticalLayout
-ToggleGroup#1 ToggleGroup (6, 4) 28x148 role=RadioGroup
-NavigableFrame::nav Navigable (6, 4) 28x148
-ToggleGroup::raised Raised (8, 6) 24x24
-ToggleGroup::segments GridLayout (6, 4) 28x148 layout=GridLayout
-ToggleGroup::item-btn Wash (8, 6) 24x24 role=RadioButton label="Pen Tool (P)"
-#2  (8, 6) 24x24
-HorizontalLayout#1 HorizontalLayout (8, 6) 24x24 layout=HorizontalLayout
-Rectangle#2 Rectangle (12, 6) 16x24
-Icon#1 Icon (12, 10) 16x16 role=Image
-ToggleGroup::item-touch PressArea (8, 6) 24x24
-#3  (8, 6) 24x24
-ToggleGroup::item-btn Wash (8, 30) 24x24 role=RadioButton label="Pencil Tool"
-#4  (8, 30) 24x24
-HorizontalLayout#2 HorizontalLayout (8, 30) 24x24 layout=HorizontalLayout
-Rectangle#3 Rectangle (12, 30) 16x24
-Icon#2 Icon (12, 34) 16x16 role=Image
-ToggleGroup::item-touch PressArea (8, 30) 24x24
-#5  (8, 30) 24x24
-ToggleGroup::item-btn Wash (8, 54) 24x24 role=RadioButton label="Brush Tool (B)"
-#6  (8, 54) 24x24
-HorizontalLayout#3 HorizontalLayout (8, 54) 24x24 layout=HorizontalLayout
-Rectangle#4 Rectangle (12, 54) 16x24
-Icon#3 Icon (12, 58) 16x16 role=Image
-ToggleGroup::item-touch PressArea (8, 54) 24x24
-#7  (8, 54) 24x24
-ToggleGroup::item-btn Wash (8, 78) 24x24 role=RadioButton label="Airbrush Tool"
-#8  (8, 78) 24x24
-HorizontalLayout#4 HorizontalLayout (8, 78) 24x24 layout=HorizontalLayout
-Rectangle#5 Rectangle (12, 78) 16x24
-Icon#4 Icon (12, 82) 16x16 role=Image
-ToggleGroup::item-touch PressArea (8, 78) 24x24
-#9  (8, 78) 24x24
-ToggleGroup::item-btn Wash (8, 102) 24x24 role=RadioButton label="Eraser Tool (E)"
-#10  (8, 102) 24x24
-HorizontalLayout#5 HorizontalLayout (8, 102) 24x24 layout=HorizontalLayout
-Rectangle#6 Rectangle (12, 102) 16x24
-Icon#5 Icon (12, 106) 16x16 role=Image
-ToggleGroup::item-touch PressArea (8, 102) 24x24
-#11  (8, 102) 24x24
-ToggleGroup::item-btn Wash (8, 126) 24x24 role=RadioButton label="Fill / Bucket Tool (G)"
-#12  (8, 126) 24x24
-HorizontalLayout#6 HorizontalLayout (8, 126) 24x24 layout=HorizontalLayout
-Rectangle#7 Rectangle (12, 126) 16x24
-Icon#6 Icon (12, 130) 16x16 role=Image
-ToggleGroup::item-touch PressArea (8, 126) 24x24
-#13  (8, 126) 24x24
-#14  (6, 4) 0x0
-ToggleGroup#2 ToggleGroup (6, 156) 28x76 role=RadioGroup
-NavigableFrame::nav Navigable (6, 156) 28x76
-ToggleGroup::segments GridLayout (6, 156) 28x76 layout=GridLayout
-ToggleGroup::item-btn Wash (8, 158) 24x24 role=RadioButton label="Line Tool (U)"
-#15  (8, 158) 24x24
-HorizontalLayout#7 HorizontalLayout (8, 158) 24x24 layout=HorizontalLayout
-Rectangle#8 Rectangle (12, 158) 16x24
-Icon#7 Icon (12, 162) 16x16 role=Image
-ToggleGroup::item-touch PressArea (8, 158) 24x24
-#16  (8, 158) 24x24
-ToggleGroup::item-btn Wash (8, 182) 24x24 role=RadioButton label="Rectangle Tool (U)"
-#17  (8, 182) 24x24
-HorizontalLayout#8 HorizontalLayout (8, 182) 24x24 layout=HorizontalLayout
-Rectangle#9 Rectangle (12, 182) 16x24
-Icon#8 Icon (12, 186) 16x16 role=Image
-ToggleGroup::item-touch PressArea (8, 182) 24x24
-#18  (8, 182) 24x24
-ToggleGroup::item-btn Wash (8, 206) 24x24 role=RadioButton label="Ellipse Tool (U)"
-#19  (8, 206) 24x24
-HorizontalLayout#9 HorizontalLayout (8, 206) 24x24 layout=HorizontalLayout
-Rectangle#10 Rectangle (12, 206) 16x24
-Icon#9 Icon (12, 210) 16x16 role=Image
-ToggleGroup::item-touch PressArea (8, 206) 24x24
-#20  (8, 206) 24x24
-#21  (6, 156) 0x0
-ToggleGroup#3 ToggleGroup (6, 236) 28x124 role=RadioGroup
-NavigableFrame::nav Navigable (6, 236) 28x124
-ToggleGroup::segments GridLayout (6, 236) 28x124 layout=GridLayout
-ToggleGroup::item-btn Wash (8, 238) 24x24 role=RadioButton label="Rectangle Select (M)"
-#22  (8, 238) 24x24
-HorizontalLayout#10 HorizontalLayout (8, 238) 24x24 layout=HorizontalLayout
-Rectangle#11 Rectangle (12, 238) 16x24
-Icon#10 Icon (12, 242) 16x16 role=Image
-ToggleGroup::item-touch PressArea (8, 238) 24x24
-#23  (8, 238) 24x24
-ToggleGroup::item-btn Wash (8, 262) 24x24 role=RadioButton label="Ellipse Select"
-#24  (8, 262) 24x24
-HorizontalLayout#11 HorizontalLayout (8, 262) 24x24 layout=HorizontalLayout
-Rectangle#12 Rectangle (12, 262) 16x24
-Icon#11 Icon (12, 266) 16x16 role=Image
-ToggleGroup::item-touch PressArea (8, 262) 24x24
-#25  (8, 262) 24x24
-ToggleGroup::item-btn Wash (8, 286) 24x24 role=RadioButton label="Lasso Select (L)"
-#26  (8, 286) 24x24
-HorizontalLayout#12 HorizontalLayout (8, 286) 24x24 layout=HorizontalLayout
-Rectangle#13 Rectangle (12, 286) 16x24
-Icon#12 Icon (12, 290) 16x16 role=Image
-ToggleGroup::item-touch PressArea (8, 286) 24x24
-#27  (8, 286) 24x24
-ToggleGroup::item-btn Wash (8, 310) 24x24 role=RadioButton label="Magic Wand Select (W)"
-#28  (8, 310) 24x24
-HorizontalLayout#13 HorizontalLayout (8, 310) 24x24 layout=HorizontalLayout
-Rectangle#14 Rectangle (12, 310) 16x24
-Icon#13 Icon (12, 314) 16x16 role=Image
-ToggleGroup::item-touch PressArea (8, 310) 24x24
-#29  (8, 310) 24x24
-ToggleGroup::item-btn Wash (8, 334) 24x24 role=RadioButton label="Free Transform (Ctrl+T)"
-#30  (8, 334) 24x24
-HorizontalLayout#14 HorizontalLayout (8, 334) 24x24 layout=HorizontalLayout
-Rectangle#15 Rectangle (12, 334) 16x24
-Icon#14 Icon (12, 338) 16x16 role=Image
-ToggleGroup::item-touch PressArea (8, 334) 24x24
-#31  (8, 334) 24x24
-#32  (6, 236) 0x0
-ToggleGroup#4 ToggleGroup (6, 364) 28x76 role=RadioGroup
-NavigableFrame::nav Navigable (6, 364) 28x76
-ToggleGroup::segments GridLayout (6, 364) 28x76 layout=GridLayout
-ToggleGroup::item-btn Wash (8, 366) 24x24 role=RadioButton label="Eyedropper Tool (I)"
-#33  (8, 366) 24x24
-HorizontalLayout#15 HorizontalLayout (8, 366) 24x24 layout=HorizontalLayout
-Rectangle#16 Rectangle (12, 366) 16x24
-Icon#15 Icon (12, 370) 16x16 role=Image
-ToggleGroup::item-touch PressArea (8, 366) 24x24
-#34  (8, 366) 24x24
-ToggleGroup::item-btn Wash (8, 390) 24x24 role=RadioButton label="Hand / Pan Tool (Hold Space)"
-#35  (8, 390) 24x24
-HorizontalLayout#16 HorizontalLayout (8, 390) 24x24 layout=HorizontalLayout
-Rectangle#17 Rectangle (12, 390) 16x24
-Icon#16 Icon (12, 394) 16x16 role=Image
-ToggleGroup::item-touch PressArea (8, 390) 24x24
-#36  (8, 390) 24x24
-ToggleGroup::item-btn Wash (8, 414) 24x24 role=RadioButton label="Zoom Tool (Z)"
-#37  (8, 414) 24x24
-HorizontalLayout#17 HorizontalLayout (8, 414) 24x24 layout=HorizontalLayout
-Rectangle#18 Rectangle (12, 414) 16x24
-Icon#17 Icon (12, 418) 16x16 role=Image
-ToggleGroup::item-touch PressArea (8, 414) 24x24
-#38  (8, 414) 24x24
-#39  (6, 364) 0x0
-Separator#1 Separator (4, 442) 32x1
-Rectangle#19 Rectangle (4, 445) 32x34
-Rectangle#20 Rectangle (15, 456) 19x19
-PressArea#1 PressArea (15, 456) 19x19
-Rectangle#21 Rectangle (5, 446) 19x19
-PressArea#2 PressArea (5, 446) 19x19
-Rectangle#22 Rectangle (25, 445) 11x11
-Icon#18 Icon (25, 445) 11x11 role=Image
-TouchArea#1 TouchArea (25, 445) 11x11
-Rectangle#23 Rectangle (4, 481) 32x18
-#40  (4, 481) 32x18
-Rectangle#24 Rectangle (6, 483) 6x6
-Rectangle#25 Rectangle (18, 483) 6x6
-Rectangle#26 Rectangle (12, 489) 6x6
-Rectangle#27 Rectangle (24, 489) 6x6
-PressArea#3 PressArea (4, 481) 32x18
+ToolStrip#1 ToolStrip (0, 0) 36x680
+VerticalLayout#1 VerticalLayout (0, 0) 36x680 layout=VerticalLayout
+Flickable#1 Flickable (0, 4) 36x436
+#1  (0, 4) 36x436
+ToolStrip::column-tools HorizontalLayout (0, 4) 36x436 layout=HorizontalLayout
+VerticalLayout#2 VerticalLayout (4, 4) 28x436 layout=VerticalLayout
+ToolGroup#1 ToolGroup (4, 4) 28x148 role=RadioGroup
+NavigableFrame::nav Navigable (4, 4) 28x148
+ToggleGroup::raised Raised (6, 6) 24x24
+ToggleGroup::segments GridLayout (4, 4) 28x148 layout=GridLayout
+ToggleGroup::item-btn Wash (6, 6) 24x24 role=RadioButton label="Pen Tool (P)"
+#2  (6, 6) 24x24
+HorizontalLayout#1 HorizontalLayout (6, 6) 24x24 layout=HorizontalLayout
+Rectangle#1 Rectangle (10, 6) 16x24
+Icon#1 Icon (10, 10) 16x16 role=Image
+ToggleGroup::item-touch PressArea (6, 6) 24x24
+#3  (6, 6) 24x24
+ToggleGroup::item-btn Wash (6, 30) 24x24 role=RadioButton label="Pencil Tool"
+#4  (6, 30) 24x24
+HorizontalLayout#2 HorizontalLayout (6, 30) 24x24 layout=HorizontalLayout
+Rectangle#2 Rectangle (10, 30) 16x24
+Icon#2 Icon (10, 34) 16x16 role=Image
+ToggleGroup::item-touch PressArea (6, 30) 24x24
+#5  (6, 30) 24x24
+ToggleGroup::item-btn Wash (6, 54) 24x24 role=RadioButton label="Brush Tool (B)"
+#6  (6, 54) 24x24
+HorizontalLayout#3 HorizontalLayout (6, 54) 24x24 layout=HorizontalLayout
+Rectangle#3 Rectangle (10, 54) 16x24
+Icon#3 Icon (10, 58) 16x16 role=Image
+ToggleGroup::item-touch PressArea (6, 54) 24x24
+#7  (6, 54) 24x24
+ToggleGroup::item-btn Wash (6, 78) 24x24 role=RadioButton label="Airbrush Tool"
+#8  (6, 78) 24x24
+HorizontalLayout#4 HorizontalLayout (6, 78) 24x24 layout=HorizontalLayout
+Rectangle#4 Rectangle (10, 78) 16x24
+Icon#4 Icon (10, 82) 16x16 role=Image
+ToggleGroup::item-touch PressArea (6, 78) 24x24
+#9  (6, 78) 24x24
+ToggleGroup::item-btn Wash (6, 102) 24x24 role=RadioButton label="Eraser Tool (E)"
+#10  (6, 102) 24x24
+HorizontalLayout#5 HorizontalLayout (6, 102) 24x24 layout=HorizontalLayout
+Rectangle#5 Rectangle (10, 102) 16x24
+Icon#5 Icon (10, 106) 16x16 role=Image
+ToggleGroup::item-touch PressArea (6, 102) 24x24
+#11  (6, 102) 24x24
+ToggleGroup::item-btn Wash (6, 126) 24x24 role=RadioButton label="Fill / Bucket Tool (G)"
+#12  (6, 126) 24x24
+HorizontalLayout#6 HorizontalLayout (6, 126) 24x24 layout=HorizontalLayout
+Rectangle#6 Rectangle (10, 126) 16x24
+Icon#6 Icon (10, 130) 16x16 role=Image
+ToggleGroup::item-touch PressArea (6, 126) 24x24
+#13  (6, 126) 24x24
+#14  (4, 4) 0x0
+ToolGroup#2 ToolGroup (4, 156) 28x76 role=RadioGroup
+NavigableFrame::nav Navigable (4, 156) 28x76
+ToggleGroup::segments GridLayout (4, 156) 28x76 layout=GridLayout
+ToggleGroup::item-btn Wash (6, 158) 24x24 role=RadioButton label="Line Tool (U)"
+#15  (6, 158) 24x24
+HorizontalLayout#7 HorizontalLayout (6, 158) 24x24 layout=HorizontalLayout
+Rectangle#7 Rectangle (10, 158) 16x24
+Icon#7 Icon (10, 162) 16x16 role=Image
+ToggleGroup::item-touch PressArea (6, 158) 24x24
+#16  (6, 158) 24x24
+ToggleGroup::item-btn Wash (6, 182) 24x24 role=RadioButton label="Rectangle Tool (U)"
+#17  (6, 182) 24x24
+HorizontalLayout#8 HorizontalLayout (6, 182) 24x24 layout=HorizontalLayout
+Rectangle#8 Rectangle (10, 182) 16x24
+Icon#8 Icon (10, 186) 16x16 role=Image
+ToggleGroup::item-touch PressArea (6, 182) 24x24
+#18  (6, 182) 24x24
+ToggleGroup::item-btn Wash (6, 206) 24x24 role=RadioButton label="Ellipse Tool (U)"
+#19  (6, 206) 24x24
+HorizontalLayout#9 HorizontalLayout (6, 206) 24x24 layout=HorizontalLayout
+Rectangle#9 Rectangle (10, 206) 16x24
+Icon#9 Icon (10, 210) 16x16 role=Image
+ToggleGroup::item-touch PressArea (6, 206) 24x24
+#20  (6, 206) 24x24
+#21  (4, 156) 0x0
+ToolGroup#3 ToolGroup (4, 236) 28x124 role=RadioGroup
+NavigableFrame::nav Navigable (4, 236) 28x124
+ToggleGroup::segments GridLayout (4, 236) 28x124 layout=GridLayout
+ToggleGroup::item-btn Wash (6, 238) 24x24 role=RadioButton label="Rectangle Select (M)"
+#22  (6, 238) 24x24
+HorizontalLayout#10 HorizontalLayout (6, 238) 24x24 layout=HorizontalLayout
+Rectangle#10 Rectangle (10, 238) 16x24
+Icon#10 Icon (10, 242) 16x16 role=Image
+ToggleGroup::item-touch PressArea (6, 238) 24x24
+#23  (6, 238) 24x24
+ToggleGroup::item-btn Wash (6, 262) 24x24 role=RadioButton label="Ellipse Select"
+#24  (6, 262) 24x24
+HorizontalLayout#11 HorizontalLayout (6, 262) 24x24 layout=HorizontalLayout
+Rectangle#11 Rectangle (10, 262) 16x24
+Icon#11 Icon (10, 266) 16x16 role=Image
+ToggleGroup::item-touch PressArea (6, 262) 24x24
+#25  (6, 262) 24x24
+ToggleGroup::item-btn Wash (6, 286) 24x24 role=RadioButton label="Lasso Select (L)"
+#26  (6, 286) 24x24
+HorizontalLayout#12 HorizontalLayout (6, 286) 24x24 layout=HorizontalLayout
+Rectangle#12 Rectangle (10, 286) 16x24
+Icon#12 Icon (10, 290) 16x16 role=Image
+ToggleGroup::item-touch PressArea (6, 286) 24x24
+#27  (6, 286) 24x24
+ToggleGroup::item-btn Wash (6, 310) 24x24 role=RadioButton label="Magic Wand Select (W)"
+#28  (6, 310) 24x24
+HorizontalLayout#13 HorizontalLayout (6, 310) 24x24 layout=HorizontalLayout
+Rectangle#13 Rectangle (10, 310) 16x24
+Icon#13 Icon (10, 314) 16x16 role=Image
+ToggleGroup::item-touch PressArea (6, 310) 24x24
+#29  (6, 310) 24x24
+ToggleGroup::item-btn Wash (6, 334) 24x24 role=RadioButton label="Free Transform (Ctrl+T)"
+#30  (6, 334) 24x24
+HorizontalLayout#14 HorizontalLayout (6, 334) 24x24 layout=HorizontalLayout
+Rectangle#14 Rectangle (10, 334) 16x24
+Icon#14 Icon (10, 338) 16x16 role=Image
+ToggleGroup::item-touch PressArea (6, 334) 24x24
+#31  (6, 334) 24x24
+#32  (4, 236) 0x0
+ToolGroup#4 ToolGroup (4, 364) 28x76 role=RadioGroup
+NavigableFrame::nav Navigable (4, 364) 28x76
+ToggleGroup::segments GridLayout (4, 364) 28x76 layout=GridLayout
+ToggleGroup::item-btn Wash (6, 366) 24x24 role=RadioButton label="Eyedropper Tool (I)"
+#33  (6, 366) 24x24
+HorizontalLayout#15 HorizontalLayout (6, 366) 24x24 layout=HorizontalLayout
+Rectangle#15 Rectangle (10, 366) 16x24
+Icon#15 Icon (10, 370) 16x16 role=Image
+ToggleGroup::item-touch PressArea (6, 366) 24x24
+#34  (6, 366) 24x24
+ToggleGroup::item-btn Wash (6, 390) 24x24 role=RadioButton label="Hand / Pan Tool (Hold Space)"
+#35  (6, 390) 24x24
+HorizontalLayout#16 HorizontalLayout (6, 390) 24x24 layout=HorizontalLayout
+Rectangle#16 Rectangle (10, 390) 16x24
+Icon#16 Icon (10, 394) 16x16 role=Image
+ToggleGroup::item-touch PressArea (6, 390) 24x24
+#36  (6, 390) 24x24
+ToggleGroup::item-btn Wash (6, 414) 24x24 role=RadioButton label="Zoom Tool (Z)"
+#37  (6, 414) 24x24
+HorizontalLayout#17 HorizontalLayout (6, 414) 24x24 layout=HorizontalLayout
+Rectangle#17 Rectangle (10, 414) 16x24
+Icon#17 Icon (10, 418) 16x16 role=Image
+ToggleGroup::item-touch PressArea (6, 414) 24x24
+#38  (6, 414) 24x24
+#39  (4, 364) 0x0
+Separator#1 Separator (0, 442) 36x1
+HorizontalLayout#18 HorizontalLayout (0, 445) 36x54 layout=HorizontalLayout
+VerticalLayout#3 VerticalLayout (2, 445) 32x54 layout=VerticalLayout
+ColorStack#1 ColorStack (2, 445) 32x34
+Rectangle#18 Rectangle (13, 456) 19x19
+PressArea#1 PressArea (13, 456) 19x19
+Rectangle#19 Rectangle (3, 446) 19x19
+PressArea#2 PressArea (3, 446) 19x19
+Rectangle#20 Rectangle (23, 445) 11x11
+Icon#18 Icon (23, 445) 11x11 role=Image
+TouchArea#1 TouchArea (23, 445) 11x11
+TransparentChip#1 TransparentChip (2, 481) 32x18
+#40  (2, 481) 32x18
+Rectangle#21 Rectangle (4, 483) 6x6
+Rectangle#22 Rectangle (16, 483) 6x6
+Rectangle#23 Rectangle (10, 489) 6x6
+Rectangle#24 Rectangle (22, 489) 6x6
+PressArea#3 PressArea (2, 481) 32x18
 focus order: NavigableFrame::nav

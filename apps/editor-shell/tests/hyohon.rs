@@ -7,20 +7,21 @@ use std::path::PathBuf;
 
 use origiri_appearance::NamedToken;
 use origiri_hyohon::{Condition, Hyohon, Interaction, Matrix, Scale, Stage, Value, observe};
-use origiri_theme::{Environment, Mode, ThemeSettings};
+use origiri_theme::palette::presets::origiri;
+use origiri_theme::{ColorScheme, Environment, Look, ThemeSettings};
 use slint::{Brush, Color};
 
-/// The default Origiri look in one mode, pushed onto the specimen's exported
+/// The default Origiri look, light or dark, pushed onto the specimen's exported
 /// `Tokens`.
 struct OrigiriTheme {
-    mode: Mode,
+    color_scheme: ColorScheme,
 }
 
 impl OrigiriTheme {
     fn light_and_dark() -> [OrigiriTheme; 2] {
         [
-            OrigiriTheme { mode: Mode::Dark },
-            OrigiriTheme { mode: Mode::Light },
+            OrigiriTheme { color_scheme: ColorScheme::Dark },
+            OrigiriTheme { color_scheme: ColorScheme::Light },
         ]
     }
 }
@@ -28,17 +29,16 @@ impl OrigiriTheme {
 impl Condition for OrigiriTheme {
     /// Names the golden files (`@dark`, `@light`).
     fn label(&self) -> String {
-        match self.mode {
-            Mode::Dark => "dark",
-            Mode::Light => "light",
-            Mode::System => "system",
+        match self.color_scheme {
+            ColorScheme::Dark => "dark",
+            ColorScheme::Light => "light",
         }
         .to_string()
     }
 
     fn prepare(&self, stage: &mut Stage) -> Result<(), String> {
         let settings = ThemeSettings {
-            mode: self.mode,
+            look: Look::Fixed(origiri(self.color_scheme).into()),
             ..ThemeSettings::default()
         };
         let resolved = origiri_theme::resolve(&settings, &Environment::default());

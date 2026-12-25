@@ -22,7 +22,7 @@ use ilo_paint_shell::{
     ShortcutKeyGroupItem, Shortcuts, TabItem, picker_menu_entries,
 };
 use ilo_paint_state::{
-    ActiveColorSlot, ColorHistory, AppPaths, CanvasEvent, Keymap, NewCanvas, SETTINGS_VIEW, Settings, ShortcutAction, ToolId,
+    ActiveColorSlot, ColorHistory, AppPaths, CanvasEvent, Keymap, NewCanvas, SETTINGS_SIZE, SETTINGS_VIEW, Settings, ShortcutAction, ToolId,
     default_panes,
 };
 use laminis_brush::{
@@ -38,7 +38,7 @@ use laminis_canvas::{
 };
 use laminis_tablet::{StylusButton, TabletEvent, TabletManager};
 use origiri_panes::layout::Rect;
-use origiri_panes::workspace::{PaneEvent, Panes};
+use origiri_panes::workspace::{PaneLock, Panes};
 use origiri_workspace::Workspace;
 use origiri_shortcuts::{
     InputSource, KeyStroke, Modifiers, SearchFilter, SearchQuery, TriggerMode, is_modifier_only,
@@ -532,6 +532,18 @@ impl CanvasGpu {
         });
     }
 
+    fn show_symmetry(&mut self, app_weak: &slint::Weak<AppWindow>) {
+        self.sync_guides_ui(app_weak);
+        self.needs_redraw = true;
+        set_status(app_weak, format!("Symmetry Ruler: {}", self.canvas.guides.symmetry.label()));
+    }
+
+    fn show_perspective(&mut self, app_weak: &slint::Weak<AppWindow>) {
+        self.sync_guides_ui(app_weak);
+        self.needs_redraw = true;
+        set_status(app_weak, format!("Perspective Ruler: {}", self.canvas.guides.perspective.label()));
+    }
+
     fn sync_guides_ui(&self, app_weak: &slint::Weak<AppWindow>) {
         let g = self.canvas.guides;
         let shape_filled = self.shape_filled;
@@ -542,10 +554,12 @@ impl CanvasGpu {
                 app.set_grid_spacing(g.grid.spacing_px);
                 app.set_grid_subdivisions(g.grid.subdivisions as f32);
                 app.set_grid_snap(g.grid.snap);
+                app.set_symmetry_enabled(g.symmetry.enabled);
                 app.set_symmetry_mode(g.symmetry.mode.as_str().into());
                 app.set_symmetry_center_x(g.symmetry.center.x * 100.0);
                 app.set_symmetry_center_y(g.symmetry.center.y * 100.0);
                 app.set_symmetry_radial_count(g.symmetry.radial_count as f32);
+                app.set_perspective_enabled(g.perspective.enabled);
                 app.set_perspective_mode(g.perspective.mode.as_str().into());
                 app.set_perspective_horizon_y(g.perspective.horizon_y * 100.0);
                 app.set_perspective_vp1_x(g.perspective.vp1_x * 100.0);
@@ -1556,7 +1570,6 @@ fn main() -> Result<()> {
         workspace.on_shown(move |panes| {
             *canvas_rect.borrow_mut() = panes.view_area("canvas").unwrap_or(Rect::new(0.0, 0.0, -1.0, -1.0));
             if let Some(app) = aw.upgrade() {
-                app.set_settings_fill(panes.visit().is_some());
                 let has_settings = panes.has_view(SETTINGS_VIEW);
                 if had_settings.replace(has_settings) && !has_settings {
                     settings::leave(&app);
@@ -2523,18 +2536,19 @@ fn main() -> Result<()> {
                                 cg.needs_redraw = true;
                             }
                             CanvasEvent::SetSymmetryMode { mode } => {
-                                let m = SymmetryMode::from_str_id(&mode);
-                                cg.canvas.guides.symmetry.mode = m;
+                                if let Some(mode) = SymmetryMode::from_str_id(&mode) {
+                                    cg.canvas.guides.symmetry.mode = mode;
+                                }
                                 cg.sync_guides_ui(&notifier_app);
                                 cg.needs_redraw = true;
-                                set_status(&notifier_app, &format!("Symmetry Ruler: {}", m.label()));
+                            }
+                            CanvasEvent::SetSymmetryEnabled { enabled } => {
+                                cg.canvas.guides.symmetry.enabled = enabled;
+                                cg.show_symmetry(&notifier_app);
                             }
                             CanvasEvent::CycleSymmetryMode => {
-                                let next = cg.canvas.guides.symmetry.mode.next();
-                                cg.canvas.guides.symmetry.mode = next;
-                                cg.sync_guides_ui(&notifier_app);
-                                cg.needs_redraw = true;
-                                set_status(&notifier_app, &format!("Symmetry Ruler: {}", next.label()));
+                                cg.canvas.guides.symmetry.cycle();
+                                cg.show_symmetry(&notifier_app);
                             }
                             CanvasEvent::SetSymmetryParams { center_x, center_y, radial_count } => {
                                 cg.canvas.guides.symmetry.center =
@@ -2543,42 +2557,19 @@ fn main() -> Result<()> {
                                 cg.needs_redraw = true;
                             }
                             CanvasEvent::SetPerspectiveMode { mode } => {
-                                let prev = cg.canvas.guides.perspective.mode;
-                                let next = PerspectiveMode::from_str_id(&mode);
-                                cg.canvas.guides.perspective.mode = next;
-                                if next == PerspectiveMode::OnePoint && prev == PerspectiveMode::Off {
-                                    cg.canvas.guides.perspective.vp1_x = 0.5;
-                                } else if next == PerspectiveMode::TwoPoint
-                                    && (cg.canvas.guides.perspective.vp1_x - 0.5).abs() < 0.05
-                                {
-                                    cg.canvas.guides.perspective.vp1_x = 0.15;
-                                    cg.canvas.guides.perspective.vp2_x = 0.85;
+                                if let Some(mode) = PerspectiveMode::from_str_id(&mode) {
+                                    cg.canvas.guides.perspective.set_mode(mode);
                                 }
                                 cg.sync_guides_ui(&notifier_app);
                                 cg.needs_redraw = true;
-                                set_status(
-                                    &notifier_app,
-                                    &format!("Perspective Ruler: {}", next.label()),
-                                );
+                            }
+                            CanvasEvent::SetPerspectiveEnabled { enabled } => {
+                                cg.canvas.guides.perspective.enabled = enabled;
+                                cg.show_perspective(&notifier_app);
                             }
                             CanvasEvent::CyclePerspectiveMode => {
-                                let prev = cg.canvas.guides.perspective.mode;
-                                let next = prev.next();
-                                cg.canvas.guides.perspective.mode = next;
-                                if next == PerspectiveMode::OnePoint && prev == PerspectiveMode::Off {
-                                    cg.canvas.guides.perspective.vp1_x = 0.5;
-                                } else if next == PerspectiveMode::TwoPoint
-                                    && (cg.canvas.guides.perspective.vp1_x - 0.5).abs() < 0.05
-                                {
-                                    cg.canvas.guides.perspective.vp1_x = 0.15;
-                                    cg.canvas.guides.perspective.vp2_x = 0.85;
-                                }
-                                cg.sync_guides_ui(&notifier_app);
-                                cg.needs_redraw = true;
-                                set_status(
-                                    &notifier_app,
-                                    &format!("Perspective Ruler: {}", next.label()),
-                                );
+                                cg.canvas.guides.perspective.cycle();
+                                cg.show_perspective(&notifier_app);
                             }
                             CanvasEvent::SetPerspectiveParams { horizon_y, vp1_x, vp2_x, snap } => {
                                 cg.canvas.guides.perspective.horizon_y = horizon_y.clamp(0.05, 0.95);
@@ -3165,17 +3156,7 @@ fn main() -> Result<()> {
             {
                 app.global::<AppSettings>().set_section(section);
             }
-            workspace.update(|panes| panes.open_view(SETTINGS_VIEW));
-        });
-    }
-
-    {
-        let workspace = workspace.clone();
-        app.on_settings_closed(move || {
-            let visit = workspace.panes().visit();
-            if let Some(pane) = visit {
-                workspace.apply(PaneEvent::ClosePane { pane, group: None });
-            }
+            workspace.open_view(SETTINGS_VIEW, SETTINGS_SIZE);
         });
     }
 
@@ -3187,6 +3168,18 @@ fn main() -> Result<()> {
             if let Some(app) = aw.upgrade() {
                 app.set_status_message("Workspace reset to default layout".into());
             }
+        });
+    }
+
+    {
+        let workspace = workspace.clone();
+        app.on_pane_lock_requested(move |lock| {
+            let lock = match lock.as_str() {
+                "layout" => PaneLock::Layout,
+                "size" => PaneLock::LayoutAndSize,
+                _ => PaneLock::None,
+            };
+            workspace.update(|panes| panes.set_lock(lock));
         });
     }
 
@@ -4611,6 +4604,12 @@ fn main() -> Result<()> {
 
     let ev = canvas_events.clone();
     let aw = app.as_weak();
+    app.on_symmetry_toggled(move |enabled| {
+        push_ev!(ev, aw, CanvasEvent::SetSymmetryEnabled { enabled });
+    });
+
+    let ev = canvas_events.clone();
+    let aw = app.as_weak();
     app.on_symmetry_cycle_requested(move || {
         push_ev!(ev, aw, CanvasEvent::CycleSymmetryMode);
     });
@@ -4639,6 +4638,12 @@ fn main() -> Result<()> {
                 mode: mode.to_string()
             }
         );
+    });
+
+    let ev = canvas_events.clone();
+    let aw = app.as_weak();
+    app.on_perspective_toggled(move |enabled| {
+        push_ev!(ev, aw, CanvasEvent::SetPerspectiveEnabled { enabled });
     });
 
     let ev = canvas_events.clone();

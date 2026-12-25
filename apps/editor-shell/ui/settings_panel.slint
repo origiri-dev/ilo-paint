@@ -1,7 +1,7 @@
 import { AdaptiveToggleGroup, NumberInput, ToggleItem } from "@origiri/widgets.slint";
 import { TablerIcons } from "@origiri-icons/icons.slint";
 import {
-    AccentPicker, LookOption, LookPicker, SettingGroup, SettingRow, SettingsFrame, SettingsPage, SettingsPages,
+    AccentPicker, LookFamily, LookSettings, SettingGroup, SettingRow, SettingsFrame, SettingsPage, SettingsPages,
 } from "@origiri-settings/settings.slint";
 import { ShortcutSettings } from "shortcut_settings.slint";
 
@@ -11,10 +11,13 @@ export global AppSettings {
     in-out property <string> section: "appearance";
 
     // Appearance. The names are those of `origiri_settings::ThemeChoice`.
-    in property <[LookOption]> looks: [];
+    in property <[LookFamily]> look-families: [];
     in property <[color]> accent-swatches: [];
+    in property <bool> system-has-colors: true;
     in-out property <string> look;
-    in-out property <string> mode;
+    in-out property <string> look-fixed;
+    in-out property <string> look-light;
+    in-out property <string> look-dark;
     in-out property <string> accent;
     in-out property <color> accent-color;
     in-out property <string> corner-radius;
@@ -31,6 +34,15 @@ export global AppSettings {
     in-out property <string> canvas-blend-space: "srgb";
 
     in-out property <float> autosave-minutes: 1;
+
+    // How the color palette and the color history are laid out, changed in
+    // their panes: `by` "columns" or "size".
+    in-out property <string> palette-by: "size";
+    in-out property <float> palette-columns: 8;
+    in-out property <float> palette-size: 24;
+    in-out property <string> history-by: "size";
+    in-out property <float> history-columns: 8;
+    in-out property <float> history-size: 24;
 
     // The user changed something.
     callback changed-by-user();
@@ -53,32 +65,25 @@ component ChoiceRow inherits SettingRow {
 export component SettingsPanel inherits SettingsFrame {
     current <=> AppSettings.section;
     sections: [
-        { id: "appearance", title: "Appearance", icon: TablerIcons.palette },
-        { id: "canvas", title: "Canvas", icon: TablerIcons.photo },
-        { id: "shortcuts", title: "Shortcuts", icon: TablerIcons.keyboard, is-view: true },
+        { id: "appearance", title: "Appearance", icon: TablerIcons.palette, has-icon: true },
+        { id: "canvas", title: "Canvas", icon: TablerIcons.photo, has-icon: true },
+        { id: "shortcuts", title: "Shortcuts", icon: TablerIcons.keyboard, has-icon: true },
     ];
+    view: "shortcuts";
     picked => { AppSettings.section-picked(); }
 
     if root.shows-pages: SettingsPages {
         if root.shows("appearance"): SettingsPage {
             title: "Appearance";
 
-            SettingRow {
-                label: "Theme";
-                keywords: "look color scheme palette";
-
-                LookPicker {
-                    looks: AppSettings.looks;
-                    selected-id <=> AppSettings.look;
-                    selected => { AppSettings.changed-by-user(); }
-                }
-            }
-
-            ChoiceRow {
-                label: "Mode";
-                keywords: "light dark brightness";
-                items: [{ id: "system", label: "System" }, { id: "light", label: "Light" }, { id: "dark", label: "Dark" }];
-                value <=> AppSettings.mode;
+            LookSettings {
+                families: AppSettings.look-families;
+                system-has-colors: AppSettings.system-has-colors;
+                look <=> AppSettings.look;
+                fixed <=> AppSettings.look-fixed;
+                light <=> AppSettings.look-light;
+                dark <=> AppSettings.look-dark;
+                changed-by-user => { AppSettings.changed-by-user(); }
             }
 
             SettingRow {
@@ -247,7 +252,7 @@ export component SettingsPanel inherits SettingsFrame {
         }
     }
 
-    if root.shows-view("shortcuts"): ShortcutSettings {
+    if root.shows-view: ShortcutSettings {
         width: 100%;
         height: 100%;
     }

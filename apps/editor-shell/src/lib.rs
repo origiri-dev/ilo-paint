@@ -5,7 +5,7 @@ pub mod theme;
 use slint::SharedString;
 
 slint::include_modules!();
-origiri_workspace::pane_window!(AppWindow);
+origiri_workspace::pane_window!(AppWindow, |window, view| window.global::<MenuIcons>().invoke_view(view.into()));
 
 /// Builds `MenuEntry` items for `PaneHost.picker-items` from a `ViewRegistry`.
 pub fn picker_menu_entries(

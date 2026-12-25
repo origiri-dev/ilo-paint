@@ -17,6 +17,7 @@ Caption#1 Caption (4, 36) 200x28 label="Opacity (%): 100"
 Rectangle#3 Rectangle (4, 36) 200x28
 #3  (4, 36) 200x28
 Caption#2 Caption (4, 36) 200x28 label="Opacity (%): 100"
+Rectangle#4 Rectangle (4, 36) 200x28
 ValueSlider::scrub Scrubbable (4, 36) 200x28
 Scrubbable::touch TouchArea (4, 36) 200x28
 #4  (4, 36) 0x0
@@ -49,7 +50,7 @@ Pressable::touch TouchArea (91, 68) 26x26
 ToggleIconButton::glyph Icon (97, 74) 14x14 role=Image
 #11  (91, 68) 26x26
 #12  (91, 68) 0x0
-Rectangle#4 Rectangle (120, 68) 0x26
+Rectangle#5 Rectangle (120, 68) 0x26
 ActionIconButton#1 ActionIconButton (123, 68) 26x26 role=Button label="Rename Layer"
 ActionIconButton::frame PressableWash (123, 68) 26x26
 PressableWash::press Pressable (123, 68) 26x26
@@ -80,12 +81,12 @@ HorizontalLayout#4 HorizontalLayout (4, 103) 200x32 layout=HorizontalLayout
 VerticalLayout#6 VerticalLayout (8, 103) 24x32 layout=VerticalLayout
 ReorderHandle#1 ReorderHandle (8, 107) 24x24
 Grip#1 Grip (17, 114) 6x10
-Rectangle#5 Rectangle (17, 114) 2x2
-Rectangle#6 Rectangle (21, 114) 2x2
-Rectangle#7 Rectangle (17, 118) 2x2
-Rectangle#8 Rectangle (21, 118) 2x2
-Rectangle#9 Rectangle (17, 122) 2x2
-Rectangle#10 Rectangle (21, 122) 2x2
+Rectangle#6 Rectangle (17, 114) 2x2
+Rectangle#7 Rectangle (21, 114) 2x2
+Rectangle#8 Rectangle (17, 118) 2x2
+Rectangle#9 Rectangle (21, 118) 2x2
+Rectangle#10 Rectangle (17, 122) 2x2
+Rectangle#11 Rectangle (21, 122) 2x2
 VerticalLayout#7 VerticalLayout (36, 103) 24x32 layout=VerticalLayout
 ActionIconButton#3 ActionIconButton (36, 107) 24x24 role=Button label="Hide layer"
 ActionIconButton::frame PressableWash (36, 107) 24x24
@@ -117,12 +118,12 @@ HorizontalLayout#5 HorizontalLayout (4, 137) 200x32 layout=HorizontalLayout
 VerticalLayout#11 VerticalLayout (22, 137) 24x32 layout=VerticalLayout
 ReorderHandle#2 ReorderHandle (22, 141) 24x24
 Grip#2 Grip (31, 148) 6x10
-Rectangle#11 Rectangle (31, 148) 2x2
-Rectangle#12 Rectangle (35, 148) 2x2
-Rectangle#13 Rectangle (31, 152) 2x2
-Rectangle#14 Rectangle (35, 152) 2x2
-Rectangle#15 Rectangle (31, 156) 2x2
-Rectangle#16 Rectangle (35, 156) 2x2
+Rectangle#12 Rectangle (31, 148) 2x2
+Rectangle#13 Rectangle (35, 148) 2x2
+Rectangle#14 Rectangle (31, 152) 2x2
+Rectangle#15 Rectangle (35, 152) 2x2
+Rectangle#16 Rectangle (31, 156) 2x2
+Rectangle#17 Rectangle (35, 156) 2x2
 VerticalLayout#12 VerticalLayout (50, 137) 24x32 layout=VerticalLayout
 ActionIconButton#5 ActionIconButton (50, 141) 24x24 role=Button label="Hide layer"
 ActionIconButton::frame PressableWash (50, 141) 24x24
@@ -147,12 +148,12 @@ HorizontalLayout#6 HorizontalLayout (4, 171) 200x32 layout=HorizontalLayout
 VerticalLayout#15 VerticalLayout (8, 171) 24x32 layout=VerticalLayout
 ReorderHandle#3 ReorderHandle (8, 175) 24x24
 Grip#3 Grip (17, 182) 6x10
-Rectangle#17 Rectangle (17, 182) 2x2
-Rectangle#18 Rectangle (21, 182) 2x2
-Rectangle#19 Rectangle (17, 186) 2x2
-Rectangle#20 Rectangle (21, 186) 2x2
-Rectangle#21 Rectangle (17, 190) 2x2
-Rectangle#22 Rectangle (21, 190) 2x2
+Rectangle#18 Rectangle (17, 182) 2x2
+Rectangle#19 Rectangle (21, 182) 2x2
+Rectangle#20 Rectangle (17, 186) 2x2
+Rectangle#21 Rectangle (21, 186) 2x2
+Rectangle#22 Rectangle (17, 190) 2x2
+Rectangle#23 Rectangle (21, 190) 2x2
 VerticalLayout#16 VerticalLayout (36, 171) 24x32 layout=VerticalLayout
 ActionIconButton#6 ActionIconButton (36, 175) 24x24 role=Button label="Hide layer"
 ActionIconButton::frame PressableWash (36, 175) 24x24
@@ -205,7 +206,7 @@ Pressable::touch TouchArea (120, 430) 26x26
 ActionIconButton::glyph Icon (126, 436) 15x15 role=Image
 #40  (120, 430) 26x26
 #41  (120, 430) 0x0
-Rectangle#23 Rectangle (149, 430) 0x26
+Rectangle#24 Rectangle (149, 430) 0x26
 ActionIconButton#12 ActionIconButton (152, 430) 26x26 role=Button label="Delete Layer"
 ActionIconButton::frame PressableWash (152, 430) 26x26
 PressableWash::press Pressable (152, 430) 26x26

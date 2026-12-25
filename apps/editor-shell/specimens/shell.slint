@@ -17,7 +17,36 @@ export component ToolStripSpecimen inherits Window {
     ToolStrip {
         x: 0px;
         y: 0px;
+        width: Tokens.bar-height;
         height: parent.height;
+    }
+}
+
+export component ToolStripTwoColumns inherits Window {
+    preferred-width: 200px;
+    preferred-height: 480px;
+    background: Tokens.background;
+
+    ToolStrip {
+        x: 0px;
+        y: 0px;
+        width: Tokens.bar-height + Tokens.target-min;
+        height: parent.height;
+        lines: 2;
+    }
+}
+
+export component ToolStripRow inherits Window {
+    preferred-width: 640px;
+    preferred-height: 80px; // room for the tooltips
+    background: Tokens.background;
+
+    ToolStrip {
+        x: 0px;
+        y: 0px;
+        width: parent.width;
+        height: Tokens.bar-height;
+        column: false;
     }
 }
 

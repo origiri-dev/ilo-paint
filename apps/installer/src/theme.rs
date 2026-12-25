@@ -1,6 +1,6 @@
 //! The installer's binding to `origiri-appearance` and the theme it shows.
 
-use origiri_theme::{Accent, BorderWidth, Look, Mode, ThemeSettings};
+use origiri_theme::{Accent, BorderWidth, Look, ThemeSettings};
 
 use crate::Tokens;
 
@@ -17,12 +17,10 @@ pub fn configure_backend() {
         .select();
 }
 
-/// The platform's own look, following the system's mode and accent,
-/// without borders.
+/// What the system shows, with its accent, without borders.
 pub fn native() -> ThemeSettings {
     ThemeSettings {
-        look: Look::Native,
-        mode: Mode::System,
+        look: Look::System,
         accent: Accent::System,
         border_width: Some(BorderWidth::Disabled),
         ..ThemeSettings::default()

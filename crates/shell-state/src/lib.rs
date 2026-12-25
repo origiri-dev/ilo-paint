@@ -19,6 +19,7 @@ use laminis_tablet::TabletEvent;
 use origiri_panes::layout::Rect;
 use origiri_panes::pane_tree::{GroupChild, PaneNode, SplitChild};
 use origiri_panes::registry::{ViewDef, ViewRegistry};
+use origiri_panes::toolbar::ToolbarDirection;
 use origiri_panes::workspace::Panes;
 
 /// Events passed to the 2D canvas GPU engine.
@@ -232,6 +233,9 @@ pub enum CanvasEvent {
     SetSymmetryMode {
         mode: String,
     },
+    SetSymmetryEnabled {
+        enabled: bool,
+    },
     CycleSymmetryMode,
     SetSymmetryParams {
         center_x: f32,
@@ -240,6 +244,9 @@ pub enum CanvasEvent {
     },
     SetPerspectiveMode {
         mode: String,
+    },
+    SetPerspectiveEnabled {
+        enabled: bool,
     },
     CyclePerspectiveMode,
     SetPerspectiveParams {
@@ -358,15 +365,37 @@ pub enum CanvasEvent {
 }
 
 /// Builds the default CLIP STUDIO PAINT-style 3-column 2D illustration workspace:
+/// - Above all: the options; at the left of all: the tools
 /// - Left column: Sub Tools (top) + Tool Property (bottom)
 /// - Center column: Canvas (unobstructed drawing viewport)
 /// - Right column: Color / Navigator tabs, Color Palette / Color History tabs,
 ///   Layers
 pub fn build_pane_tree() -> PaneNode {
     PaneNode::Split {
+        id: Some(40),
+        orientation: "vertical".into(),
+        children: vec![
+            SplitChild {
+                size: 0.0,
+                node: PaneNode::toolbar(41, "Options", "options"),
+            },
+            SplitChild {
+                size: 1.0,
+                node: build_columns(),
+            },
+        ],
+    }
+}
+
+fn build_columns() -> PaneNode {
+    PaneNode::Split {
         id: Some(1),
         orientation: "horizontal".into(),
         children: vec![
+            SplitChild {
+                size: 0.0,
+                node: PaneNode::toolbar(42, "Tools", "tools"),
+            },
             SplitChild {
                 size: 0.19,
                 node: PaneNode::Split {
@@ -375,33 +404,18 @@ pub fn build_pane_tree() -> PaneNode {
                     children: vec![
                         SplitChild {
                             size: 0.44,
-                            node: PaneNode::Pane {
-                                id: 10,
-                                title: "Sub Tools".into(),
-                                view_type: "subtools".into(),
-                                props: serde_json::json!({}),
-                            },
+                            node: PaneNode::pane(10, "Sub Tools", "subtools"),
                         },
                         SplitChild {
                             size: 0.56,
-                            node: PaneNode::Pane {
-                                id: 11,
-                                title: "Tool Property".into(),
-                                view_type: "tool-property".into(),
-                                props: serde_json::json!({}),
-                            },
+                            node: PaneNode::pane(11, "Tool Property", "tool-property"),
                         },
                     ],
                 },
             },
             SplitChild {
                 size: 0.57,
-                node: PaneNode::Pane {
-                    id: 20,
-                    title: "Canvas".into(),
-                    view_type: "canvas".into(),
-                    props: serde_json::json!({}),
-                },
+                node: PaneNode::pane(20, "Canvas", "canvas"),
             },
             SplitChild {
                 size: 0.24,
@@ -410,63 +424,38 @@ pub fn build_pane_tree() -> PaneNode {
                     orientation: "vertical".into(),
                     children: vec![
                         SplitChild {
-                            size: 0.48,
+                            size: 0.45,
                             node: PaneNode::Tabs {
                                 id: 30,
                                 current_index: 0,
                                 children: vec![
                                     GroupChild {
-                                        node: PaneNode::Pane {
-                                            id: 31,
-                                            title: "Color".into(),
-                                            view_type: "color".into(),
-                                            props: serde_json::json!({}),
-                                        },
+                                        node: PaneNode::pane(31, "Color", "color"),
                                     },
                                     GroupChild {
-                                        node: PaneNode::Pane {
-                                            id: 32,
-                                            title: "Navigator".into(),
-                                            view_type: "navigator".into(),
-                                            props: serde_json::json!({}),
-                                        },
+                                        node: PaneNode::pane(32, "Navigator", "navigator"),
                                     },
                                 ],
                             },
                         },
                         SplitChild {
-                            size: 0.17,
+                            size: 0.21,
                             node: PaneNode::Tabs {
                                 id: 34,
                                 current_index: 0,
                                 children: vec![
                                     GroupChild {
-                                        node: PaneNode::Pane {
-                                            id: 35,
-                                            title: "Color Palette".into(),
-                                            view_type: "color-palette".into(),
-                                            props: serde_json::json!({}),
-                                        },
+                                        node: PaneNode::pane(35, "Color Palette", "color-palette"),
                                     },
                                     GroupChild {
-                                        node: PaneNode::Pane {
-                                            id: 36,
-                                            title: "Color History".into(),
-                                            view_type: "color-history".into(),
-                                            props: serde_json::json!({}),
-                                        },
+                                        node: PaneNode::pane(36, "Color History", "color-history"),
                                     },
                                 ],
                             },
                         },
                         SplitChild {
-                            size: 0.35,
-                            node: PaneNode::Pane {
-                                id: 33,
-                                title: "Layers".into(),
-                                view_type: "layers".into(),
-                                props: serde_json::json!({}),
-                            },
+                            size: 0.34,
+                            node: PaneNode::pane(33, "Layers", "layers"),
                         },
                     ],
                 },
@@ -477,6 +466,8 @@ pub fn build_pane_tree() -> PaneNode {
 
 /// The view that shows the settings.
 pub const SETTINGS_VIEW: &str = "settings";
+/// The window it opens in.
+pub const SETTINGS_SIZE: (f32, f32) = (860.0, 680.0);
 
 /// Registered view catalog for Laminis's dockable workspace.
 /// `canvas` is pinned (`ViewDef::fixed`) so it cannot be switched away,
@@ -492,6 +483,9 @@ pub fn laminis_view_registry() -> ViewRegistry {
         ViewDef::new("navigator", "Navigator"),
         ViewDef::new("layers", "Layers"),
         ViewDef::new(SETTINGS_VIEW, "Settings"),
+        // Its labels and fields are to be read along a row.
+        ViewDef::toolbar("options", "Options", ToolbarDirection::Row),
+        ViewDef::toolbar("tools", "Tools", ToolbarDirection::Both).with_lines(2),
     ])
     .expect("laminis view registry is valid")
 }
@@ -579,9 +573,10 @@ mod tests {
     }
 
     #[test]
-    fn the_pen_does_not_reach_a_canvas_out_of_sight() {
+    fn the_settings_open_beside_the_canvas_not_over_it() {
         let mut panes = default_panes();
-        panes.open_view(SETTINGS_VIEW);
-        assert_eq!(panes.view_area("canvas"), None);
+        let canvas = panes.view_area("canvas");
+        assert_ne!(panes.open_view(SETTINGS_VIEW, SETTINGS_SIZE), MAIN);
+        assert_eq!(panes.view_area("canvas"), canvas);
     }
 }

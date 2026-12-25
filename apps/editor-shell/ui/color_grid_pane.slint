@@ -1,11 +1,16 @@
-import { Tokens } from "@origiri/tokens.slint";
-import { ColorGrid } from "@origiri/widgets.slint";
+import { Tokens, Ground } from "@origiri/tokens.slint";
+import { ColorGrid, OptionToggleGroup, ValueSlider } from "@origiri/widgets.slint";
+import { TablerIcons } from "@origiri-icons/icons.slint";
 
 // Colors to paint with, picked with a click: the palette, and the colors
-// painted with before. A wider pane shows more of them side by side.
+// painted with before. They fill the pane to its edges.
 export component ColorGridPane inherits Rectangle {
     in property <[color]> colors: [];
     in property <color> current-color;
+    // "columns" or "size": which of the two below decides.
+    in property <string> by: "size";
+    in property <float> columns: 8;
+    in property <float> size: 24;
     callback color-selected(color);
 
     Flickable {
@@ -13,19 +18,58 @@ export component ColorGridPane inherits Rectangle {
         interactive: false;
         width: 100%;
         height: 100%;
-        content-height: column.preferred-height;
+        content-height: grid.height;
 
-        column := VerticalLayout {
+        grid := ColorGrid {
+            x: 0px;
+            y: 0px;
             width: parent.width;
-            padding: Tokens.spacing-small;
-            alignment: start;
-
-            ColorGrid {
-                colors: root.colors;
-                cell-size: Tokens.target-min;
-                selected-color: root.current-color;
-                picked(i) => { root.color-selected(root.colors[i]); }
-            }
+            flush: true;
+            colors: root.colors;
+            columns: root.by == "columns" ? root.columns : 0;
+            cell-size: root.size * 1px;
+            selected-color: root.current-color;
+            picked(i) => { root.color-selected(root.colors[i]); }
         }
+    }
+}
+
+// How they are laid out, in the pane's header: so many side by side, or as many
+// as fit at a size.
+export component ColorGridOptions inherits OptionToggleGroup {
+    in-out property <string> by <=> root.selected-id;
+    in-out property <float> columns: 8;
+    in-out property <float> size: 24;
+    callback layout-changed();
+
+    icon-only: true;
+    items: [
+        { id: "columns", label: "Columns", icon: TablerIcons.columns-3, has-icon: true },
+        { id: "size", label: "Size", icon: TablerIcons.ruler-2, has-icon: true },
+    ];
+    options-label: "Color grid options";
+    popover-width: 200px;
+    selected => { root.layout-changed(); }
+
+    if root.by == "columns": ValueSlider {
+        ground: Ground.raised;
+        label: "Columns";
+        value <=> root.columns;
+        minimum: 1;
+        maximum: 32;
+        step: 1;
+        decimals: 0;
+        value-changed => { root.layout-changed(); }
+    }
+
+    if root.by != "columns": ValueSlider {
+        ground: Ground.raised;
+        label: "Size (px)";
+        value <=> root.size;
+        minimum: 12;
+        maximum: 96;
+        step: 1;
+        decimals: 0;
+        value-changed => { root.layout-changed(); }
     }
 }

@@ -2,7 +2,7 @@ import { PressArea } from "@origiri/widgets.slint";
 import { Tokens, Ground } from "@origiri/tokens.slint";
 import {
     ActionButton,
-    AdaptiveToggleGroup,
+    ToggleGroup,
     ColorSliders,
     ColorSquare,
     ColorWheel,
@@ -11,6 +11,16 @@ import {
 } from "@origiri/widgets.slint";
 import { TablerIcons } from "@origiri-icons/icons.slint";
 
+// How the color pane shows the color: in the pane's header.
+export component ColorPaneOptions inherits ToggleGroup {
+    icon-only: true;
+    items: [
+        { id: "wheel", label: "Wheel", icon: TablerIcons.circle, has-icon: true },
+        { id: "square", label: "Square", icon: TablerIcons.square, has-icon: true },
+        { id: "sliders", label: "HSV", icon: TablerIcons.adjustments-horizontal, has-icon: true },
+    ];
+}
+
 export component ColorPane inherits Rectangle {
     background: transparent;
 
@@ -18,7 +28,7 @@ export component ColorPane inherits Rectangle {
     in property <color> main-color: #1f1f26;
     in property <color> sub-color: #ffffff;
     in property <string> active-color-slot: "main"; // "main" | "sub" | "transparent"
-    in-out property <string> picker-mode: "wheel"; // "wheel" | "square" | "sliders"
+    in property <string> picker-mode: "wheel"; // "wheel" | "square" | "sliders"
 
     callback color-selected(color);
     callback color-slot-selected(string);
@@ -29,8 +39,8 @@ export component ColorPane inherits Rectangle {
     property <length> picker-min: 120px;
     property <length> picker-width: max(root.picker-min, root.width - 2 * Tokens.spacing-small);
     property <length> picker-room: max(root.picker-min, root.height
-        - mode-switch.height - separator.height - slots.preferred-height
-        - 3 * Tokens.spacing-small - 2 * Tokens.spacing-small);
+        - separator.height - slots.preferred-height
+        - 2 * Tokens.spacing-small - 2 * Tokens.spacing-small);
 
     Flickable {
         // Its controls answer to the press at once; the wheel scrolls.
@@ -45,17 +55,6 @@ export component ColorPane inherits Rectangle {
             padding: Tokens.spacing-small;
             spacing: Tokens.spacing-small;
             alignment: start;
-
-            // Picker mode switcher (Wheel / Square / HSV Sliders)
-            mode-switch := AdaptiveToggleGroup {
-                width: 100%;
-                items: [
-                    { id: "wheel", label: "Wheel" },
-                    { id: "square", label: "Square" },
-                    { id: "sliders", label: "HSV" },
-                ];
-                selected-id <=> root.picker-mode;
-            }
 
             // Active color picker widget
             if root.picker-mode == "wheel": ColorWheel {

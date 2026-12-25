@@ -3,6 +3,8 @@ import {
     ActionButton,
     AdaptiveToggleGroup,
     ButtonEmphasis,
+    LabeledCheckBox,
+    PopoverBody,
     Section,
     SectionLabel,
     ToggleSwitch,
@@ -50,11 +52,13 @@ export component ToolPropertyPane inherits Rectangle {
     in-out property <float> grid-spacing: 64.0;
     in-out property <float> grid-subdivisions: 4.0;
     in-out property <bool> grid-snap: false;
-    in-out property <string> symmetry-mode: "off";
+    in-out property <bool> symmetry-enabled: false;
+    in-out property <string> symmetry-mode: "vertical";
     in-out property <float> symmetry-center-x: 50.0;
     in-out property <float> symmetry-center-y: 50.0;
     in-out property <float> symmetry-radial-count: 6.0;
-    in-out property <string> perspective-mode: "off";
+    in-out property <bool> perspective-enabled: false;
+    in-out property <string> perspective-mode: "one_point";
     in-out property <float> perspective-horizon-y: 45.0;
     in-out property <float> perspective-vp1-x: 50.0;
     in-out property <float> perspective-vp2-x: 85.0;
@@ -101,8 +105,10 @@ export component ToolPropertyPane inherits Rectangle {
     callback shape-filled-toggled(bool);
     callback grid-toggled();
     callback grid-settings-changed(float, int, bool);
+    callback symmetry-toggled(bool);
     callback symmetry-mode-changed(string);
     callback symmetry-params-changed(float, float, int);
+    callback perspective-toggled(bool);
     callback perspective-mode-changed(string);
     callback perspective-params-changed(float, float, float, bool);
 
@@ -538,110 +544,122 @@ export component ToolPropertyPane inherits Rectangle {
                     }
                 }
 
-                SectionLabel {
+                LabeledCheckBox {
                     text: "Symmetry Ruler (Shift+Y)";
+                    checked <=> root.symmetry-enabled;
+                    toggled(on) => { root.symmetry-toggled(on); }
                 }
 
-                AdaptiveToggleGroup {
-                    width: 100%;
-                    items: [
-                        { id: "off", label: "Off" },
-                        { id: "vertical", label: "Vert" },
-                        { id: "horizontal", label: "Horiz" },
-                        { id: "quadrant", label: "4-Way" },
-                        { id: "radial", label: "Radial" },
-                    ];
-                    selected-id <=> root.symmetry-mode;
-                    selected(id) => { root.symmetry-mode-changed(id); }
+                // Off, they are dimmed and can be set ahead.
+                PopoverBody {
+                    on: root.symmetry-enabled;
+
+                    VerticalLayout {
+                        spacing: Tokens.spacing-small;
+
+                        AdaptiveToggleGroup {
+                            width: 100%;
+                            items: [
+                                { id: "vertical", label: "Vert" },
+                                { id: "horizontal", label: "Horiz" },
+                                { id: "quadrant", label: "4-Way" },
+                                { id: "radial", label: "Radial" },
+                            ];
+                            selected-id <=> root.symmetry-mode;
+                            selected(id) => { root.symmetry-mode-changed(id); }
+                        }
+
+                        if root.symmetry-mode == "radial": ValueSlider {
+                            label: "Radial Spokes";
+                            value <=> root.symmetry-radial-count;
+                            minimum: 2.0;
+                            maximum: 16.0;
+                            step: 1.0;
+                            decimals: 0;
+                            value-changed(v) => { root.symmetry-params-changed(root.symmetry-center-x / 100.0, root.symmetry-center-y / 100.0, Math.round(v)); }
+                        }
+
+                        ValueSlider {
+                            label: "Axis X (%)";
+                            value <=> root.symmetry-center-x;
+                            minimum: 5.0;
+                            maximum: 95.0;
+                            step: 1.0;
+                            decimals: 0;
+                            value-changed(v) => { root.symmetry-params-changed(v / 100.0, root.symmetry-center-y / 100.0, Math.round(root.symmetry-radial-count)); }
+                        }
+
+                        ValueSlider {
+                            label: "Axis Y (%)";
+                            value <=> root.symmetry-center-y;
+                            minimum: 5.0;
+                            maximum: 95.0;
+                            step: 1.0;
+                            decimals: 0;
+                            value-changed(v) => { root.symmetry-params-changed(root.symmetry-center-x / 100.0, v / 100.0, Math.round(root.symmetry-radial-count)); }
+                        }
+                    }
                 }
 
-                if root.symmetry-mode != "off": VerticalLayout {
-                    spacing: Tokens.spacing-small;
-
-                    if root.symmetry-mode == "radial": ValueSlider {
-                        label: "Radial Spokes";
-                        value <=> root.symmetry-radial-count;
-                        minimum: 2.0;
-                        maximum: 16.0;
-                        step: 1.0;
-                        decimals: 0;
-                        value-changed(v) => { root.symmetry-params-changed(root.symmetry-center-x / 100.0, root.symmetry-center-y / 100.0, Math.round(v)); }
-                    }
-
-                    ValueSlider {
-                        label: "Axis X (%)";
-                        value <=> root.symmetry-center-x;
-                        minimum: 5.0;
-                        maximum: 95.0;
-                        step: 1.0;
-                        decimals: 0;
-                        value-changed(v) => { root.symmetry-params-changed(v / 100.0, root.symmetry-center-y / 100.0, Math.round(root.symmetry-radial-count)); }
-                    }
-
-                    ValueSlider {
-                        label: "Axis Y (%)";
-                        value <=> root.symmetry-center-y;
-                        minimum: 5.0;
-                        maximum: 95.0;
-                        step: 1.0;
-                        decimals: 0;
-                        value-changed(v) => { root.symmetry-params-changed(root.symmetry-center-x / 100.0, v / 100.0, Math.round(root.symmetry-radial-count)); }
-                    }
-                }
-
-                SectionLabel {
+                LabeledCheckBox {
                     text: "Perspective Ruler (Shift+P)";
+                    checked <=> root.perspective-enabled;
+                    toggled(on) => { root.perspective-toggled(on); }
                 }
 
-                AdaptiveToggleGroup {
-                    width: 100%;
-                    items: [
-                        { id: "off", label: "Off" },
-                        { id: "one_point", label: "1-Point" },
-                        { id: "two_point", label: "2-Point" },
-                    ];
-                    selected-id <=> root.perspective-mode;
-                    selected(id) => { root.perspective-mode-changed(id); }
-                }
+                // Off, they are dimmed and can be set ahead.
+                PopoverBody {
+                    on: root.perspective-enabled;
 
-                if root.perspective-mode != "off": VerticalLayout {
-                    spacing: Tokens.spacing-small;
+                    VerticalLayout {
+                        spacing: Tokens.spacing-small;
 
-                    ToggleSwitch {
-                        ground: Ground.surface;
-                        text: "Magnetic Stroke Snap";
-                        checked <=> root.perspective-snap;
-                        toggled(v) => { root.perspective-params-changed(root.perspective-horizon-y / 100.0, root.perspective-vp1-x / 100.0, root.perspective-vp2-x / 100.0, v); }
-                    }
+                        AdaptiveToggleGroup {
+                            width: 100%;
+                            items: [
+                                { id: "one_point", label: "1-Point" },
+                                { id: "two_point", label: "2-Point" },
+                            ];
+                            selected-id <=> root.perspective-mode;
+                            selected(id) => { root.perspective-mode-changed(id); }
+                        }
 
-                    ValueSlider {
-                        label: "Horizon Y (%)";
-                        value <=> root.perspective-horizon-y;
-                        minimum: 5.0;
-                        maximum: 95.0;
-                        step: 1.0;
-                        decimals: 0;
-                        value-changed(v) => { root.perspective-params-changed(v / 100.0, root.perspective-vp1-x / 100.0, root.perspective-vp2-x / 100.0, root.perspective-snap); }
-                    }
+                        ToggleSwitch {
+                            ground: Ground.surface;
+                            text: "Magnetic Stroke Snap";
+                            checked <=> root.perspective-snap;
+                            toggled(v) => { root.perspective-params-changed(root.perspective-horizon-y / 100.0, root.perspective-vp1-x / 100.0, root.perspective-vp2-x / 100.0, v); }
+                        }
 
-                    ValueSlider {
-                        label: "VP 1 X (%)";
-                        value <=> root.perspective-vp1-x;
-                        minimum: -50.0;
-                        maximum: 150.0;
-                        step: 1.0;
-                        decimals: 0;
-                        value-changed(v) => { root.perspective-params-changed(root.perspective-horizon-y / 100.0, v / 100.0, root.perspective-vp2-x / 100.0, root.perspective-snap); }
-                    }
+                        ValueSlider {
+                            label: "Horizon Y (%)";
+                            value <=> root.perspective-horizon-y;
+                            minimum: 5.0;
+                            maximum: 95.0;
+                            step: 1.0;
+                            decimals: 0;
+                            value-changed(v) => { root.perspective-params-changed(v / 100.0, root.perspective-vp1-x / 100.0, root.perspective-vp2-x / 100.0, root.perspective-snap); }
+                        }
 
-                    if root.perspective-mode == "two_point": ValueSlider {
-                        label: "VP 2 X (%)";
-                        value <=> root.perspective-vp2-x;
-                        minimum: -50.0;
-                        maximum: 150.0;
-                        step: 1.0;
-                        decimals: 0;
-                        value-changed(v) => { root.perspective-params-changed(root.perspective-horizon-y / 100.0, root.perspective-vp1-x / 100.0, v / 100.0, root.perspective-snap); }
+                        ValueSlider {
+                            label: "VP 1 X (%)";
+                            value <=> root.perspective-vp1-x;
+                            minimum: -50.0;
+                            maximum: 150.0;
+                            step: 1.0;
+                            decimals: 0;
+                            value-changed(v) => { root.perspective-params-changed(root.perspective-horizon-y / 100.0, v / 100.0, root.perspective-vp2-x / 100.0, root.perspective-snap); }
+                        }
+
+                        if root.perspective-mode == "two_point": ValueSlider {
+                            label: "VP 2 X (%)";
+                            value <=> root.perspective-vp2-x;
+                            minimum: -50.0;
+                            maximum: 150.0;
+                            step: 1.0;
+                            decimals: 0;
+                            value-changed(v) => { root.perspective-params-changed(root.perspective-horizon-y / 100.0, root.perspective-vp1-x / 100.0, v / 100.0, root.perspective-snap); }
+                        }
                     }
                 }
             }

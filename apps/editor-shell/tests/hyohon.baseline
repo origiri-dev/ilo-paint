@@ -1,9 +1,13 @@
 # origiri-hyohon baseline: accepted findings, one `[rule] key` per line.
 # Fix entries and delete them; regenerate with HYOHON_UPDATE_BASELINE=1.
-[accessibility] AppWindowSpecimen/PressArea#1/no-role
-[accessibility] AppWindowSpecimen/PressArea#2/no-role
-[accessibility] AppWindowSpecimen/PressArea#3/no-role
 [accessibility] CanvasPaneSpecimen/CanvasPane::canvas-touch/no-keyboard
+[accessibility] ToolStripRow/PressArea#1/no-keyboard
+[accessibility] ToolStripRow/PressArea#1/no-role
+[accessibility] ToolStripRow/PressArea#2/no-keyboard
+[accessibility] ToolStripRow/PressArea#2/no-role
+[accessibility] ToolStripRow/PressArea#3/no-keyboard
+[accessibility] ToolStripRow/PressArea#3/no-role
+[accessibility] ToolStripRow/TouchArea#1/no-keyboard
 [accessibility] ToolStripSpecimen/PressArea#1/no-keyboard
 [accessibility] ToolStripSpecimen/PressArea#1/no-role
 [accessibility] ToolStripSpecimen/PressArea#2/no-keyboard
@@ -11,12 +15,23 @@
 [accessibility] ToolStripSpecimen/PressArea#3/no-keyboard
 [accessibility] ToolStripSpecimen/PressArea#3/no-role
 [accessibility] ToolStripSpecimen/TouchArea#1/no-keyboard
+[accessibility] ToolStripTwoColumns/PressArea#1/no-keyboard
+[accessibility] ToolStripTwoColumns/PressArea#1/no-role
+[accessibility] ToolStripTwoColumns/PressArea#2/no-keyboard
+[accessibility] ToolStripTwoColumns/PressArea#2/no-role
+[accessibility] ToolStripTwoColumns/PressArea#3/no-keyboard
+[accessibility] ToolStripTwoColumns/PressArea#3/no-role
+[accessibility] ToolStripTwoColumns/TouchArea#1/no-keyboard
 [focus-visible] AppWindowSpecimen
-[hit-target] AppWindowSpecimen/PressArea#1
-[hit-target] AppWindowSpecimen/PressArea#2
-[hit-target] AppWindowSpecimen/PressArea#3
-[hit-target] AppWindowSpecimen/TouchArea#1
+[hit-target] ToolStripRow/PressArea#1
+[hit-target] ToolStripRow/PressArea#2
+[hit-target] ToolStripRow/PressArea#3
+[hit-target] ToolStripRow/TouchArea#1
 [hit-target] ToolStripSpecimen/PressArea#1
 [hit-target] ToolStripSpecimen/PressArea#2
 [hit-target] ToolStripSpecimen/PressArea#3
 [hit-target] ToolStripSpecimen/TouchArea#1
+[hit-target] ToolStripTwoColumns/PressArea#1
+[hit-target] ToolStripTwoColumns/PressArea#2
+[hit-target] ToolStripTwoColumns/PressArea#3
+[hit-target] ToolStripTwoColumns/TouchArea#1
