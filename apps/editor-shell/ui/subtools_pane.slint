@@ -111,6 +111,8 @@ export component SubToolsPane inherits Rectangle {
         Separator { }
 
         Flickable {
+            // Its controls answer to the press at once; the wheel scrolls.
+            interactive: false;
             vertical-stretch: 1;
             content-height: list-col.preferred-height;
 
@@ -125,6 +127,7 @@ export component SubToolsPane inherits Rectangle {
                     label: b.name;
                     badge-text: b.category;
                     selected: b.active;
+                    on-press: true;
                     clicked => { root.brush-selected(b.id); }
                 }
             }

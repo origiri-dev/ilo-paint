@@ -2,7 +2,7 @@ SettingsPanel#1 SettingsPanel (0, 0) 820x480
 #1  (0, 0) 820x480
 SettingsFrame::list VerticalLayout (0, 0) 180x480 layout=VerticalLayout
 SearchField#1 SearchField (4, 4) 172x28
-SearchField::touch TouchArea (4, 4) 172x28
+SearchField::touch PressArea (4, 4) 172x28
 HorizontalLayout#1 HorizontalLayout (4, 4) 172x28 layout=HorizontalLayout
 Rectangle#1 Rectangle (12, 4) 16x28
 SearchField::search-icon Icon (13, 11) 14x14 role=Image
@@ -13,15 +13,15 @@ SettingsFrame::sections-nav NavigableFrame (4, 40) 172x436 role=List
 NavigableFrame::nav Navigable (4, 40) 172x436
 VerticalLayout#1 VerticalLayout (4, 40) 172x436 layout=VerticalLayout
 SettingsFrame::row Wash (4, 40) 172x28 role=ListItem label="Appearance"
-SettingsFrame::touch TouchArea (4, 40) 172x28
+SettingsFrame::touch PressArea (4, 40) 172x28
 Icon#1 Icon (12, 46) 16x16 role=Image
 Text#1 Text (36, 40) 136x28 role=Text label="Appearance"
 SettingsFrame::row Wash (4, 70) 172x28 role=ListItem label="Canvas"
-SettingsFrame::touch TouchArea (4, 70) 172x28
+SettingsFrame::touch PressArea (4, 70) 172x28
 Icon#2 Icon (12, 76) 16x16 role=Image
 Text#2 Text (36, 70) 136x28 role=Text label="Canvas"
 SettingsFrame::row Wash (4, 100) 172x28 role=ListItem label="Shortcuts"
-SettingsFrame::touch TouchArea (4, 100) 172x28
+SettingsFrame::touch PressArea (4, 100) 172x28
 Icon#3 Icon (12, 106) 16x16 role=Image
 Text#3 Text (36, 100) 136x28 role=Text label="Shortcuts"
 #3  (4, 40) 0x0
@@ -69,17 +69,17 @@ ToggleGroup::item-btn Wash (415, 86) 68x24 role=RadioButton label="System"
 #16  (415, 86) 68x24
 HorizontalLayout#4 HorizontalLayout (415, 86) 68x24 layout=HorizontalLayout
 Text#7 Text (423, 86) 52x24 role=Text label="System"
-ToggleGroup::item-touch TouchArea (415, 86) 68x24
+ToggleGroup::item-touch PressArea (415, 86) 68x24
 ToggleGroup::item-btn Wash (483, 86) 52x24 role=RadioButton label="Light"
 #17  (483, 86) 52x24
 HorizontalLayout#5 HorizontalLayout (483, 86) 52x24 layout=HorizontalLayout
 Text#8 Text (491, 86) 36x24 role=Text label="Light"
-ToggleGroup::item-touch TouchArea (483, 86) 52x24
+ToggleGroup::item-touch PressArea (483, 86) 52x24
 ToggleGroup::item-btn Wash (535, 86) 49x24 role=RadioButton label="Dark"
 #18  (535, 86) 49x24
 HorizontalLayout#6 HorizontalLayout (535, 86) 49x24 layout=HorizontalLayout
 Text#9 Text (543, 86) 33x24 role=Text label="Dark"
-ToggleGroup::item-touch TouchArea (535, 86) 49x24
+ToggleGroup::item-touch PressArea (535, 86) 49x24
 #19  (413, 84) 0x0
 #20  (197, 44) 0x0
 SettingRow#2 SettingRow (197, 116) 607x36
@@ -103,17 +103,17 @@ ToggleGroup::item-btn Wash (415, 122) 68x24 role=RadioButton label="System"
 #26  (415, 122) 68x24
 HorizontalLayout#9 HorizontalLayout (415, 122) 68x24 layout=HorizontalLayout
 Text#11 Text (423, 122) 52x24 role=Text label="System"
-ToggleGroup::item-touch TouchArea (415, 122) 68x24
+ToggleGroup::item-touch PressArea (415, 122) 68x24
 ToggleGroup::item-btn Wash (483, 122) 65x24 role=RadioButton label="Theme"
 #27  (483, 122) 65x24
 HorizontalLayout#10 HorizontalLayout (483, 122) 65x24 layout=HorizontalLayout
 Text#12 Text (491, 122) 49x24 role=Text label="Theme"
-ToggleGroup::item-touch TouchArea (483, 122) 65x24
+ToggleGroup::item-touch PressArea (483, 122) 65x24
 ToggleGroup::item-btn Wash (548, 122) 70x24 role=RadioButton label="Custom"
 #28  (548, 122) 70x24
 HorizontalLayout#11 HorizontalLayout (548, 122) 70x24 layout=HorizontalLayout
 Text#13 Text (556, 122) 54x24 role=Text label="Custom"
-ToggleGroup::item-touch TouchArea (548, 122) 70x24
+ToggleGroup::item-touch PressArea (548, 122) 70x24
 #29  (413, 120) 0x0
 SettingGroup#1 SettingGroup (197, 152) 607x180 layout=VerticalLayout
 #30  (197, 152) 0x0
@@ -142,27 +142,27 @@ ToggleGroup::item-btn Wash (415, 194) 65x24 role=RadioButton label="Theme"
 #39  (415, 194) 65x24
 HorizontalLayout#13 HorizontalLayout (415, 194) 65x24 layout=HorizontalLayout
 Text#16 Text (423, 194) 49x24 role=Text label="Theme"
-ToggleGroup::item-touch TouchArea (415, 194) 65x24
+ToggleGroup::item-touch PressArea (415, 194) 65x24
 ToggleGroup::item-btn Wash (480, 194) 66x24 role=RadioButton label="Square"
 #40  (480, 194) 66x24
 HorizontalLayout#14 HorizontalLayout (480, 194) 66x24 layout=HorizontalLayout
 Text#17 Text (488, 194) 50x24 role=Text label="Square"
-ToggleGroup::item-touch TouchArea (480, 194) 66x24
+ToggleGroup::item-touch PressArea (480, 194) 66x24
 ToggleGroup::item-btn Wash (546, 194) 56x24 role=RadioButton label="Small"
 #41  (546, 194) 56x24
 HorizontalLayout#15 HorizontalLayout (546, 194) 56x24 layout=HorizontalLayout
 Text#18 Text (554, 194) 40x24 role=Text label="Small"
-ToggleGroup::item-touch TouchArea (546, 194) 56x24
+ToggleGroup::item-touch PressArea (546, 194) 56x24
 ToggleGroup::item-btn Wash (602, 194) 73x24 role=RadioButton label="Medium"
 #42  (602, 194) 73x24
 HorizontalLayout#16 HorizontalLayout (602, 194) 73x24 layout=HorizontalLayout
 Text#19 Text (610, 194) 57x24 role=Text label="Medium"
-ToggleGroup::item-touch TouchArea (602, 194) 73x24
+ToggleGroup::item-touch PressArea (602, 194) 73x24
 ToggleGroup::item-btn Wash (675, 194) 55x24 role=RadioButton label="Large"
 #43  (675, 194) 55x24
 HorizontalLayout#17 HorizontalLayout (675, 194) 55x24 layout=HorizontalLayout
 Text#20 Text (683, 194) 39x24 role=Text label="Large"
-ToggleGroup::item-touch TouchArea (675, 194) 55x24
+ToggleGroup::item-touch PressArea (675, 194) 55x24
 #44  (413, 192) 0x0
 #45  (197, 188) 0x0
 ChoiceRow#3 ChoiceRow (197, 224) 607x36
@@ -185,22 +185,22 @@ ToggleGroup::item-btn Wash (415, 230) 65x24 role=RadioButton label="Theme"
 #52  (415, 230) 65x24
 HorizontalLayout#19 HorizontalLayout (415, 230) 65x24 layout=HorizontalLayout
 Text#22 Text (423, 230) 49x24 role=Text label="Theme"
-ToggleGroup::item-touch TouchArea (415, 230) 65x24
+ToggleGroup::item-touch PressArea (415, 230) 65x24
 ToggleGroup::item-btn Wash (480, 230) 54x24 role=RadioButton label="None"
 #53  (480, 230) 54x24
 HorizontalLayout#20 HorizontalLayout (480, 230) 54x24 layout=HorizontalLayout
 Text#23 Text (488, 230) 38x24 role=Text label="None"
-ToggleGroup::item-touch TouchArea (480, 230) 54x24
+ToggleGroup::item-touch PressArea (480, 230) 54x24
 ToggleGroup::item-btn Wash (534, 230) 69x24 role=RadioButton label="Normal"
 #54  (534, 230) 69x24
 HorizontalLayout#21 HorizontalLayout (534, 230) 69x24 layout=HorizontalLayout
 Text#24 Text (542, 230) 53x24 role=Text label="Normal"
-ToggleGroup::item-touch TouchArea (534, 230) 69x24
+ToggleGroup::item-touch PressArea (534, 230) 69x24
 ToggleGroup::item-btn Wash (603, 230) 55x24 role=RadioButton label="Thick"
 #55  (603, 230) 55x24
 HorizontalLayout#22 HorizontalLayout (603, 230) 55x24 layout=HorizontalLayout
 Text#25 Text (611, 230) 39x24 role=Text label="Thick"
-ToggleGroup::item-touch TouchArea (603, 230) 55x24
+ToggleGroup::item-touch PressArea (603, 230) 55x24
 #56  (413, 228) 0x0
 #57  (197, 188) 0x0
 ChoiceRow#4 ChoiceRow (197, 260) 607x36
@@ -222,17 +222,17 @@ ToggleGroup::item-btn Wash (415, 266) 80x24 role=RadioButton label="Compact"
 #63  (415, 266) 80x24
 HorizontalLayout#24 HorizontalLayout (415, 266) 80x24 layout=HorizontalLayout
 Text#27 Text (423, 266) 64x24 role=Text label="Compact"
-ToggleGroup::item-touch TouchArea (415, 266) 80x24
+ToggleGroup::item-touch PressArea (415, 266) 80x24
 ToggleGroup::item-btn Wash (495, 266) 69x24 role=RadioButton label="Normal"
 #64  (495, 266) 69x24
 HorizontalLayout#25 HorizontalLayout (495, 266) 69x24 layout=HorizontalLayout
 Text#28 Text (503, 266) 53x24 role=Text label="Normal"
-ToggleGroup::item-touch TouchArea (495, 266) 69x24
+ToggleGroup::item-touch PressArea (495, 266) 69x24
 ToggleGroup::item-btn Wash (564, 266) 51x24 role=RadioButton label="Wide"
 #65  (564, 266) 51x24
 HorizontalLayout#26 HorizontalLayout (564, 266) 51x24 layout=HorizontalLayout
 Text#29 Text (572, 266) 35x24 role=Text label="Wide"
-ToggleGroup::item-touch TouchArea (564, 266) 51x24
+ToggleGroup::item-touch PressArea (564, 266) 51x24
 #66  (413, 264) 0x0
 #67  (197, 188) 0x0
 ChoiceRow#5 ChoiceRow (197, 296) 607x36
@@ -255,20 +255,20 @@ ToggleGroup::item-btn Wash (415, 302) 37x24 role=RadioButton label="Off"
 #74  (415, 302) 37x24
 HorizontalLayout#28 HorizontalLayout (415, 302) 37x24 layout=HorizontalLayout
 Text#31 Text (423, 302) 21x24 role=Text label="Off"
-ToggleGroup::item-touch TouchArea (415, 302) 37x24
+ToggleGroup::item-touch PressArea (415, 302) 37x24
 ToggleGroup::item-btn Wash (452, 302) 51x24 role=RadioButton label="Slow"
 #75  (452, 302) 51x24
 HorizontalLayout#29 HorizontalLayout (452, 302) 51x24 layout=HorizontalLayout
 Text#32 Text (460, 302) 35x24 role=Text label="Slow"
-ToggleGroup::item-touch TouchArea (452, 302) 51x24
+ToggleGroup::item-touch PressArea (452, 302) 51x24
 ToggleGroup::item-btn Wash (503, 302) 69x24 role=RadioButton label="Normal"
 #76  (503, 302) 69x24
 HorizontalLayout#30 HorizontalLayout (503, 302) 69x24 layout=HorizontalLayout
 Text#33 Text (511, 302) 53x24 role=Text label="Normal"
-ToggleGroup::item-touch TouchArea (503, 302) 69x24
+ToggleGroup::item-touch PressArea (503, 302) 69x24
 ToggleGroup::item-btn Wash (572, 302) 45x24 role=RadioButton label="Fast"
 #77  (572, 302) 45x24
 HorizontalLayout#31 HorizontalLayout (572, 302) 45x24 layout=HorizontalLayout
 Text#34 Text (580, 302) 29x24 role=Text label="Fast"
-ToggleGroup::item-touch TouchArea (572, 302) 45x24
+ToggleGroup::item-touch PressArea (572, 302) 45x24
 #78  (413, 300) 0x0

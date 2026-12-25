@@ -9,6 +9,8 @@ export component ColorGridPane inherits Rectangle {
     callback color-selected(color);
 
     Flickable {
+        // Its controls answer to the press at once; the wheel scrolls.
+        interactive: false;
         width: 100%;
         height: 100%;
         content-height: column.preferred-height;

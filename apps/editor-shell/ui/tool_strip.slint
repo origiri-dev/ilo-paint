@@ -1,3 +1,4 @@
+import { PressArea } from "@origiri/widgets.slint";
 import { Tokens, Ground } from "@origiri/tokens.slint";
 import { Separator, ToggleGroup } from "@origiri/widgets.slint";
 import { Icon, TablerIcons } from "@origiri-icons/icons.slint";
@@ -54,6 +55,8 @@ export component ToolStrip inherits Rectangle {
         alignment: start;
 
         Flickable {
+            // Its controls answer to the press at once; the wheel scrolls.
+            interactive: false;
             vertical-stretch: 1;
             min-height: 0px;
             width: 100%;
@@ -143,9 +146,9 @@ export component ToolStrip inherits Rectangle {
                 border-width: root.active-color-slot == "sub" ? 2px : 1px;
                 border-color: root.active-color-slot == "sub" ? Tokens.accent : Tokens.on(Ground.surface).border;
 
-                TouchArea {
+                PressArea {
                     mouse-cursor: pointer;
-                    clicked => { root.color-slot-selected("sub"); }
+                    chosen => { root.color-slot-selected("sub"); }
                 }
             }
 
@@ -160,9 +163,9 @@ export component ToolStrip inherits Rectangle {
                 border-width: root.active-color-slot == "main" ? 2px : 1px;
                 border-color: root.active-color-slot == "main" ? Tokens.accent : Tokens.on(Ground.surface).border;
 
-                TouchArea {
+                PressArea {
                     mouse-cursor: pointer;
-                    clicked => { root.color-slot-selected("main"); }
+                    chosen => { root.color-slot-selected("main"); }
                 }
             }
 
@@ -229,9 +232,9 @@ export component ToolStrip inherits Rectangle {
                 background: #cccccc;
             }
 
-            TouchArea {
+            PressArea {
                 mouse-cursor: pointer;
-                clicked => { root.color-slot-selected("transparent"); }
+                chosen => { root.color-slot-selected("transparent"); }
             }
         }
     }

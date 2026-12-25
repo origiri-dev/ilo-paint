@@ -175,6 +175,7 @@ export component LayersPane inherits Rectangle {
                     icon: TablerIcons.edit;
                     icon-size: 14px;
                     open: root.renaming;
+                    on-press: true;
                     text: "Rename Layer";
                     clicked => {
                         if (root.renaming) {
@@ -257,6 +258,7 @@ export component LayersPane inherits Rectangle {
                             focus-ring-inset: true;
                             height: max(Tokens.control-height + 2px, 32px);
                             accessible-label: row.name;
+                            on-press: true;
                             clicked => { root.layer-selected(row.stack_index); }
 
                             // CSP clipping indicator accent bar on left edge of clipped layers
@@ -290,6 +292,7 @@ export component LayersPane inherits Rectangle {
                                         icon: row.visible ? TablerIcons.eye : TablerIcons.eye-off;
                                         icon-size: 13px;
                                         text: row.visible ? "Hide layer" : "Show layer";
+                                        on-press: true;
                                         clicked => { root.layer-visibility-toggled(row.stack_index); }
                                     }
                                 }
@@ -303,6 +306,7 @@ export component LayersPane inherits Rectangle {
                                         icon: row.expanded ? TablerIcons.chevron-down : TablerIcons.chevron-right;
                                         icon-size: 12px;
                                         text: row.expanded ? "Collapse folder" : "Expand folder";
+                                        on-press: true;
                                         clicked => { root.layer-folder-toggled(row.stack_index); }
                                     }
                                 }

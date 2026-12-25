@@ -2,11 +2,55 @@ LayersPane#1 LayersPane (0, 0) 208x460
 VerticalLayout#1 VerticalLayout (0, 0) 208x460 layout=VerticalLayout
 VerticalLayout#2 VerticalLayout (0, 0) 208x98 layout=VerticalLayout
 HorizontalLayout#1 HorizontalLayout (4, 4) 200x28 layout=HorizontalLayout
+Raised#1 Raised (4, 34) 200x426
+VerticalLayout#3 VerticalLayout (4, 34) 200x426 layout=VerticalLayout
+Wash#1 Wash (8, 38) 192x28
+Text#1 Text (16, 38) 176x28 role=Text label="Normal"
+DropdownButton::itemArea TouchArea (8, 38) 192x28
+Wash#2 Wash (8, 68) 192x28
+Text#2 Text (16, 68) 176x28 role=Text label="Multiply"
+DropdownButton::itemArea TouchArea (8, 68) 192x28
+Wash#3 Wash (8, 98) 192x28
+Text#3 Text (16, 98) 176x28 role=Text label="Screen"
+DropdownButton::itemArea TouchArea (8, 98) 192x28
+Wash#4 Wash (8, 128) 192x28
+Text#4 Text (16, 128) 176x28 role=Text label="Overlay"
+DropdownButton::itemArea TouchArea (8, 128) 192x28
+Wash#5 Wash (8, 158) 192x28
+Text#5 Text (16, 158) 176x28 role=Text label="Darken"
+DropdownButton::itemArea TouchArea (8, 158) 192x28
+Wash#6 Wash (8, 188) 192x28
+Text#6 Text (16, 188) 176x28 role=Text label="Lighten"
+DropdownButton::itemArea TouchArea (8, 188) 192x28
+Wash#7 Wash (8, 218) 192x28
+Text#7 Text (16, 218) 176x28 role=Text label="Color Dodge"
+DropdownButton::itemArea TouchArea (8, 218) 192x28
+Wash#8 Wash (8, 248) 192x28
+Text#8 Text (16, 248) 176x28 role=Text label="Color Burn"
+DropdownButton::itemArea TouchArea (8, 248) 192x28
+Wash#9 Wash (8, 278) 192x28
+Text#9 Text (16, 278) 176x28 role=Text label="Hard Light"
+DropdownButton::itemArea TouchArea (8, 278) 192x28
+Wash#10 Wash (8, 308) 192x28
+Text#10 Text (16, 308) 176x28 role=Text label="Soft Light"
+DropdownButton::itemArea TouchArea (8, 308) 192x28
+Wash#11 Wash (8, 338) 192x28
+Text#11 Text (16, 338) 176x28 role=Text label="Difference"
+DropdownButton::itemArea TouchArea (8, 338) 192x28
+Wash#12 Wash (8, 368) 192x28
+Text#12 Text (16, 368) 176x28 role=Text label="Exclusion"
+DropdownButton::itemArea TouchArea (8, 368) 192x28
+Wash#13 Wash (8, 398) 192x28
+Text#13 Text (16, 398) 176x28 role=Text label="Add (Glow)"
+DropdownButton::itemArea TouchArea (8, 398) 192x28
+Wash#14 Wash (8, 428) 192x28
+Text#14 Text (16, 428) 176x28 role=Text label="Subtract"
+DropdownButton::itemArea TouchArea (8, 428) 192x28
 DropdownButton#1 DropdownButton (4, 4) 200x28 role=Combobox label="Normal"
-PressableFace::press Pressable (4, 4) 200x28 focused
+PressableFace::press Pressable (4, 4) 200x28
 Pressable::touch TouchArea (4, 4) 200x28 pressed
 HorizontalLayout#2 HorizontalLayout (4, 4) 200x28 layout=HorizontalLayout
-Text#1 Text (12, 4) 166x28 role=Text label="Normal"
+Text#15 Text (12, 4) 166x28 role=Text label="Normal"
 Rectangle#1 Rectangle (182, 4) 14x28
 Icon#1 Icon (183, 12) 12x12 role=Image
 #1  (4, 4) 0x0
@@ -67,17 +111,17 @@ ActionIconButton::glyph Icon (158, 74) 14x14 role=Image
 Separator#1 Separator (0, 98) 208x1
 Flickable#1 Flickable (0, 99) 208x326
 #17  (0, 99) 208x108
-VerticalLayout#3 VerticalLayout (0, 99) 208x108 layout=VerticalLayout
+VerticalLayout#4 VerticalLayout (0, 99) 208x108 layout=VerticalLayout
 LayersPane::reorder-list ReorderList (4, 103) 200x100 role=List
-VerticalLayout#4 VerticalLayout (4, 103) 200x100 layout=VerticalLayout
+VerticalLayout#5 VerticalLayout (4, 103) 200x100 layout=VerticalLayout
 #18  (4, 103) 200x32
 ReorderItem#1 ReorderItem (4, 103) 200x32 role=ListItem label="Folder"
-VerticalLayout#5 VerticalLayout (4, 103) 200x32 layout=VerticalLayout
+VerticalLayout#6 VerticalLayout (4, 103) 200x32 layout=VerticalLayout
 PressableWash#1 PressableWash (4, 103) 200x32 role=Button label="Folder"
 PressableWash::press Pressable (4, 103) 200x32
 Pressable::touch TouchArea (4, 103) 200x32
 HorizontalLayout#4 HorizontalLayout (4, 103) 200x32 layout=HorizontalLayout
-VerticalLayout#6 VerticalLayout (8, 103) 24x32 layout=VerticalLayout
+VerticalLayout#7 VerticalLayout (8, 103) 24x32 layout=VerticalLayout
 ReorderHandle#1 ReorderHandle (8, 107) 24x24
 Grip#1 Grip (17, 114) 6x10
 Rectangle#5 Rectangle (17, 114) 2x2
@@ -86,7 +130,7 @@ Rectangle#7 Rectangle (17, 118) 2x2
 Rectangle#8 Rectangle (21, 118) 2x2
 Rectangle#9 Rectangle (17, 122) 2x2
 Rectangle#10 Rectangle (21, 122) 2x2
-VerticalLayout#7 VerticalLayout (36, 103) 24x32 layout=VerticalLayout
+VerticalLayout#8 VerticalLayout (36, 103) 24x32 layout=VerticalLayout
 ActionIconButton#3 ActionIconButton (36, 107) 24x24 role=Button label="Hide layer"
 ActionIconButton::frame PressableWash (36, 107) 24x24
 PressableWash::press Pressable (36, 107) 24x24
@@ -94,7 +138,7 @@ Pressable::touch TouchArea (36, 107) 24x24
 ActionIconButton::glyph Icon (42, 113) 13x13 role=Image
 #19  (36, 107) 24x24
 #20  (36, 107) 0x0
-VerticalLayout#8 VerticalLayout (64, 103) 24x32 layout=VerticalLayout
+VerticalLayout#9 VerticalLayout (64, 103) 24x32 layout=VerticalLayout
 ActionIconButton#4 ActionIconButton (64, 107) 24x24 role=Button label="Collapse folder"
 ActionIconButton::frame PressableWash (64, 107) 24x24
 PressableWash::press Pressable (64, 107) 24x24
@@ -102,19 +146,19 @@ Pressable::touch TouchArea (64, 107) 24x24
 ActionIconButton::glyph Icon (70, 113) 12x12 role=Image
 #21  (64, 107) 24x24
 #22  (64, 107) 0x0
-VerticalLayout#9 VerticalLayout (92, 103) 13x32 layout=VerticalLayout
+VerticalLayout#10 VerticalLayout (92, 103) 13x32 layout=VerticalLayout
 Icon#2 Icon (92, 112.5) 13x13 role=Image
-Text#2 Text (109, 103) 41x32 role=Text label="Folder"
-Text#3 Text (154, 103) 26x32 role=Text label="100%"
+Text#16 Text (109, 103) 41x32 role=Text label="Folder"
+Text#17 Text (154, 103) 26x32 role=Text label="100%"
 #23  (4, 103) 0x0
 #24  (4, 137) 200x32
 ReorderItem#2 ReorderItem (4, 137) 200x32 role=ListItem label="Lineart"
-VerticalLayout#10 VerticalLayout (4, 137) 200x32 layout=VerticalLayout
+VerticalLayout#11 VerticalLayout (4, 137) 200x32 layout=VerticalLayout
 PressableWash#2 PressableWash (4, 137) 200x32 role=Button label="Lineart"
 PressableWash::press Pressable (4, 137) 200x32
 Pressable::touch TouchArea (4, 137) 200x32
 HorizontalLayout#5 HorizontalLayout (4, 137) 200x32 layout=HorizontalLayout
-VerticalLayout#11 VerticalLayout (22, 137) 24x32 layout=VerticalLayout
+VerticalLayout#12 VerticalLayout (22, 137) 24x32 layout=VerticalLayout
 ReorderHandle#2 ReorderHandle (22, 141) 24x24
 Grip#2 Grip (31, 148) 6x10
 Rectangle#11 Rectangle (31, 148) 2x2
@@ -123,7 +167,7 @@ Rectangle#13 Rectangle (31, 152) 2x2
 Rectangle#14 Rectangle (35, 152) 2x2
 Rectangle#15 Rectangle (31, 156) 2x2
 Rectangle#16 Rectangle (35, 156) 2x2
-VerticalLayout#12 VerticalLayout (50, 137) 24x32 layout=VerticalLayout
+VerticalLayout#13 VerticalLayout (50, 137) 24x32 layout=VerticalLayout
 ActionIconButton#5 ActionIconButton (50, 141) 24x24 role=Button label="Hide layer"
 ActionIconButton::frame PressableWash (50, 141) 24x24
 PressableWash::press Pressable (50, 141) 24x24
@@ -131,20 +175,20 @@ Pressable::touch TouchArea (50, 141) 24x24
 ActionIconButton::glyph Icon (56, 147) 13x13 role=Image
 #25  (50, 141) 24x24
 #26  (50, 141) 0x0
-VerticalLayout#13 VerticalLayout (78, 137) 13x32 layout=VerticalLayout
+VerticalLayout#14 VerticalLayout (78, 137) 13x32 layout=VerticalLayout
 Icon#3 Icon (78, 146.5) 13x13 role=Image
-Text#4 Text (95, 137) 33x32 role=Text label="Lineart"
-Text#5 Text (132, 137) 38x32 role=Text label="Multiply"
-Text#6 Text (174, 137) 26x32 role=Text label="100%"
+Text#18 Text (95, 137) 33x32 role=Text label="Lineart"
+Text#19 Text (132, 137) 38x32 role=Text label="Multiply"
+Text#20 Text (174, 137) 26x32 role=Text label="100%"
 #27  (4, 137) 0x0
 #28  (4, 171) 200x32
 ReorderItem#3 ReorderItem (4, 171) 200x32 role=ListItem label="Background"
-VerticalLayout#14 VerticalLayout (4, 171) 200x32 layout=VerticalLayout
+VerticalLayout#15 VerticalLayout (4, 171) 200x32 layout=VerticalLayout
 PressableWash#3 PressableWash (4, 171) 200x32 role=Button label="Background"
 PressableWash::press Pressable (4, 171) 200x32
 Pressable::touch TouchArea (4, 171) 200x32
 HorizontalLayout#6 HorizontalLayout (4, 171) 200x32 layout=HorizontalLayout
-VerticalLayout#15 VerticalLayout (8, 171) 24x32 layout=VerticalLayout
+VerticalLayout#16 VerticalLayout (8, 171) 24x32 layout=VerticalLayout
 ReorderHandle#3 ReorderHandle (8, 175) 24x24
 Grip#3 Grip (17, 182) 6x10
 Rectangle#17 Rectangle (17, 182) 2x2
@@ -153,7 +197,7 @@ Rectangle#19 Rectangle (17, 186) 2x2
 Rectangle#20 Rectangle (21, 186) 2x2
 Rectangle#21 Rectangle (17, 190) 2x2
 Rectangle#22 Rectangle (21, 190) 2x2
-VerticalLayout#16 VerticalLayout (36, 171) 24x32 layout=VerticalLayout
+VerticalLayout#17 VerticalLayout (36, 171) 24x32 layout=VerticalLayout
 ActionIconButton#6 ActionIconButton (36, 175) 24x24 role=Button label="Hide layer"
 ActionIconButton::frame PressableWash (36, 175) 24x24
 PressableWash::press Pressable (36, 175) 24x24
@@ -161,12 +205,12 @@ Pressable::touch TouchArea (36, 175) 24x24
 ActionIconButton::glyph Icon (42, 181) 13x13 role=Image
 #29  (36, 175) 24x24
 #30  (36, 175) 0x0
-VerticalLayout#17 VerticalLayout (64, 171) 13x32 layout=VerticalLayout
+VerticalLayout#18 VerticalLayout (64, 171) 13x32 layout=VerticalLayout
 Icon#4 Icon (64, 180.5) 13x13 role=Image
-Text#7 Text (81, 171) 73x32 role=Text label="Background"
-VerticalLayout#18 VerticalLayout (158, 171) 12x32 layout=VerticalLayout
+Text#21 Text (81, 171) 73x32 role=Text label="Background"
+VerticalLayout#19 VerticalLayout (158, 171) 12x32 layout=VerticalLayout
 Icon#5 Icon (158, 181) 12x12 role=Image
-Text#8 Text (174, 171) 26x32 role=Text label="100%"
+Text#22 Text (174, 171) 26x32 role=Text label="100%"
 #31  (4, 171) 0x0
 Separator#2 Separator (0, 425) 208x1
 HorizontalLayout#7 HorizontalLayout (0, 426) 208x34 layout=HorizontalLayout
@@ -213,3 +257,4 @@ Pressable::touch TouchArea (152, 430) 26x26
 ActionIconButton::glyph Icon (158, 436) 15x15 role=Image
 #42  (152, 430) 26x26
 #43  (152, 430) 0x0
+DropdownButton::popup PopupWindow (4, 34) 200x426

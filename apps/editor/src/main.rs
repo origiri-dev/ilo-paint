@@ -17,12 +17,13 @@ use glam::Vec2;
 mod settings;
 
 use ilo_paint_shell::{
-    AppSettings, AppWindow, BrushRow, KeyboardKey, LayerRow, MenuIcons, MenuShortcuts, PaneCell, ShortcutActionItem,
+    AppSettings, AppWindow, BrushRow, KeyboardKey, LayerRow, MenuIcons, MenuShortcuts, ShortcutActionItem,
     ShortcutBindingItem, ShortcutCategoryGroup, ShortcutCategoryOption, ShortcutConflictInfo,
-    ShortcutKeyGroupItem, Shortcuts, TabItem, picker_menu_entries, relayout_panes,
+    ShortcutKeyGroupItem, Shortcuts, TabItem, picker_menu_entries,
 };
 use ilo_paint_state::{
-    ActiveColorSlot, ColorHistory, AppPaths, CanvasEvent, Keymap, NewCanvas, PaneState, Settings, ShortcutAction, ToolId,
+    ActiveColorSlot, ColorHistory, AppPaths, CanvasEvent, Keymap, NewCanvas, SETTINGS_VIEW, Settings, ShortcutAction, ToolId,
+    default_panes,
 };
 use laminis_brush::{
     BezierCurve, BrushCategory, BrushLibrary, BrushTipKind, DynamicSetting, GrayscaleTexture,
@@ -37,6 +38,8 @@ use laminis_canvas::{
 };
 use laminis_tablet::{StylusButton, TabletEvent, TabletManager};
 use origiri_panes::layout::Rect;
+use origiri_panes::workspace::{PaneEvent, Panes};
+use origiri_workspace::Workspace;
 use origiri_shortcuts::{
     InputSource, KeyStroke, Modifiers, SearchFilter, SearchQuery, TriggerMode, is_modifier_only,
     normalize_key_name,
@@ -1321,9 +1324,7 @@ fn main() -> Result<()> {
         .map(|p| p.autosave_dir().join("recovery.laminis"));
 
     slint::BackendSelector::new()
-        .require_wgpu_30(slint::wgpu_30::WGPUConfiguration::Automatic(
-            ViewportBridge::recommended_wgpu_settings(),
-        ))
+        .require_wgpu_30(origiri_viewport::shared_wgpu())
         .with_winit_window_attributes_hook(origiri_appearance::window_attributes)
         .select()?;
 
@@ -1354,13 +1355,9 @@ fn main() -> Result<()> {
 
     let canvas_gpu: Rc<RefCell<Option<CanvasGpu>>> = Rc::new(RefCell::new(None));
     let canvas_events: Rc<RefCell<Vec<CanvasEvent>>> = Rc::new(RefCell::new(Vec::new()));
-    let pane_origin: Rc<RefCell<(f32, f32)>> = Rc::new(RefCell::new((44.0, 64.0)));
-    let canvas_rect: Rc<RefCell<Rect>> = Rc::new(RefCell::new(Rect {
-        x: 44.0 + 250.0,
-        y: 64.0,
-        w: 760.0,
-        h: 720.0,
-    }));
+    // Where the canvas is in the window, for the pen: nowhere (no point is in
+    // it) while another pane fills the window.
+    let canvas_rect: Rc<RefCell<Rect>> = Rc::new(RefCell::new(Rect::new(0.0, 0.0, -1.0, -1.0)));
 
     // Native pen tablet backend is initialized in RenderingSetup once the winit window exists.
     let tablet_manager = Rc::new(RefCell::new(TabletManager::new_fallback()));
@@ -1541,48 +1538,54 @@ fn main() -> Result<()> {
         });
     }
 
+    // Load persisted workspace layout (or default CLIP STUDIO 3-column dock)
+    let mut panes = default_panes();
+    if let Some(path) = &workspace_path {
+        panes = panes.load(path);
+    }
+    let picker_items = picker_menu_entries(panes.registry(), &app.global::<MenuIcons>());
+    app.set_pane_picker_items(ModelRc::new(VecModel::from(picker_items)));
+    let workspace = {
+        let appearance = appearance.clone();
+        Workspace::new(&app, panes, workspace_path, move |window| appearance.attach(window))
+    };
+    {
+        let canvas_rect = canvas_rect.clone();
+        let aw = app.as_weak();
+        let had_settings = Cell::new(false);
+        workspace.on_shown(move |panes| {
+            *canvas_rect.borrow_mut() = panes.view_area("canvas").unwrap_or(Rect::new(0.0, 0.0, -1.0, -1.0));
+            if let Some(app) = aw.upgrade() {
+                app.set_settings_fill(panes.visit().is_some());
+                let has_settings = panes.has_view(SETTINGS_VIEW);
+                if had_settings.replace(has_settings) && !has_settings {
+                    settings::leave(&app);
+                }
+            }
+        });
+    }
+
     // Intercept window close if there are unsaved changes
     {
         let allow = allow_close.clone();
         let rec = recovery_path.clone();
+        let workspace = workspace.clone();
         let aw = app.as_weak();
         app.window().on_close_requested(move || {
-            if allow.get() {
-                if let Some(ref p) = rec {
-                    let _ = std::fs::remove_file(p);
-                }
-                return slint::CloseRequestResponse::HideWindow;
-            }
-            if let Some(app) = aw.upgrade() {
-                if app.get_any_document_dirty() || app.get_document_dirty() {
-                    app.set_unsaved_exit_open(true);
-                    return slint::CloseRequestResponse::KeepWindowShown;
-                }
+            if !allow.get()
+                && let Some(app) = aw.upgrade()
+                && (app.get_any_document_dirty() || app.get_document_dirty())
+            {
+                app.set_unsaved_exit_open(true);
+                return slint::CloseRequestResponse::KeepWindowShown;
             }
             if let Some(ref p) = rec {
                 let _ = std::fs::remove_file(p);
             }
+            workspace.close_windows();
             slint::CloseRequestResponse::HideWindow
         });
     }
-
-    // Load persisted workspace layout (or default CLIP STUDIO 3-column dock)
-    let cells_model: Rc<VecModel<PaneCell>> = Rc::new(VecModel::default());
-    let pane_state = Rc::new(RefCell::new(
-        workspace_path
-            .as_deref()
-            .map(PaneState::load_from_file)
-            .unwrap_or_default(),
-    ));
-    app.set_pane_cells(ModelRc::from(cells_model.clone()));
-    let picker_items = picker_menu_entries(&pane_state.borrow().registry, &app.global::<MenuIcons>());
-    app.set_pane_picker_items(ModelRc::new(VecModel::from(picker_items)));
-    relayout_panes(
-        &pane_state,
-        *pane_origin.borrow(),
-        &canvas_rect,
-        &cells_model,
-    );
 
     // GPU rendering notifier
     let notifier_canvas = canvas_gpu.clone();
@@ -3152,90 +3155,9 @@ fn main() -> Result<()> {
         }
     })?;
 
-    // --- Pane Layout & Workspace Persistence Callbacks ---
+    // --- Panes ---
     {
-        let st = pane_state.clone();
-        let org = pane_origin.clone();
-        let crect = canvas_rect.clone();
-        let model = cells_model.clone();
-        app.on_relayout(move |ox, oy, w, h| {
-            *org.borrow_mut() = (ox, oy);
-            st.borrow_mut().viewport = Rect {
-                x: 0.0,
-                y: 0.0,
-                w,
-                h,
-            };
-            relayout_panes(&st, (ox, oy), &crect, &model);
-        });
-    }
-
-    {
-        let st = pane_state.clone();
-        let org = pane_origin.clone();
-        let crect = canvas_rect.clone();
-        let model = cells_model.clone();
-        let ws = workspace_path.clone();
-        app.on_select_pane_tab(move |group_id, idx| {
-            st.borrow_mut().select_tab(group_id, idx.max(0) as usize);
-            relayout_panes(&st, *org.borrow(), &crect, &model);
-            if let Some(ref p) = ws {
-                let _ = st.borrow().save_to_file(p);
-            }
-        });
-    }
-
-    {
-        let st = pane_state.clone();
-        let org = pane_origin.clone();
-        let crect = canvas_rect.clone();
-        let model = cells_model.clone();
-        app.on_toggle_pane_drawer(move |drawer_id| {
-            st.borrow_mut().toggle_drawer(drawer_id);
-            relayout_panes(&st, *org.borrow(), &crect, &model);
-        });
-    }
-
-    {
-        let st = pane_state.clone();
-        let org = pane_origin.clone();
-        let crect = canvas_rect.clone();
-        let model = cells_model.clone();
-        app.on_convert_pane_group(move |group_id| {
-            st.borrow_mut().convert_group(group_id);
-            relayout_panes(&st, *org.borrow(), &crect, &model);
-        });
-    }
-
-    // Shows the panes after one was opened, closed or maximized
-    let show_panes: Rc<dyn Fn()> = {
-        let st = pane_state.clone();
-        let org = pane_origin.clone();
-        let crect = canvas_rect.clone();
-        let model = cells_model.clone();
-        let aw = app.as_weak();
-        Rc::new(move || {
-            if let Some(app) = aw.upgrade() {
-                let st = st.borrow();
-                app.set_maximized_leaf_id(st.maximized_leaf_id.unwrap_or(-1));
-                app.set_settings_fill(st.filling_settings().is_some());
-            }
-            relayout_panes(&st, *org.borrow(), &crect, &model);
-        })
-    };
-
-    {
-        let st = pane_state.clone();
-        let show_panes = show_panes.clone();
-        app.on_toggle_pane_maximize(move |leaf_id| {
-            st.borrow_mut().toggle_maximize(leaf_id);
-            show_panes();
-        });
-    }
-
-    {
-        let st = pane_state.clone();
-        let show_panes = show_panes.clone();
+        let workspace = workspace.clone();
         let aw = app.as_weak();
         app.on_settings_requested(move |section| {
             if let Some(app) = aw.upgrade()
@@ -3243,127 +3165,39 @@ fn main() -> Result<()> {
             {
                 app.global::<AppSettings>().set_section(section);
             }
-            st.borrow_mut().open_settings();
-            show_panes();
+            workspace.update(|panes| panes.open_view(SETTINGS_VIEW));
         });
     }
 
     {
-        let st = pane_state.clone();
-        let aw = app.as_weak();
+        let workspace = workspace.clone();
         app.on_settings_closed(move || {
-            let filling = st.borrow().filling_settings();
-            if let (Some(app), Some(id)) = (aw.upgrade(), filling) {
-                app.invoke_close_pane(id, -1);
+            let visit = workspace.panes().visit();
+            if let Some(pane) = visit {
+                workspace.apply(PaneEvent::ClosePane { pane, group: None });
             }
         });
     }
 
     {
-        let st = pane_state.clone();
-        let ws = workspace_path.clone();
-        let show_panes = show_panes.clone();
-        let aw = app.as_weak();
-        app.on_close_pane(move |pane, group| {
-            if !st.borrow_mut().close_pane(pane, (group >= 0).then_some(group)) {
-                return;
-            }
-            if let Some(app) = aw.upgrade() {
-                settings::leave(&app);
-            }
-            show_panes();
-            if let Some(ref p) = ws {
-                let _ = st.borrow().save_to_file(p);
-            }
-        });
-    }
-
-    {
-        let st = pane_state.clone();
-        let org = pane_origin.clone();
-        let crect = canvas_rect.clone();
-        let model = cells_model.clone();
-        let ws = workspace_path.clone();
-        app.on_pane_picker_picked(move |kind, target_id, entry_id| {
-            let changed = match kind.as_str() {
-                "change-type" => st
-                    .borrow_mut()
-                    .switch_pane_view(target_id, entry_id.as_str()),
-                "add-tab" => st.borrow_mut().add_tab_view(target_id, entry_id.as_str()),
-                _ => false,
-            };
-            if changed {
-                relayout_panes(&st, *org.borrow(), &crect, &model);
-                if let Some(ref p) = ws {
-                    let _ = st.borrow().save_to_file(p);
-                }
-            }
-        });
-    }
-
-    {
-        let st = pane_state.clone();
-        app.on_resize_divider_start(move |split_id, index| {
-            st.borrow_mut()
-                .start_resize_divider(split_id, index.max(0) as usize);
-        });
-    }
-
-    {
-        let st = pane_state.clone();
-        let org = pane_origin.clone();
-        let crect = canvas_rect.clone();
-        let model = cells_model.clone();
-        app.on_resize_divider(move |split_id, _index, pair_px, delta_px| {
-            st.borrow_mut().resize_divider(split_id, pair_px, delta_px);
-            relayout_panes(&st, *org.borrow(), &crect, &model);
-        });
-    }
-
-    {
-        let st = pane_state.clone();
-        let ws = workspace_path.clone();
-        app.on_resize_divider_end(move || {
-            st.borrow_mut().end_resize_divider();
-            if let Some(ref p) = ws {
-                let _ = st.borrow().save_to_file(p);
-            }
-        });
-    }
-
-    {
-        let st = pane_state.clone();
-        let org = pane_origin.clone();
-        let crect = canvas_rect.clone();
-        let model = cells_model.clone();
-        let ws = workspace_path.clone();
+        let workspace = workspace.clone();
         let aw = app.as_weak();
         app.on_workspace_reset_requested(move || {
-            st.borrow_mut().reset_layout();
-            relayout_panes(&st, *org.borrow(), &crect, &model);
-            if let Some(ref p) = ws {
-                let _ = st.borrow().save_to_file(p);
-            }
+            workspace.update(Panes::reset);
             if let Some(app) = aw.upgrade() {
-                app.set_maximized_leaf_id(-1);
-                app.set_settings_fill(false);
                 app.set_status_message("Workspace reset to default layout".into());
             }
         });
     }
 
     {
-        let st = pane_state.clone();
-        let ws = workspace_path.clone();
+        let workspace = workspace.clone();
         let aw = app.as_weak();
         app.on_workspace_save_requested(move || {
-            let msg = if let Some(ref p) = ws {
-                match st.borrow().save_to_file(p) {
-                    Ok(()) => "Workspace layout saved".to_string(),
-                    Err(e) => format!("Workspace save failed: {e}"),
-                }
-            } else {
-                "Workspace directory unavailable".to_string()
+            let msg = match workspace.save() {
+                Ok(true) => "Workspace layout saved".to_string(),
+                Ok(false) => "Workspace directory unavailable".to_string(),
+                Err(e) => format!("Workspace save failed: {e}"),
             };
             if let Some(app) = aw.upgrade() {
                 app.set_status_message(msg.into());
@@ -4300,12 +4134,9 @@ fn main() -> Result<()> {
         );
     });
 
-    {
-        let crect = canvas_rect.clone();
-        app.on_canvas_bounds_changed(move |x, y, w, h| {
-            *crect.borrow_mut() = Rect { x, y, w, h };
-        });
-    }
+    app.on_canvas_bounds_changed(move |x, y, w, h| {
+        *canvas_rect.borrow_mut() = Rect { x, y, w, h };
+    });
 
     let ev = canvas_events.clone();
     let aw = app.as_weak();
@@ -5644,6 +5475,7 @@ fn main() -> Result<()> {
     }
 
     app.run()?;
+    workspace.close_windows();
     Ok(())
 }
 

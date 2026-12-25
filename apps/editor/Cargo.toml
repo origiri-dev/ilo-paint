@@ -27,6 +27,7 @@ origiri-settings  = { workspace = true }
 origiri-shortcuts = { workspace = true }
 origiri-theme     = { workspace = true }
 origiri-viewport  = { workspace = true }
+origiri-workspace = { workspace = true }
 
 #= Crates.io
 anyhow   = { workspace = true }

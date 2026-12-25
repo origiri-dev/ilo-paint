@@ -32,6 +32,8 @@ export component NavigatorPane inherits Rectangle {
     callback canvas-background-cycled();
 
     Flickable {
+        // Its controls answer to the press at once; the wheel scrolls.
+        interactive: false;
         width: 100%;
         height: 100%;
         content-height: nav-col.preferred-height;

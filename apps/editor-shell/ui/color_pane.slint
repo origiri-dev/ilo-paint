@@ -1,3 +1,4 @@
+import { PressArea } from "@origiri/widgets.slint";
 import { Tokens, Ground } from "@origiri/tokens.slint";
 import {
     ActionButton,
@@ -32,6 +33,8 @@ export component ColorPane inherits Rectangle {
         - 3 * Tokens.spacing-small - 2 * Tokens.spacing-small);
 
     Flickable {
+        // Its controls answer to the press at once; the wheel scrolls.
+        interactive: false;
         width: 100%;
         height: 100%;
         content-width: root.picker-width + 2 * Tokens.spacing-small;
@@ -92,9 +95,9 @@ export component ColorPane inherits Rectangle {
                         border-width: root.active-color-slot == "main" ? 2px : 1px;
                         border-color: root.active-color-slot == "main" ? Tokens.accent : Tokens.on(Ground.surface).border;
 
-                        TouchArea {
+                        PressArea {
                             mouse-cursor: pointer;
-                            clicked => { root.color-slot-selected("main"); }
+                            chosen => { root.color-slot-selected("main"); }
                         }
                     }
                 }
@@ -110,9 +113,9 @@ export component ColorPane inherits Rectangle {
                         border-width: root.active-color-slot == "sub" ? 2px : 1px;
                         border-color: root.active-color-slot == "sub" ? Tokens.accent : Tokens.on(Ground.surface).border;
 
-                        TouchArea {
+                        PressArea {
                             mouse-cursor: pointer;
-                            clicked => { root.color-slot-selected("sub"); }
+                            chosen => { root.color-slot-selected("sub"); }
                         }
                     }
                 }
@@ -147,9 +150,9 @@ export component ColorPane inherits Rectangle {
                             border-color: root.active-color-slot == "transparent" ? Tokens.accent : Tokens.on(Ground.surface).border;
                         }
 
-                        TouchArea {
+                        PressArea {
                             mouse-cursor: pointer;
-                            clicked => { root.color-slot-selected("transparent"); }
+                            chosen => { root.color-slot-selected("transparent"); }
                         }
 
                         Tooltip {

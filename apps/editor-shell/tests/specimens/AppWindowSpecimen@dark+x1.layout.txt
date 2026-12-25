@@ -2,181 +2,183 @@ AppWindow::global-keys FocusScope (0, 0) 1280x800 focused
 AppWindow::pane-area Rectangle (41, 64) 1239x708
 PaneGrounds#1 PaneGrounds (41, 64) 1239x708
 AppWindow::pane-host PaneHost (41, 64) 1239x708
+#1  (0, 0) 0x0
 AppWindow::tool-strip ToolStrip (0, 64) 41x708
 Rectangle#1 Rectangle (40, 64) 1x708
 VerticalLayout#1 VerticalLayout (0, 64) 41x708 layout=VerticalLayout
 Flickable#1 Flickable (4, 68) 32x436
-#1  (4, 68) 32x436
+#2  (4, 68) 32x436
 ToolStrip::tools-col VerticalLayout (4, 68) 32x436 layout=VerticalLayout
 ToggleGroup#1 ToggleGroup (6, 68) 28x148 role=RadioGroup
 NavigableFrame::nav Navigable (6, 68) 28x148
 ToggleGroup::raised Raised (8, 70) 24x24
 ToggleGroup::segments GridLayout (6, 68) 28x148 layout=GridLayout
 ToggleGroup::item-btn Wash (8, 70) 24x24 role=RadioButton label="Pen Tool (P)"
-#2  (8, 70) 24x24
+#3  (8, 70) 24x24
 HorizontalLayout#1 HorizontalLayout (8, 70) 24x24 layout=HorizontalLayout
 Rectangle#2 Rectangle (12, 70) 16x24
 Icon#1 Icon (12, 74) 16x16 role=Image
-ToggleGroup::item-touch TouchArea (8, 70) 24x24
-#3  (8, 70) 24x24
+ToggleGroup::item-touch PressArea (8, 70) 24x24
+#4  (8, 70) 24x24
 ToggleGroup::item-btn Wash (8, 94) 24x24 role=RadioButton label="Pencil Tool"
-#4  (8, 94) 24x24
+#5  (8, 94) 24x24
 HorizontalLayout#2 HorizontalLayout (8, 94) 24x24 layout=HorizontalLayout
 Rectangle#3 Rectangle (12, 94) 16x24
 Icon#2 Icon (12, 98) 16x16 role=Image
-ToggleGroup::item-touch TouchArea (8, 94) 24x24
-#5  (8, 94) 24x24
+ToggleGroup::item-touch PressArea (8, 94) 24x24
+#6  (8, 94) 24x24
 ToggleGroup::item-btn Wash (8, 118) 24x24 role=RadioButton label="Brush Tool (B)"
-#6  (8, 118) 24x24
+#7  (8, 118) 24x24
 HorizontalLayout#3 HorizontalLayout (8, 118) 24x24 layout=HorizontalLayout
 Rectangle#4 Rectangle (12, 118) 16x24
 Icon#3 Icon (12, 122) 16x16 role=Image
-ToggleGroup::item-touch TouchArea (8, 118) 24x24
-#7  (8, 118) 24x24
+ToggleGroup::item-touch PressArea (8, 118) 24x24
+#8  (8, 118) 24x24
 ToggleGroup::item-btn Wash (8, 142) 24x24 role=RadioButton label="Airbrush Tool"
-#8  (8, 142) 24x24
+#9  (8, 142) 24x24
 HorizontalLayout#4 HorizontalLayout (8, 142) 24x24 layout=HorizontalLayout
 Rectangle#5 Rectangle (12, 142) 16x24
 Icon#4 Icon (12, 146) 16x16 role=Image
-ToggleGroup::item-touch TouchArea (8, 142) 24x24
-#9  (8, 142) 24x24
+ToggleGroup::item-touch PressArea (8, 142) 24x24
+#10  (8, 142) 24x24
 ToggleGroup::item-btn Wash (8, 166) 24x24 role=RadioButton label="Eraser Tool (E)"
-#10  (8, 166) 24x24
+#11  (8, 166) 24x24
 HorizontalLayout#5 HorizontalLayout (8, 166) 24x24 layout=HorizontalLayout
 Rectangle#6 Rectangle (12, 166) 16x24
 Icon#5 Icon (12, 170) 16x16 role=Image
-ToggleGroup::item-touch TouchArea (8, 166) 24x24
-#11  (8, 166) 24x24
+ToggleGroup::item-touch PressArea (8, 166) 24x24
+#12  (8, 166) 24x24
 ToggleGroup::item-btn Wash (8, 190) 24x24 role=RadioButton label="Fill / Bucket Tool (G)"
-#12  (8, 190) 24x24
+#13  (8, 190) 24x24
 HorizontalLayout#6 HorizontalLayout (8, 190) 24x24 layout=HorizontalLayout
 Rectangle#7 Rectangle (12, 190) 16x24
 Icon#6 Icon (12, 194) 16x16 role=Image
-ToggleGroup::item-touch TouchArea (8, 190) 24x24
-#13  (8, 190) 24x24
-#14  (6, 68) 0x0
+ToggleGroup::item-touch PressArea (8, 190) 24x24
+#14  (8, 190) 24x24
+#15  (6, 68) 0x0
 ToggleGroup#2 ToggleGroup (6, 220) 28x76 role=RadioGroup
 NavigableFrame::nav Navigable (6, 220) 28x76
 ToggleGroup::segments GridLayout (6, 220) 28x76 layout=GridLayout
 ToggleGroup::item-btn Wash (8, 222) 24x24 role=RadioButton label="Line Tool (U)"
-#15  (8, 222) 24x24
+#16  (8, 222) 24x24
 HorizontalLayout#7 HorizontalLayout (8, 222) 24x24 layout=HorizontalLayout
 Rectangle#8 Rectangle (12, 222) 16x24
 Icon#7 Icon (12, 226) 16x16 role=Image
-ToggleGroup::item-touch TouchArea (8, 222) 24x24
-#16  (8, 222) 24x24
+ToggleGroup::item-touch PressArea (8, 222) 24x24
+#17  (8, 222) 24x24
 ToggleGroup::item-btn Wash (8, 246) 24x24 role=RadioButton label="Rectangle Tool (U)"
-#17  (8, 246) 24x24
+#18  (8, 246) 24x24
 HorizontalLayout#8 HorizontalLayout (8, 246) 24x24 layout=HorizontalLayout
 Rectangle#9 Rectangle (12, 246) 16x24
 Icon#8 Icon (12, 250) 16x16 role=Image
-ToggleGroup::item-touch TouchArea (8, 246) 24x24
-#18  (8, 246) 24x24
+ToggleGroup::item-touch PressArea (8, 246) 24x24
+#19  (8, 246) 24x24
 ToggleGroup::item-btn Wash (8, 270) 24x24 role=RadioButton label="Ellipse Tool (U)"
-#19  (8, 270) 24x24
+#20  (8, 270) 24x24
 HorizontalLayout#9 HorizontalLayout (8, 270) 24x24 layout=HorizontalLayout
 Rectangle#10 Rectangle (12, 270) 16x24
 Icon#9 Icon (12, 274) 16x16 role=Image
-ToggleGroup::item-touch TouchArea (8, 270) 24x24
-#20  (8, 270) 24x24
-#21  (6, 220) 0x0
+ToggleGroup::item-touch PressArea (8, 270) 24x24
+#21  (8, 270) 24x24
+#22  (6, 220) 0x0
 ToggleGroup#3 ToggleGroup (6, 300) 28x124 role=RadioGroup
 NavigableFrame::nav Navigable (6, 300) 28x124
 ToggleGroup::segments GridLayout (6, 300) 28x124 layout=GridLayout
 ToggleGroup::item-btn Wash (8, 302) 24x24 role=RadioButton label="Rectangle Select (M)"
-#22  (8, 302) 24x24
+#23  (8, 302) 24x24
 HorizontalLayout#10 HorizontalLayout (8, 302) 24x24 layout=HorizontalLayout
 Rectangle#11 Rectangle (12, 302) 16x24
 Icon#10 Icon (12, 306) 16x16 role=Image
-ToggleGroup::item-touch TouchArea (8, 302) 24x24
-#23  (8, 302) 24x24
+ToggleGroup::item-touch PressArea (8, 302) 24x24
+#24  (8, 302) 24x24
 ToggleGroup::item-btn Wash (8, 326) 24x24 role=RadioButton label="Ellipse Select"
-#24  (8, 326) 24x24
+#25  (8, 326) 24x24
 HorizontalLayout#11 HorizontalLayout (8, 326) 24x24 layout=HorizontalLayout
 Rectangle#12 Rectangle (12, 326) 16x24
 Icon#11 Icon (12, 330) 16x16 role=Image
-ToggleGroup::item-touch TouchArea (8, 326) 24x24
-#25  (8, 326) 24x24
+ToggleGroup::item-touch PressArea (8, 326) 24x24
+#26  (8, 326) 24x24
 ToggleGroup::item-btn Wash (8, 350) 24x24 role=RadioButton label="Lasso Select (L)"
-#26  (8, 350) 24x24
+#27  (8, 350) 24x24
 HorizontalLayout#12 HorizontalLayout (8, 350) 24x24 layout=HorizontalLayout
 Rectangle#13 Rectangle (12, 350) 16x24
 Icon#12 Icon (12, 354) 16x16 role=Image
-ToggleGroup::item-touch TouchArea (8, 350) 24x24
-#27  (8, 350) 24x24
+ToggleGroup::item-touch PressArea (8, 350) 24x24
+#28  (8, 350) 24x24
 ToggleGroup::item-btn Wash (8, 374) 24x24 role=RadioButton label="Magic Wand Select (W)"
-#28  (8, 374) 24x24
+#29  (8, 374) 24x24
 HorizontalLayout#13 HorizontalLayout (8, 374) 24x24 layout=HorizontalLayout
 Rectangle#14 Rectangle (12, 374) 16x24
 Icon#13 Icon (12, 378) 16x16 role=Image
-ToggleGroup::item-touch TouchArea (8, 374) 24x24
-#29  (8, 374) 24x24
+ToggleGroup::item-touch PressArea (8, 374) 24x24
+#30  (8, 374) 24x24
 ToggleGroup::item-btn Wash (8, 398) 24x24 role=RadioButton label="Free Transform (Ctrl+T)"
-#30  (8, 398) 24x24
+#31  (8, 398) 24x24
 HorizontalLayout#14 HorizontalLayout (8, 398) 24x24 layout=HorizontalLayout
 Rectangle#15 Rectangle (12, 398) 16x24
 Icon#14 Icon (12, 402) 16x16 role=Image
-ToggleGroup::item-touch TouchArea (8, 398) 24x24
-#31  (8, 398) 24x24
-#32  (6, 300) 0x0
+ToggleGroup::item-touch PressArea (8, 398) 24x24
+#32  (8, 398) 24x24
+#33  (6, 300) 0x0
 ToggleGroup#4 ToggleGroup (6, 428) 28x76 role=RadioGroup
 NavigableFrame::nav Navigable (6, 428) 28x76
 ToggleGroup::segments GridLayout (6, 428) 28x76 layout=GridLayout
 ToggleGroup::item-btn Wash (8, 430) 24x24 role=RadioButton label="Eyedropper Tool (I)"
-#33  (8, 430) 24x24
+#34  (8, 430) 24x24
 HorizontalLayout#15 HorizontalLayout (8, 430) 24x24 layout=HorizontalLayout
 Rectangle#16 Rectangle (12, 430) 16x24
 Icon#15 Icon (12, 434) 16x16 role=Image
-ToggleGroup::item-touch TouchArea (8, 430) 24x24
-#34  (8, 430) 24x24
+ToggleGroup::item-touch PressArea (8, 430) 24x24
+#35  (8, 430) 24x24
 ToggleGroup::item-btn Wash (8, 454) 24x24 role=RadioButton label="Hand / Pan Tool (Hold Space)"
-#35  (8, 454) 24x24
+#36  (8, 454) 24x24
 HorizontalLayout#16 HorizontalLayout (8, 454) 24x24 layout=HorizontalLayout
 Rectangle#17 Rectangle (12, 454) 16x24
 Icon#16 Icon (12, 458) 16x16 role=Image
-ToggleGroup::item-touch TouchArea (8, 454) 24x24
-#36  (8, 454) 24x24
+ToggleGroup::item-touch PressArea (8, 454) 24x24
+#37  (8, 454) 24x24
 ToggleGroup::item-btn Wash (8, 478) 24x24 role=RadioButton label="Zoom Tool (Z)"
-#37  (8, 478) 24x24
+#38  (8, 478) 24x24
 HorizontalLayout#17 HorizontalLayout (8, 478) 24x24 layout=HorizontalLayout
 Rectangle#18 Rectangle (12, 478) 16x24
 Icon#17 Icon (12, 482) 16x16 role=Image
-ToggleGroup::item-touch TouchArea (8, 478) 24x24
-#38  (8, 478) 24x24
-#39  (6, 428) 0x0
+ToggleGroup::item-touch PressArea (8, 478) 24x24
+#39  (8, 478) 24x24
+#40  (6, 428) 0x0
 Separator#1 Separator (4, 506) 32x1
 Rectangle#19 Rectangle (4, 509) 32x34
 Rectangle#20 Rectangle (15, 520) 19x19
-TouchArea#1 TouchArea (15, 520) 19x19
+PressArea#1 PressArea (15, 520) 19x19
 Rectangle#21 Rectangle (5, 510) 19x19
-TouchArea#2 TouchArea (5, 510) 19x19
+PressArea#2 PressArea (5, 510) 19x19
 Rectangle#22 Rectangle (25, 509) 11x11
 Icon#18 Icon (25, 509) 11x11 role=Image
-TouchArea#3 TouchArea (25, 509) 11x11
+TouchArea#1 TouchArea (25, 509) 11x11
 Rectangle#23 Rectangle (4, 545) 32x18
-#40  (4, 545) 32x18
+#41  (4, 545) 32x18
 Rectangle#24 Rectangle (6, 547) 6x6
 Rectangle#25 Rectangle (18, 547) 6x6
 Rectangle#26 Rectangle (12, 553) 6x6
 Rectangle#27 Rectangle (24, 553) 6x6
-TouchArea#4 TouchArea (4, 545) 32x18
+PressArea#3 PressArea (4, 545) 32x18
+#42  (0, 0) 0x0
 AppWindow::option-bar ToolBar (0, 28) 1280x36
-#41  (0, 28) 1280x36
+#43  (0, 28) 1280x36
 HorizontalLayout#18 HorizontalLayout (0, 28) 1280x36 layout=HorizontalLayout
 ActionIconButton#1 ActionIconButton (8, 32) 28x28 role=Button label="Undo (Ctrl+Z)"
 ActionIconButton::frame PressableWash (8, 32) 28x28
 PressableWash::press Pressable (8, 32) 28x28
 Pressable::touch TouchArea (8, 32) 28x28
 ActionIconButton::glyph Icon (14, 38) 16x16 role=Image
-#42  (8, 32) 28x28
-#43  (8, 32) 0x0
+#44  (8, 32) 28x28
+#45  (8, 32) 0x0
 ActionIconButton#2 ActionIconButton (40, 32) 28x28 role=Button label="Redo (Ctrl+Y)"
 ActionIconButton::frame PressableWash (40, 32) 28x28
 PressableWash::press Pressable (40, 32) 28x28
 Pressable::touch TouchArea (40, 32) 28x28
 ActionIconButton::glyph Icon (46, 38) 16x16 role=Image
-#44  (40, 32) 28x28
-#45  (40, 32) 0x0
+#46  (40, 32) 28x28
+#47  (40, 32) 0x0
 ToolBarSeparator#1 ToolBarSeparator (72, 32) 1x28
 VerticalSeparator#1 VerticalSeparator (72, 37) 1x18
 Text#1 Text (77, 32) 38x28 role=Text label="G-Pen"
@@ -186,8 +188,8 @@ ActionIconButton::frame PressableWash (119, 34) 24x24
 PressableWash::press Pressable (119, 34) 24x24
 Pressable::touch TouchArea (119, 34) 24x24
 ActionIconButton::glyph Icon (124, 39) 14x14 role=Image
-#46  (119, 34) 24x24
-#47  (119, 34) 0x0
+#48  (119, 34) 24x24
+#49  (119, 34) 0x0
 Text#2 Text (147, 32) 33x28 role=Text label="16 px"
 VerticalLayout#3 VerticalLayout (184, 32) 24x28 layout=VerticalLayout
 ActionIconButton#4 ActionIconButton (184, 34) 24x24 role=Button label="Increase Brush Size"
@@ -195,8 +197,8 @@ ActionIconButton::frame PressableWash (184, 34) 24x24
 PressableWash::press Pressable (184, 34) 24x24
 Pressable::touch TouchArea (184, 34) 24x24
 ActionIconButton::glyph Icon (189, 39) 14x14 role=Image
-#48  (184, 34) 24x24
-#49  (184, 34) 0x0
+#50  (184, 34) 24x24
+#51  (184, 34) 0x0
 ToolBarSeparator#2 ToolBarSeparator (212, 32) 1x28
 VerticalSeparator#2 VerticalSeparator (212, 37) 1x18
 DropdownButton#1 DropdownButton (217, 32) 120x28 role=Combobox label="Stabilizer"
@@ -206,7 +208,7 @@ HorizontalLayout#19 HorizontalLayout (217, 32) 120x28 layout=HorizontalLayout
 Text#3 Text (225, 32) 86x28 role=Text label="Stabilizer"
 Rectangle#28 Rectangle (315, 32) 14x28
 Icon#19 Icon (316, 40) 12x12 role=Image
-#50  (217, 32) 0x0
+#52  (217, 32) 0x0
 ToolBarSeparator#3 ToolBarSeparator (341, 32) 1x28
 VerticalSeparator#3 VerticalSeparator (341, 37) 1x18
 VerticalLayout#4 VerticalLayout (346, 32) 90x28 layout=VerticalLayout
@@ -217,34 +219,34 @@ LabeledCheckBox::layout HorizontalLayout (346, 34) 90x24 layout=HorizontalLayout
 VerticalLayout#5 VerticalLayout (346, 34) 18x24 layout=VerticalLayout
 LabeledCheckBox::box CheckFace (346, 37) 18x18
 Text#4 Text (372, 34) 64x24 role=Text label="Flip View"
-#51  (346, 34) 0x0
+#53  (346, 34) 0x0
 ActionButton#1 ActionButton (440, 32) 35x28 role=Button label="Fit"
 ActionButton::frame PressableFace (440, 32) 35x28
 PressableFace::press Pressable (440, 32) 35x28
 Pressable::touch TouchArea (440, 32) 35x28
 ActionButton::label Text (448, 32) 19x28 role=Text label="Fit"
-#52  (440, 32) 0x0
+#54  (440, 32) 0x0
 ActionButton#2 ActionButton (479, 32) 55x28 role=Button label="100%"
 ActionButton::frame PressableFace (479, 32) 55x28
 PressableFace::press Pressable (479, 32) 55x28
 Pressable::touch TouchArea (479, 32) 55x28
 ActionButton::label Text (487, 32) 39x28 role=Text label="100%"
-#53  (479, 32) 0x0
+#55  (479, 32) 0x0
 ActionButton#3 ActionButton (538, 32) 31x28 role=Button label="0°"
 ActionButton::frame PressableFace (538, 32) 31x28
 PressableFace::press Pressable (538, 32) 31x28
 Pressable::touch TouchArea (538, 32) 31x28
 ActionButton::label Text (546, 32) 15x28 role=Text label="0°"
-#54  (538, 32) 0x0
+#56  (538, 32) 0x0
 ToolBarSeparator#4 ToolBarSeparator (573, 32) 1x28
 VerticalSeparator#4 VerticalSeparator (573, 37) 1x18
 OptionToggleButton#1 OptionToggleButton (578, 32) 87x28
-#55  (578, 32) 87x28
+#57  (578, 32) 87x28
 OptionToggleButton::row HorizontalLayout (578, 32) 87x28 layout=HorizontalLayout
 OptionToggleButton::toggle-slot ButtonFace (578, 32) 62x28
 OptionToggleButton::toggle-press Pressable (578, 32) 62x28 role=Checkbox label="Grid"
 Pressable::touch TouchArea (578, 32) 62x28
-#56  (578, 32) 0x0
+#58  (578, 32) 0x0
 OptionToggleButton::toggle-content HorizontalLayout (578, 32) 62x28 layout=HorizontalLayout
 Rectangle#29 Rectangle (586, 32) 16x28
 Icon#20 Icon (586, 38) 16x16 role=Image
@@ -253,15 +255,15 @@ Rectangle#30 Rectangle (640, 32) 1x28
 OptionToggleButton::detail-slot Wash (641, 32) 24x28
 OptionToggleButton::detail-press Pressable (641, 32) 24x28 role=Button label="Grid options"
 Pressable::touch TouchArea (641, 32) 24x28
-#57  (641, 32) 0x0
+#59  (641, 32) 0x0
 Icon#21 Icon (647, 40) 12x12 role=Image
 OptionToggleButton#2 OptionToggleButton (669, 32) 88x28
-#58  (669, 32) 88x28
+#60  (669, 32) 88x28
 OptionToggleButton::row HorizontalLayout (669, 32) 88x28 layout=HorizontalLayout
 OptionToggleButton::toggle-slot ButtonFace (669, 32) 63x28
 OptionToggleButton::toggle-press Pressable (669, 32) 63x28 role=Checkbox label="Sym"
 Pressable::touch TouchArea (669, 32) 63x28
-#59  (669, 32) 0x0
+#61  (669, 32) 0x0
 OptionToggleButton::toggle-content HorizontalLayout (669, 32) 63x28 layout=HorizontalLayout
 Rectangle#31 Rectangle (677, 32) 16x28
 Icon#22 Icon (677, 38) 16x16 role=Image
@@ -270,15 +272,15 @@ Rectangle#32 Rectangle (732, 32) 1x28
 OptionToggleButton::detail-slot Wash (733, 32) 24x28
 OptionToggleButton::detail-press Pressable (733, 32) 24x28 role=Button label="Sym options"
 Pressable::touch TouchArea (733, 32) 24x28
-#60  (733, 32) 0x0
+#62  (733, 32) 0x0
 Icon#23 Icon (739, 40) 12x12 role=Image
 OptionToggleButton#3 OptionToggleButton (761, 32) 97x28
-#61  (761, 32) 97x28
+#63  (761, 32) 97x28
 OptionToggleButton::row HorizontalLayout (761, 32) 97x28 layout=HorizontalLayout
 OptionToggleButton::toggle-slot ButtonFace (761, 32) 72x28
 OptionToggleButton::toggle-press Pressable (761, 32) 72x28 role=Checkbox label="Persp"
 Pressable::touch TouchArea (761, 32) 72x28
-#62  (761, 32) 0x0
+#64  (761, 32) 0x0
 OptionToggleButton::toggle-content HorizontalLayout (761, 32) 72x28 layout=HorizontalLayout
 Rectangle#33 Rectangle (769, 32) 16x28
 Icon#24 Icon (769, 38) 16x16 role=Image
@@ -287,7 +289,7 @@ Rectangle#34 Rectangle (833, 32) 1x28
 OptionToggleButton::detail-slot Wash (834, 32) 24x28
 OptionToggleButton::detail-press Pressable (834, 32) 24x28 role=Button label="Persp options"
 Pressable::touch TouchArea (834, 32) 24x28
-#63  (834, 32) 0x0
+#65  (834, 32) 0x0
 Icon#25 Icon (840, 40) 12x12 role=Image
 Rectangle#35 Rectangle (862, 32) 0x28
 ActionIconButton#5 ActionIconButton (866, 32) 28x28 role=Button label="Settings"
@@ -295,9 +297,10 @@ ActionIconButton::frame PressableWash (866, 32) 28x28
 PressableWash::press Pressable (866, 32) 28x28
 Pressable::touch TouchArea (866, 32) 28x28
 ActionIconButton::glyph Icon (872, 38) 16x16 role=Image
-#64  (866, 32) 28x28
-#65  (866, 32) 0x0
+#66  (866, 32) 28x28
+#67  (866, 32) 0x0
 Separator#2 Separator (0, 63) 1280x1
+#68  (0, 0) 0x0
 AppWindow::status-bar StatusBar (0, 772) 1280x28
 HorizontalLayout#20 HorizontalLayout (0, 772) 1280x28 layout=HorizontalLayout
 HorizontalLayout#21 HorizontalLayout (8, 772) 50x28 layout=HorizontalLayout
@@ -305,55 +308,56 @@ VerticalLayout#6 VerticalLayout (8, 772) 8x28 layout=VerticalLayout
 Rectangle#36 Rectangle (8, 782) 8x8
 Text#8 Text (20, 772) 38x28 role=Text label="Ready"
 Rectangle#37 Rectangle (66, 772) 1119x28
-#66  (66, 772) 1119x28
+#69  (66, 772) 1119x28
 Text#9 Text (66, 772) 1119x28 role=Text label="2048×2048 px @ 350 DPI  •  100%  •  0°  •  X: 0 Y: 0"
 Text#10 Text (1193, 772) 79x28 role=Text label="G-Pen (16px)"
 Separator#3 Separator (0, 772) 1280x1
+#70  (0, 0) 0x0
 AppWindow::menu-strip HeaderBar (0, 0) 1280x28
 Bar#1 Bar (0, 2) 1280x24
 BarStart#1 BarStart (0, 2) 1280x24
 HorizontalLayout#22 HorizontalLayout (0, 2) 1280x24 layout=HorizontalLayout
 MenuBar#1 MenuBar (4, 2) 326x24 role=TabList
 MenuBar::strip Rectangle (4, 2) 326x24
-#67  (4, 2) 326x24
-#68  (4, 2) 0x0
+#71  (4, 2) 326x24
+#72  (4, 2) 0x0
 MenuBar::row HorizontalLayout (4, 2) 326x24 layout=HorizontalLayout
-#69  (4, 2) 0x0
+#73  (4, 2) 0x0
 MenuBar::btn Wash (4, 2) 34x24 role=Button label="File"
 MenuButtonFace#1 MenuButtonFace (4, 2) 34x24
 Text#11 Text (10, 2) 22x24 role=Text label="File"
-MenuBar::touch TouchArea (4, 2) 34x24
-#70  (40, 2) 0x0
+MenuBar::touch PressArea (4, 2) 34x24
+#74  (40, 2) 0x0
 MenuBar::btn Wash (40, 2) 37x24 role=Button label="Edit"
 MenuButtonFace#2 MenuButtonFace (40, 2) 37x24
 Text#12 Text (46, 2) 25x24 role=Text label="Edit"
-MenuBar::touch TouchArea (40, 2) 37x24
-#71  (79, 2) 0x0
+MenuBar::touch PressArea (40, 2) 37x24
+#75  (79, 2) 0x0
 MenuBar::btn Wash (79, 2) 50x24 role=Button label="Select"
 MenuButtonFace#3 MenuButtonFace (79, 2) 50x24
 Text#13 Text (85, 2) 38x24 role=Text label="Select"
-MenuBar::touch TouchArea (79, 2) 50x24
-#72  (131, 2) 0x0
+MenuBar::touch PressArea (79, 2) 50x24
+#76  (131, 2) 0x0
 MenuBar::btn Wash (131, 2) 46x24 role=Button label="Layer"
 MenuButtonFace#4 MenuButtonFace (131, 2) 46x24
 Text#14 Text (137, 2) 34x24 role=Text label="Layer"
-MenuBar::touch TouchArea (131, 2) 46x24
-#73  (179, 2) 0x0
+MenuBar::touch PressArea (131, 2) 46x24
+#77  (179, 2) 0x0
 MenuBar::btn Wash (179, 2) 44x24 role=Button label="Filter"
 MenuButtonFace#5 MenuButtonFace (179, 2) 44x24
 Text#15 Text (185, 2) 32x24 role=Text label="Filter"
-MenuBar::touch TouchArea (179, 2) 44x24
-#74  (225, 2) 0x0
+MenuBar::touch PressArea (179, 2) 44x24
+#78  (225, 2) 0x0
 MenuBar::btn Wash (225, 2) 41x24 role=Button label="View"
 MenuButtonFace#6 MenuButtonFace (225, 2) 41x24
 Text#16 Text (231, 2) 29x24 role=Text label="View"
-MenuBar::touch TouchArea (225, 2) 41x24
-#75  (268, 2) 0x0
+MenuBar::touch PressArea (225, 2) 41x24
+#79  (268, 2) 0x0
 MenuBar::btn Wash (268, 2) 62x24 role=Button label="Window"
 MenuButtonFace#7 MenuButtonFace (268, 2) 62x24
 Text#17 Text (274, 2) 50x24 role=Text label="Window"
-MenuBar::touch TouchArea (268, 2) 62x24
+MenuBar::touch PressArea (268, 2) 62x24
 MenuBar::fs KeyFocusScope (4, 2) 326x24
-#76  (4, 2) 0x0
+#80  (4, 2) 0x0
 Separator#4 Separator (0, 27) 1280x1
 focus order: AppWindow::global-keys

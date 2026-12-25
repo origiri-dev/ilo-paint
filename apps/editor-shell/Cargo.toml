@@ -18,6 +18,7 @@ origiri-settings       = { workspace = true }
 origiri-shortcuts      = { workspace = true }
 origiri-shortcuts-view = { workspace = true }
 origiri-theme          = { workspace = true }
+origiri-workspace      = { workspace = true }
 
 #= Crates.io
 slint = { workspace = true }
@@ -30,3 +31,5 @@ slint-build   = { workspace = true }
 origiri-build       = { workspace = true }
 origiri-hyohon      = { workspace = true }
 origiri-hyohon-lint = { workspace = true }
+# Windows are driven without a display server in tests.
+slint = { workspace = true, features = ["renderer-software"] }

@@ -10,8 +10,12 @@ import {
     MenuItemKind,
     OptionToggleButton,
     PaneCell,
+    PaneDrop,
+    PaneEvent,
+    PaneEventKind,
     PaneGrounds,
     PaneHost,
+    PaneStatus,
     StatusBar,
     TabItem,
     ToggleGroup,
@@ -49,7 +53,7 @@ import { ToolPropertyPane } from "tool_property_pane.slint";
 import { ToolStrip } from "tool_strip.slint";
 
 export { Tokens } from "@origiri/tokens.slint";
-export { TabItem } from "@origiri/widgets.slint";
+export { PaneCell, PaneDrop, PaneEvent, PaneEventKind, PaneStatus, TabItem } from "@origiri/widgets.slint";
 export { KeyboardKey } from "@origiri-keyboard/keyboard_view.slint";
 export {
     ShortcutBindingItem,
@@ -100,11 +104,11 @@ export struct MenuShortcuts {
 }
 
 export component AppWindow inherits Window {
-    title: "IloPaint — " + root.document-name + (root.document-dirty ? "*" : "");
+    title: root.detached ? root.pane-status.title : "IloPaint — " + root.document-name + (root.document-dirty ? "*" : "");
     preferred-width: 1360px;
     preferred-height: 840px;
-    min-width: 800px;
-    min-height: 520px;
+    min-width: root.detached ? 240px : 800px;
+    min-height: root.detached ? 160px : 520px;
     background: Tokens.window-background;
 
     // --- Document & Canvas State ---
@@ -227,7 +231,9 @@ export component AppWindow inherits Window {
     // --- Panes, Shortcuts & Status State ---
     in-out property <[PaneCell]> pane-cells: [];
     in-out property <[MenuEntry]> pane-picker-items: [];
-    in-out property <int> maximized-leaf-id: -1;
+    in-out property <PaneStatus> pane-status: { maximized: -1 };
+    // A window a pane was moved to: it shows nothing but its panes.
+    property <bool> detached: root.pane-status.detached;
     // The settings are all the window shows below its bars.
     in-out property <bool> settings-fill: false;
     in-out property <MenuShortcuts> menu-shortcuts;
@@ -238,20 +244,10 @@ export component AppWindow inherits Window {
     in-out property <string> nav-hold-mode: "";
 
     // --- Pane Layout Callbacks ---
-    callback relayout(length, length, length, length); // (origin_x, origin_y, width, height)
-    callback select-pane-tab(int, int);
-    callback toggle-pane-drawer(int);
-    callback convert-pane-group(int);
-    callback toggle-pane-maximize(int);
-    callback pane-picker-picked(string, int, string);
-    // A pane and the group it is a tab of (or -1).
-    callback close-pane(int, int);
+    callback pane-event(PaneEvent);
     // Shows the settings, at a section ("": where they were).
     callback settings-requested(string);
     callback settings-closed();
-    callback resize-divider-start(int, int);
-    callback resize-divider(int, int, float, float);
-    callback resize-divider-end();
     callback workspace-reset-requested();
     callback workspace-save-requested();
 
@@ -478,6 +474,7 @@ export component AppWindow inherits Window {
         y: 0px;
         width: parent.width;
         z: 100;
+        visible: !root.detached;
 
         BarStart {
             MenuBar {
@@ -1036,6 +1033,7 @@ export component AppWindow inherits Window {
         y: menu-strip.height;
         width: parent.width;
         z: 10;
+        visible: !root.detached;
 
         ActionIconButton {
             ground: Ground.surface;
@@ -1314,6 +1312,7 @@ export component AppWindow inherits Window {
         y: menu-strip.height + option-bar.height;
         height: max(0px, parent.height - menu-strip.height - option-bar.height - status-bar.height);
         z: 5;
+        visible: !root.detached;
         active-tool: root.active-tool;
         transform-active: root.transform-active;
         main-color: root.main-color;
@@ -1335,10 +1334,10 @@ export component AppWindow inherits Window {
 
     // 4. Dockable Pane Workspace (origiri-panes)
     pane-area := Rectangle {
-        x: tool-strip.width;
-        y: menu-strip.height + option-bar.height;
-        width: max(0px, parent.width - tool-strip.width);
-        height: max(0px, parent.height - menu-strip.height - option-bar.height - status-bar.height);
+        x: root.detached ? 0px : tool-strip.width;
+        y: root.detached ? 0px : menu-strip.height + option-bar.height;
+        width: root.detached ? parent.width : max(0px, parent.width - tool-strip.width);
+        height: root.detached ? parent.height : max(0px, parent.height - menu-strip.height - option-bar.height - status-bar.height);
         z: 1;
         background: Tokens.window-background;
 
@@ -1609,20 +1608,15 @@ export component AppWindow inherits Window {
             width: 100%;
             height: 100%;
             cells: root.pane-cells;
-            maximized-leaf-id: root.maximized-leaf-id;
+            status: root.pane-status;
             picker-items: root.pane-picker-items;
 
-            relayout(w, h) => { root.relayout(pane-area.x, pane-area.y, w, h); }
-            select-tab(group_id, idx) => { root.select-pane-tab(group_id, idx); }
-            close-tab(group_id, pane_id) => { root.close-pane(pane_id, group_id); global-keys.focus(); }
-            close-leaf(pane_id, group_id) => { root.close-pane(pane_id, group_id); global-keys.focus(); }
-            toggle-drawer(drawer_id) => { root.toggle-pane-drawer(drawer_id); }
-            convert-group(group_id) => { root.convert-pane-group(group_id); }
-            toggle-maximize(leaf_id) => { root.toggle-pane-maximize(leaf_id); }
-            picker-picked(kind, target_id, entry_id) => { root.pane-picker-picked(kind, target_id, entry_id); }
-            resize-divider-start(id, index) => { root.resize-divider-start(id, index); }
-            resize-divider(id, index, extra, delta) => { root.resize-divider(id, index, extra, delta); }
-            resize-divider-end => { root.resize-divider-end(); }
+            event(e) => {
+                root.pane-event(e);
+                if (e.kind == PaneEventKind.close-pane) {
+                    global-keys.focus();
+                }
+            }
         }
     }
 
@@ -1632,6 +1626,7 @@ export component AppWindow inherits Window {
         y: parent.height - self.height;
         width: parent.width;
         z: 10;
+        visible: !root.detached;
         status-text: root.status-message;
         status-type: "normal";
         center-text: root.canvas-width-px + "×" + root.canvas-height-px + " px @ " + root.canvas-dpi + " DPI  •  "
@@ -1644,7 +1639,7 @@ export component AppWindow inherits Window {
     }
 
     // 5.5 Non-obstructing Live GPU Filter Card (floats top-right so canvas stays 100% visible)
-    if root.filter-open: FilterDialog {
+    if root.filter-open && !root.detached: FilterDialog {
         x: max(16px, parent.width - self.width - 16px);
         y: menu-strip.height + option-bar.height + 12px;
         z: 190;
@@ -1674,7 +1669,7 @@ export component AppWindow inherits Window {
 
 
     // 7. Modal New Canvas Dialog
-    if root.new-canvas-open: NewCanvasDialog {
+    if root.new-canvas-open && !root.detached: NewCanvasDialog {
         x: 0px;
         y: 0px;
         width: parent.width;
@@ -1693,7 +1688,7 @@ export component AppWindow inherits Window {
     }
 
     // 8. Startup Crash Recovery Modal
-    if root.recovery-open: RecoveryDialog {
+    if root.recovery-open && !root.detached: RecoveryDialog {
         x: 0px;
         y: 0px;
         width: parent.width;
@@ -1713,7 +1708,7 @@ export component AppWindow inherits Window {
     }
 
     // 9. Unsaved Changes Exit Confirmation Modal
-    if root.unsaved-exit-open: UnsavedExitDialog {
+    if root.unsaved-exit-open && !root.detached: UnsavedExitDialog {
         x: 0px;
         y: 0px;
         width: parent.width;

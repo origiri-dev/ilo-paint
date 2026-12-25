@@ -149,9 +149,8 @@ pub fn leave(app: &AppWindow) {
 
 #[cfg(test)]
 mod tests {
-    use ilo_paint_shell::relayout_panes;
-    use ilo_paint_state::PaneState;
-    use origiri_panes::layout::Rect;
+    use ilo_paint_state::{SETTINGS_VIEW, default_panes};
+    use origiri_workspace::Workspace;
     use origiri_theme::{Accent, Look, Mode};
     use slint::platform::software_renderer::{MinimalSoftwareWindow, RepaintBufferType};
     use slint::platform::{Platform, PointerEventButton, WindowAdapter, WindowEvent};
@@ -202,20 +201,10 @@ mod tests {
         window.set_size(PhysicalSize::new(SIZE.0, SIZE.1));
 
         let app = AppWindow::new().unwrap();
-        let mut panes = PaneState::new();
-        panes.open_settings();
-        app.set_maximized_leaf_id(panes.maximized_leaf_id.unwrap());
+        let mut panes = default_panes();
+        panes.open_view(SETTINGS_VIEW);
+        let _workspace = Workspace::new(&app, panes, None, |_| ());
         app.set_settings_fill(true);
-        let panes = Rc::new(RefCell::new(panes));
-        let cells = Rc::new(VecModel::default());
-        app.set_pane_cells(ModelRc::from(cells.clone()));
-        let canvas = Rc::new(RefCell::new(Rect::new(0.0, 0.0, 1.0, 1.0)));
-        relayout_panes(&panes, (41.0, 68.0), &canvas, &cells);
-        app.on_relayout(move |ox, oy, w, h| {
-            panes.borrow_mut().resize_viewport(w, h);
-            relayout_panes(&panes, (ox, oy), &canvas, &cells);
-        });
-        app.invoke_relayout(41.0, 68.0, 1239.0, 704.0);
         let closed = Rc::new(RefCell::new(0));
         {
             let closed = closed.clone();

@@ -11,15 +11,15 @@ pub use paths::AppPaths;
 pub use settings::{NewCanvas, Settings};
 
 use laminis_canvas::PixelFormat;
-use std::path::{Path, PathBuf};
+use std::path::PathBuf;
 
 use glam::Vec2;
 use laminis_brush::SmoothingMode;
 use laminis_tablet::TabletEvent;
-use origiri_panes::edit::DividerDragBaseline;
-use origiri_panes::layout::{CellKind, LayoutMetrics, PaneRect, Rect, layout_tree};
-use origiri_panes::pane_tree::{GroupChild, PaneNode, PaneTree, SplitChild};
+use origiri_panes::layout::Rect;
+use origiri_panes::pane_tree::{GroupChild, PaneNode, SplitChild};
 use origiri_panes::registry::{ViewDef, ViewRegistry};
+use origiri_panes::workspace::Panes;
 
 /// Events passed to the 2D canvas GPU engine.
 #[derive(Debug, Clone)]
@@ -357,55 +357,6 @@ pub enum CanvasEvent {
     },
 }
 
-/// Description of a cell layout free of Slint types.
-#[derive(Debug, Clone, PartialEq)]
-pub struct CellInfo {
-    pub x: f32,
-    pub y: f32,
-    pub width: f32,
-    pub height: f32,
-    pub z: i32,
-    pub kind: &'static str,
-    pub id: i32,
-    pub child_id: i32,
-    pub index: i32,
-    pub extra: f32,
-    pub view_type: String,
-    pub title: String,
-    pub active: bool,
-}
-
-pub fn kind_str(kind: CellKind) -> &'static str {
-    match kind {
-        CellKind::Content => "content",
-        CellKind::TabLabel => "tab-label",
-        CellKind::TabAdd => "tab-add",
-        CellKind::DrawerRail => "drawer-rail",
-        CellKind::Divider => "divider",
-        CellKind::GroupFrame => "group-frame",
-        CellKind::Leaf => "leaf",
-        CellKind::Header => "header",
-    }
-}
-
-pub fn to_cell_info(r: &PaneRect) -> CellInfo {
-    CellInfo {
-        x: r.rect.x,
-        y: r.rect.y,
-        width: r.rect.w,
-        height: r.rect.h,
-        z: r.z,
-        kind: kind_str(r.kind),
-        id: r.id,
-        child_id: r.child_id,
-        index: r.index,
-        extra: r.extra,
-        view_type: r.view_type.clone(),
-        title: r.title.clone(),
-        active: r.active,
-    }
-}
-
 /// Builds the default CLIP STUDIO PAINT-style 3-column 2D illustration workspace:
 /// - Left column: Sub Tools (top) + Tool Property (bottom)
 /// - Center column: Canvas (unobstructed drawing viewport)
@@ -524,18 +475,6 @@ pub fn build_pane_tree() -> PaneNode {
     }
 }
 
-fn tree_contains_view(node: &PaneNode, target: &str) -> bool {
-    match node {
-        PaneNode::Pane { view_type, .. } => view_type == target,
-        PaneNode::Split { children, .. } => {
-            children.iter().any(|c| tree_contains_view(&c.node, target))
-        }
-        PaneNode::Tabs { children, .. } | PaneNode::Drawer { children, .. } => {
-            children.iter().any(|c| tree_contains_view(&c.node, target))
-        }
-    }
-}
-
 /// The view that shows the settings.
 pub const SETTINGS_VIEW: &str = "settings";
 
@@ -557,229 +496,9 @@ pub fn laminis_view_registry() -> ViewRegistry {
     .expect("laminis view registry is valid")
 }
 
-/// State machine for pane layout in Laminis editor.
-pub struct PaneState {
-    pub tree: PaneTree,
-    pub registry: ViewRegistry,
-    pub viewport: Rect,
-    pub metrics: LayoutMetrics,
-    pub maximized_leaf_id: Option<i32>,
-    pub divider_drag: Option<DividerDragBaseline>,
-}
-
-impl Default for PaneState {
-    fn default() -> Self {
-        Self::new()
-    }
-}
-
-impl PaneState {
-    pub fn new() -> Self {
-        Self {
-            tree: PaneTree::new(Some(build_pane_tree())),
-            registry: laminis_view_registry(),
-            viewport: Rect {
-                x: 0.0,
-                y: 0.0,
-                w: 1280.0,
-                h: 720.0,
-            },
-            metrics: LayoutMetrics { grid_unit: 20.0 },
-            maximized_leaf_id: None,
-            divider_drag: None,
-        }
-    }
-
-    /// Loads a persisted workspace layout JSON from disk, falling back to the
-    /// default CSP dock layout if the file is missing, invalid, or contains unregistered views.
-    pub fn load_from_file(path: &Path) -> Self {
-        let mut state = Self::new();
-        let Ok(raw) = std::fs::read_to_string(path) else {
-            return state;
-        };
-        if let Ok(root) = serde_json::from_str::<PaneNode>(&raw) {
-            if tree_contains_view(&root, "canvas") && state.registry.validate_tree(&root).is_ok() {
-                state.tree = PaneTree::new(Some(root));
-            }
-        }
-        state
-    }
-
-    /// Saves the current pane tree layout to disk as pretty JSON. Settings
-    /// that fill the window are a visit, not part of the layout.
-    pub fn save_to_file(&self, path: &Path) -> std::io::Result<()> {
-        let mut tree = PaneTree::new(self.tree.root.clone());
-        if let Some(id) = self.filling_settings() {
-            tree.remove_standalone(id);
-        }
-        let Some(root) = tree.root.as_ref() else {
-            return Ok(());
-        };
-        if let Some(parent) = path.parent() {
-            std::fs::create_dir_all(parent)?;
-        }
-        let json = serde_json::to_string_pretty(root)
-            .map_err(|e| std::io::Error::new(std::io::ErrorKind::InvalidData, e))?;
-        std::fs::write(path, json)
-    }
-
-    /// Restores the default 3-column CLIP STUDIO-style dock layout.
-    pub fn reset_layout(&mut self) {
-        self.tree = PaneTree::new(Some(build_pane_tree()));
-        self.maximized_leaf_id = None;
-        self.divider_drag = None;
-    }
-
-    /// Lays the panes out. `canvas_rect` is where the canvas is: nowhere (no
-    /// point is in it) while another pane fills the window.
-    pub fn compute_cells(&self, canvas_rect: &mut Rect) -> Vec<CellInfo> {
-        *canvas_rect = Rect::new(0.0, 0.0, -1.0, -1.0);
-        let Some(root) = self.tree.root.as_ref() else {
-            return Vec::new();
-        };
-        let rects = layout_tree(
-            root,
-            self.viewport,
-            &self.metrics,
-            None,
-            self.maximized_leaf_id,
-        );
-        for r in &rects {
-            if r.kind == CellKind::Content && r.view_type == "canvas" {
-                *canvas_rect = r.rect;
-            }
-        }
-        rects
-            .iter()
-            .filter(|r| r.kind != CellKind::Leaf)
-            .map(to_cell_info)
-            .collect()
-    }
-
-    pub fn resize_viewport(&mut self, width: f32, height: f32) {
-        self.viewport = Rect {
-            x: 0.0,
-            y: 0.0,
-            w: width,
-            h: height,
-        };
-    }
-
-    pub fn select_tab(&mut self, group_id: i32, index: usize) {
-        if let Some(root) = self.tree.root.as_mut() {
-            if let Some(PaneNode::Tabs { current_index, .. }) = root.find_node_mut(group_id) {
-                *current_index = index;
-            }
-        }
-    }
-
-    pub fn toggle_drawer(&mut self, drawer_id: i32) {
-        self.tree.toggle_drawer_expanded(drawer_id);
-    }
-
-    pub fn convert_group(&mut self, group_id: i32) {
-        self.tree.convert_group(group_id);
-    }
-
-    pub fn toggle_maximize(&mut self, leaf_id: i32) {
-        self.maximized_leaf_id = if self.maximized_leaf_id == Some(leaf_id) {
-            None
-        } else {
-            Some(leaf_id)
-        };
-    }
-
-    pub fn start_resize_divider(&mut self, split_id: i32, index: usize) {
-        self.divider_drag = self.tree.divider_baseline(split_id, index);
-    }
-
-    pub fn resize_divider(&mut self, split_id: i32, pair_px: f32, total_delta_px: f32) {
-        let baseline = self.divider_drag.filter(|b| b.split_id == split_id);
-        if let Some(baseline) = baseline {
-            self.tree.resize_pair(baseline, pair_px, total_delta_px);
-        }
-    }
-
-    pub fn end_resize_divider(&mut self) {
-        self.divider_drag = None;
-    }
-
-    /// The settings pane, if it is all the window shows.
-    pub fn filling_settings(&self) -> Option<i32> {
-        let id = self.maximized_leaf_id?;
-        let node = self.tree.root.as_ref()?.find(id)?;
-        matches!(node, PaneNode::Pane { view_type, .. } if view_type == SETTINGS_VIEW).then_some(id)
-    }
-
-    /// Brings up the settings: where the layout has them, or else in a pane
-    /// that fills the window until it is closed or restored into the layout.
-    pub fn open_settings(&mut self) {
-        let place = self.tree.root.as_ref().and_then(|root| find_view(root, SETTINGS_VIEW, None));
-        match place {
-            Some((id, group)) => {
-                let shown = group.map_or(id, |(group, index)| {
-                    self.select_tab(group, index);
-                    group
-                });
-                if self.maximized_leaf_id != Some(shown) {
-                    self.maximized_leaf_id = None;
-                }
-            }
-            None => {
-                self.maximized_leaf_id = self.tree.split_root("horizontal", false, SETTINGS_VIEW, "Settings");
-            }
-        }
-    }
-
-    /// Closes pane `pane`, a tab of `group` if it has one. A pinned view
-    /// stays.
-    pub fn close_pane(&mut self, pane: i32, group: Option<i32>) -> bool {
-        let view = match self.tree.root.as_ref().and_then(|root| root.find(pane)) {
-            Some(PaneNode::Pane { view_type, .. }) => view_type.clone(),
-            _ => return false,
-        };
-        if self.registry.is_locked(&view) {
-            return false;
-        }
-        let closed = match group {
-            Some(group) => self.tree.close_tab(group, pane),
-            None => self.tree.remove_standalone(pane),
-        };
-        if closed {
-            self.tree.prune_empty_groups(&[]);
-            let shown = self.maximized_leaf_id;
-            let gone = shown.is_some_and(|id| self.tree.root.as_ref().is_none_or(|r| r.find(id).is_none()));
-            if gone {
-                self.maximized_leaf_id = None;
-            }
-        }
-        closed
-    }
-
-    pub fn switch_pane_view(&mut self, pane_id: i32, new_view_id: &str) -> bool {
-        self.registry
-            .switch_pane_view(&mut self.tree, pane_id, new_view_id)
-    }
-
-    pub fn add_tab_view(&mut self, group_id: i32, view_id: &str) -> bool {
-        let Some(def) = self.registry.get(view_id).filter(|v| v.switchable) else {
-            return false;
-        };
-        self.tree.add_tab(group_id, &def.id, &def.title).is_some()
-    }
-}
-
-/// The first pane that shows `view`: its id, and the group it is a tab of
-/// with its place there.
-fn find_view(node: &PaneNode, view: &str, group: Option<(i32, usize)>) -> Option<(i32, Option<(i32, usize)>)> {
-    match node {
-        PaneNode::Pane { id, view_type, .. } => (view_type == view).then_some((*id, group)),
-        PaneNode::Split { children, .. } => children.iter().find_map(|c| find_view(&c.node, view, None)),
-        PaneNode::Tabs { id, children, .. } | PaneNode::Drawer { id, children, .. } => children
-            .iter()
-            .enumerate()
-            .find_map(|(i, c)| find_view(&c.node, view, Some((*id, i)))),
-    }
+/// The editor's panes, in their default layout.
+pub fn default_panes() -> Panes {
+    Panes::new(laminis_view_registry(), build_pane_tree())
 }
 
 /// Helper to convert a TabletEvent into a CanvasEvent if within canvas_rect.
@@ -845,84 +564,24 @@ pub fn process_tablet_event(
 
 #[cfg(test)]
 mod tests {
+    use origiri_panes::workspace::MAIN;
+
     use super::*;
 
     #[test]
-    fn test_pane_state_layout() {
-        let state = PaneState::new();
-        let mut canvas_rect = Rect::new(0.0, 0.0, 0.0, 0.0);
-        let cells = state.compute_cells(&mut canvas_rect);
-        assert!(!cells.is_empty());
-        assert!(cells.iter().any(|c| c.view_type == "canvas"));
-        assert!(cells.iter().any(|c| c.view_type == "subtools"));
-        assert!(cells.iter().any(|c| c.view_type == "tool-property"));
-        assert!(cells.iter().any(|c| c.view_type == "color"));
-        assert!(cells.iter().any(|c| c.view_type == "color-palette"));
-        assert!(cells.iter().any(|c| c.view_type == "layers"));
-        assert!(!cells.iter().any(|c| c.view_type == "viewport"));
-        assert!(canvas_rect.w > 0.0);
+    fn the_default_layout_has_the_canvas_and_its_panels() {
+        let panes = default_panes();
+        let cells = panes.cells(MAIN);
+        for view in ["canvas", "subtools", "tool-property", "color", "color-palette", "layers"] {
+            assert!(cells.iter().any(|c| c.view_type == view), "{view}");
+        }
+        assert!(panes.view_area("canvas").unwrap().w > 0.0);
     }
 
     #[test]
-    fn test_workspace_persistence_roundtrip() {
-        let dir =
-            std::env::temp_dir().join(format!("laminis-workspace-test-{}", std::process::id()));
-        let path = dir.join("workspace.json");
-        let _ = std::fs::remove_dir_all(&dir);
-
-        let mut state = PaneState::new();
-        state.select_tab(30, 1); // Switch Color/Navigator tab to Navigator
-        state.save_to_file(&path).expect("save workspace");
-
-        let loaded = PaneState::load_from_file(&path);
-        let mut canvas_rect = Rect::new(0.0, 0.0, 0.0, 0.0);
-        let cells = loaded.compute_cells(&mut canvas_rect);
-        assert!(
-            cells
-                .iter()
-                .any(|c| c.kind == "content" && c.view_type == "navigator")
-        );
-
-        let _ = std::fs::remove_dir_all(&dir);
-    }
-
-    fn views(state: &PaneState) -> (Vec<String>, Rect) {
-        let mut canvas = Rect::new(0.0, 0.0, 0.0, 0.0);
-        let cells = state.compute_cells(&mut canvas);
-        let shown = cells.into_iter().filter(|c| c.kind == "content").map(|c| c.view_type);
-        (shown.collect(), canvas)
-    }
-
-    #[test]
-    fn settings_fill_the_window_and_leave_the_layout_as_it_was() {
-        let mut state = PaneState::new();
-        let before = views(&state);
-        assert!(before.1.w > 0.0);
-        state.open_settings();
-        let (shown, canvas) = views(&state);
-        assert_eq!(shown, ["settings"]);
-        assert!(canvas.w < 0.0, "the pen must not reach a canvas out of sight");
-
-        let id = state.filling_settings().expect("filling");
-        assert!(state.close_pane(id, None));
-        let after = views(&state);
-        assert_eq!(before.0, after.0);
-        assert_eq!((before.1.x, before.1.w), (after.1.x, after.1.w));
-    }
-
-    #[test]
-    fn an_added_tab_shows_the_picked_view() {
-        let mut state = PaneState::new();
-        assert!(state.add_tab_view(30, "layers"));
-        let (shown, _) = views(&state);
-        assert_eq!(shown.iter().filter(|v| *v == "layers").count(), 2, "{shown:?}");
-    }
-
-    #[test]
-    fn the_canvas_does_not_close() {
-        let mut state = PaneState::new();
-        let cells = state.compute_cells(&mut Rect::new(0.0, 0.0, 0.0, 0.0));
-        let id = cells.iter().find(|c| c.kind == "content" && c.view_type == "canvas").unwrap().id;
-        assert!(!state.close_pane(id, None));
+    fn the_pen_does_not_reach_a_canvas_out_of_sight() {
+        let mut panes = default_panes();
+        panes.open_view(SETTINGS_VIEW);
+        assert_eq!(panes.view_area("canvas"), None);
     }
 }

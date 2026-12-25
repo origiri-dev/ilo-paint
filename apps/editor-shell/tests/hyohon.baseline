@@ -1,22 +1,22 @@
 # origiri-hyohon baseline: accepted findings, one `[rule] key` per line.
 # Fix entries and delete them; regenerate with HYOHON_UPDATE_BASELINE=1.
-[accessibility] AppWindowSpecimen/TouchArea#1/no-role
-[accessibility] AppWindowSpecimen/TouchArea#2/no-role
-[accessibility] AppWindowSpecimen/TouchArea#4/no-role
+[accessibility] AppWindowSpecimen/PressArea#1/no-role
+[accessibility] AppWindowSpecimen/PressArea#2/no-role
+[accessibility] AppWindowSpecimen/PressArea#3/no-role
 [accessibility] CanvasPaneSpecimen/CanvasPane::canvas-touch/no-keyboard
+[accessibility] ToolStripSpecimen/PressArea#1/no-keyboard
+[accessibility] ToolStripSpecimen/PressArea#1/no-role
+[accessibility] ToolStripSpecimen/PressArea#2/no-keyboard
+[accessibility] ToolStripSpecimen/PressArea#2/no-role
+[accessibility] ToolStripSpecimen/PressArea#3/no-keyboard
+[accessibility] ToolStripSpecimen/PressArea#3/no-role
 [accessibility] ToolStripSpecimen/TouchArea#1/no-keyboard
-[accessibility] ToolStripSpecimen/TouchArea#1/no-role
-[accessibility] ToolStripSpecimen/TouchArea#2/no-keyboard
-[accessibility] ToolStripSpecimen/TouchArea#2/no-role
-[accessibility] ToolStripSpecimen/TouchArea#3/no-keyboard
-[accessibility] ToolStripSpecimen/TouchArea#4/no-keyboard
-[accessibility] ToolStripSpecimen/TouchArea#4/no-role
 [focus-visible] AppWindowSpecimen
+[hit-target] AppWindowSpecimen/PressArea#1
+[hit-target] AppWindowSpecimen/PressArea#2
+[hit-target] AppWindowSpecimen/PressArea#3
 [hit-target] AppWindowSpecimen/TouchArea#1
-[hit-target] AppWindowSpecimen/TouchArea#2
-[hit-target] AppWindowSpecimen/TouchArea#3
-[hit-target] AppWindowSpecimen/TouchArea#4
+[hit-target] ToolStripSpecimen/PressArea#1
+[hit-target] ToolStripSpecimen/PressArea#2
+[hit-target] ToolStripSpecimen/PressArea#3
 [hit-target] ToolStripSpecimen/TouchArea#1
-[hit-target] ToolStripSpecimen/TouchArea#2
-[hit-target] ToolStripSpecimen/TouchArea#3
-[hit-target] ToolStripSpecimen/TouchArea#4
